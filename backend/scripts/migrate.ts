@@ -1,33 +1,9 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
-import pg from "pg";
-import { db, env, pool } from "../data/db.ts";
-
-async function ensureDatabaseExists(): Promise<void> {
-  const parsed = new URL(env.databaseUrl);
-  const dbName = parsed.pathname.replace(/^\//, "");
-  if (!dbName || !/^[a-zA-Z0-9_]+$/.test(dbName)) return;
-
-  parsed.pathname = "/postgres";
-  const adminClient = new pg.Client({ connectionString: parsed.toString() });
-  await adminClient.connect();
-  try {
-    const res = await adminClient.query(
-      "SELECT 1 FROM pg_database WHERE datname = $1",
-      [dbName]
-    );
-    if (res.rowCount === 0) {
-      await adminClient.query(`CREATE DATABASE "${dbName}"`);
-    }
-  } finally {
-    await adminClient.end();
-  }
-}
+import { db, pool } from "../data/db.ts";
 
 export async function applyMigrations(): Promise<void> {
-  await ensureDatabaseExists();
-
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS admin_users (
       id INTEGER PRIMARY KEY GENERATED ALWAYS AS IDENTITY,

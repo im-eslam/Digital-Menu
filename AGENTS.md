@@ -29,7 +29,6 @@ Out of scope: menu and frontend admin dashboard UI. Do not build them.
 - `npm run build`: report the landing chunk and review-sheet chunk sizes, before and after your change.
 - `npm run dev`: Vite dev server (port 5173, proxies `/api` to `:3000`).
 - `npm run dev:api`: Hono API server (port 3000).
-- `npm run db:start` / `npm run db:stop`: start or stop the local PostgreSQL instance (`data/pgdata`).
 - `npm run db:migrate`: apply PostgreSQL schema migrations.
 - `npm run db:admin -- <clientId> <username> <password>`: create or reset a cafe's admin user.
 

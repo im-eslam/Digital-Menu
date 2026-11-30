@@ -6,8 +6,6 @@
   "scripts": {
     "dev": "vite",
     "dev:api": "node backend/server.ts",
-    "db:start": "node backend/scripts/pg-local.ts start",
-    "db:stop": "node backend/scripts/pg-local.ts stop",
     "db:migrate": "node backend/scripts/migrate.ts",
     "db:admin": "node backend/scripts/create-admin.ts",
     "test:api": "node backend/scripts/test-api.ts",
