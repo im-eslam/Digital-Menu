@@ -6,3 +6,6 @@ yarn.lock
 .oxlintrc.json
 public
 .agents
+AGENTS.md
+reference
+data

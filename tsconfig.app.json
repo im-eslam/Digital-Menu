@@ -21,8 +21,9 @@
     "noFallthroughCasesInSwitch": true,
 
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@clients/*": ["./clients/*"]
     }
   },
-  "include": ["src"]
+  "include": ["src", "clients"]
 }
