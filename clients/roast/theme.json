@@ -1,0 +1,21 @@
+{
+  "colors": {
+    "bg": "#f5efe6",
+    "surface": "#fffdf9",
+    "border": "#dfd2c3",
+    "muted": "#7c6d63",
+    "ink": "#2b211b",
+    "accent": "#d98a4e",
+    "tint": "#f2dfd2",
+    "primary": "#8c3b2b",
+    "primary-deep": "#4f1f15",
+    "success": "#3d6e52",
+    "error": "#b83227",
+    "scrim": "rgb(43 33 27 / 0.6)"
+  },
+  "background": {
+    "color": "#f5efe6",
+    "image": "radial-gradient(ellipse 90% 50% at 50% 0%, rgb(217 138 78 / 0.24) 0%, transparent 72%), radial-gradient(circle at 85% 24%, rgb(140 59 43 / 0.14) 0%, transparent 48%), linear-gradient(180deg, #faf3ea 0%, #f5efe6 55%, #ece0d0 100%)",
+    "repeat": "no-repeat"
+  }
+}

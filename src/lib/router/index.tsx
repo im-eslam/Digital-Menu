@@ -28,4 +28,4 @@ function ScrollToTop() {
   return null;
 }
 
-export { ROUTES, type AppRoute, Route, Switch, useLocation, Link, ScrollToTop };
+export { ROUTES, type AppRoute, Route, Switch, Link, ScrollToTop };

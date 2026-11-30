@@ -93,16 +93,22 @@ export const reviewsService = {
   },
 
   async deleteById(clientId: string, id: number): Promise<Result> {
-    const review = await findActiveById(clientId, id);
-    if (!review) {
-      return Result.fail("NotFound", ReviewErrors.NotFound);
-    }
-
     const now = new Date();
-    await db
+    const updated = await db
       .update(reviews)
       .set({ deletedAt: now, updatedAt: now })
-      .where(eq(reviews.id, id));
+      .where(
+        and(
+          eq(reviews.id, id),
+          eq(reviews.clientId, clientId),
+          isNull(reviews.deletedAt)
+        )
+      )
+      .returning({ id: reviews.id });
+
+    if (updated.length === 0) {
+      return Result.fail("NotFound", ReviewErrors.NotFound);
+    }
 
     return Result.ok();
   },
@@ -112,24 +118,19 @@ export const reviewsService = {
     ids: number[]
   ): Promise<Result<{ deleted: number }>> {
     const now = new Date();
-
-    const deleted = await db.transaction(async (tx) => {
-      const updated = await tx
-        .update(reviews)
-        .set({ deletedAt: now, updatedAt: now })
-        .where(
-          and(
-            eq(reviews.clientId, clientId),
-            isNull(reviews.deletedAt),
-            inArray(reviews.id, ids)
-          )
+    const updated = await db
+      .update(reviews)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(reviews.clientId, clientId),
+          isNull(reviews.deletedAt),
+          inArray(reviews.id, ids)
         )
-        .returning({ id: reviews.id });
+      )
+      .returning({ id: reviews.id });
 
-      return updated.length;
-    });
-
-    return Result.ok({ deleted });
+    return Result.ok({ deleted: updated.length });
   },
 } as const;
 

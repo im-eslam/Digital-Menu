@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source("../src");
 
 @theme {
   --color-bg: #f3ebdd;
@@ -35,9 +35,9 @@
   --radius-sheet: 32px;
 
   --shadow-card:
-    0 1px 2px rgb(41 39 33 / 0.06), 0 4px 12px rgb(41 39 33 / 0.06);
+    0 1px 2px rgb(41 39 33 / 0.05), 0 4px 12px rgb(41 39 33 / 0.05);
   --shadow-card-raised:
-    0 2px 4px rgb(41 39 33 / 0.08), 0 8px 20px rgb(41 39 33 / 0.1);
+    0 2px 6px rgb(41 39 33 / 0.08), 0 10px 24px rgb(41 39 33 / 0.1);
   --shadow-sheet: 0 -8px 32px rgb(41 39 33 / 0.22);
 
   --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
@@ -92,11 +92,15 @@
     transition-timing-function: ease-out;
   }
 
-  button:active,
+  button:active:not(:disabled),
   a:active,
   [role="button"]:active,
   [role="tab"]:active {
     transform: scale(0.98);
+  }
+
+  button:disabled {
+    cursor: not-allowed;
   }
 
   input,
@@ -106,7 +110,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid currentColor;
+    outline: 2px solid var(--color-primary);
     outline-offset: 2px;
   }
 }

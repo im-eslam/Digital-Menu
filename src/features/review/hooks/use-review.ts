@@ -1,32 +1,51 @@
-import { useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
-import type { ApiError } from "@/lib/api";
-import { submitReview, type ReviewPayload } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { ApiError } from "@/lib/api";
+import { submitReview } from "../api";
 
 type Step = "choices" | "note" | "success";
 
+const CLOSE_RESET_DELAY_MS = 500;
+
 interface UseReviewOptions {
+  isOpen: boolean;
   googleReviewUrl?: string;
   onClose: () => void;
 }
 
-export function useReview({ googleReviewUrl, onClose }: UseReviewOptions) {
+export function useReview({
+  isOpen,
+  googleReviewUrl,
+  onClose,
+}: UseReviewOptions) {
   const initialStep: Step = googleReviewUrl ? "choices" : "note";
   const [step, setStep] = useState<Step>(initialStep);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
   const inFlight = useRef(false);
+  const pendingReset = useRef(false);
 
-  const mutation = useMutation<{ id: number | null }, ApiError, ReviewPayload>({
-    mutationFn: submitReview,
-    onSuccess: () => setStep("success"),
-    onSettled: () => {
-      inFlight.current = false;
-    },
-  });
+  useEffect(() => {
+    if (isOpen) {
+      if (pendingReset.current) {
+        pendingReset.current = false;
+        setStep(initialStep);
+        setError(null);
+      }
+      return;
+    }
+
+    pendingReset.current = true;
+    const timer = window.setTimeout(() => {
+      pendingReset.current = false;
+      setStep(initialStep);
+      setError(null);
+    }, CLOSE_RESET_DELAY_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [isOpen, initialStep]);
 
   const close = () => {
     if (inFlight.current) return;
-    setStep(initialStep);
-    mutation.reset();
     onClose();
   };
 
@@ -37,19 +56,32 @@ export function useReview({ googleReviewUrl, onClose }: UseReviewOptions) {
     close();
   };
 
-  const submit = (formData: FormData) => {
+  const submit = async (formData: FormData) => {
     if (inFlight.current) return;
     inFlight.current = true;
-    mutation.mutate({
-      message: String(formData.get("message") ?? "").trim(),
-      name: String(formData.get("name") ?? "").trim(),
-      contact: String(formData.get("contact") ?? "").trim(),
-      website: String(formData.get("website") ?? ""),
-    });
+    setSending(true);
+    setError(null);
+
+    try {
+      await submitReview({
+        message: String(formData.get("message") ?? ""),
+        name: String(formData.get("name") ?? ""),
+        contact: String(formData.get("contact") ?? ""),
+        website: String(formData.get("website") ?? ""),
+      });
+      setStep("success");
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err : new ApiError(0, "UNKNOWN", "Failed")
+      );
+    } finally {
+      inFlight.current = false;
+      setSending(false);
+    }
   };
 
   const onEdit = () => {
-    if (mutation.error) mutation.reset();
+    if (error) setError(null);
   };
 
   return {
@@ -59,7 +91,7 @@ export function useReview({ googleReviewUrl, onClose }: UseReviewOptions) {
     openGoogleReview,
     submit,
     onEdit,
-    sending: mutation.isPending,
-    error: mutation.error ?? null,
+    sending,
+    error,
   };
 }

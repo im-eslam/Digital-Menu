@@ -25,6 +25,7 @@ dist-ssr
 
 *.zip
 *.txt
+!public/robots.txt
 
 .env
 **/.env

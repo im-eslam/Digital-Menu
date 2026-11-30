@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
+import { logger } from "../common/logger.ts";
 import { schema } from "./schema.ts";
 
 if (fs.existsSync(".env")) {
@@ -35,6 +36,12 @@ export const env = {
 export const pool = new pg.Pool({
   connectionString: env.databaseUrl,
   max: 10,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 10_000,
+});
+
+pool.on("error", (error) => {
+  logger.error("Unexpected PostgreSQL pool error", { message: error.message });
 });
 
 export const db = drizzle({

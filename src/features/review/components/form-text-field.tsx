@@ -1,69 +1,65 @@
-import {
-  FieldError,
-  Input,
-  Label,
-  TextArea,
-  TextField,
-  type ValidationResult,
-} from "react-aria-components/TextField";
+import { useId } from "react";
+
+interface FormTextFieldStrings {
+  label: string;
+}
 
 interface FormTextFieldProps {
   name: string;
   kind: "input" | "textarea";
-  label: string;
-  errorMessage?: (validation: ValidationResult) => string;
   autoComplete?: string;
+  autoCapitalize?: "none" | "sentences" | "words";
+  autoCorrect?: "on" | "off";
+  enterKeyHint?: "enter" | "done" | "next" | "send";
   autoFocus?: boolean;
-  isRequired?: boolean;
-  minLength?: number;
-  maxLength: number;
+  strings: FormTextFieldStrings;
 }
 
 const STYLES = {
   wrapper: "flex flex-col gap-1.5",
   label: "text-small font-bold text-primary-deep",
   control:
-    "w-full rounded-md border border-primary-deep/15 bg-surface px-4 py-3 text-body text-primary-deep placeholder:text-primary-deep/40 outline-none transition-colors duration-fast ease-smooth focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30 data-invalid:border-error data-invalid:bg-error/5",
+    "w-full rounded-md border border-primary-deep/15 bg-surface px-4 py-3 text-body text-primary-deep placeholder:text-primary-deep/40 outline-none transition-colors duration-fast ease-smooth focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30",
   textarea: "min-h-32 resize-y",
-  error: "text-caption text-error",
 } as const;
 
 export function FormTextField(props: FormTextFieldProps) {
+  const id = useId();
+
   return (
-    <TextField
-      name={props.name}
-      autoFocus={props.autoFocus}
-      isRequired={props.isRequired}
-      minLength={props.minLength}
-      maxLength={props.maxLength}
-      validationBehavior="native"
-      className={STYLES.wrapper}
-      dir="auto"
-    >
-      <Label className={STYLES.label}>{props.label}</Label>
+    <div className={STYLES.wrapper}>
+      <label htmlFor={id} className={STYLES.label}>
+        {props.strings.label}
+      </label>
 
       {props.kind === "textarea" ? (
-        <TextArea
+        <textarea
+          id={id}
+          name={props.name}
+          autoFocus={props.autoFocus}
           data-vaul-no-drag
+          dir="auto"
           rows={5}
-          enterKeyHint="done"
-          autoCapitalize="sentences"
-          autoCorrect="on"
+          enterKeyHint={props.enterKeyHint}
+          autoCapitalize={props.autoCapitalize ?? "sentences"}
+          autoCorrect={props.autoCorrect ?? "on"}
           className={`${STYLES.control} ${STYLES.textarea}`}
         />
       ) : (
-        <Input
-          data-vaul-no-drag
+        <input
+          id={id}
+          name={props.name}
           type="text"
-          enterKeyHint="next"
-          autoCapitalize="words"
-          autoCorrect="on"
+          autoFocus={props.autoFocus}
+          data-vaul-no-drag
+          dir="auto"
+          enterKeyHint={props.enterKeyHint}
+          autoCapitalize={props.autoCapitalize}
+          autoCorrect={props.autoCorrect}
           autoComplete={props.autoComplete}
           className={STYLES.control}
         />
       )}
-
-      <FieldError className={STYLES.error}>{props.errorMessage}</FieldError>
-    </TextField>
+    </div>
   );
 }

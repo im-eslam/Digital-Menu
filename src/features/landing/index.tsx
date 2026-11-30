@@ -1,7 +1,8 @@
+import { Background } from "@/components/background";
 import { getOtherLocal, setLocale, useLocale, useStrings } from "@/lib/i18n";
 import { ROUTES } from "@/lib/router";
+import type { ThemeBackground } from "@/lib/theme";
 import { ActionCard } from "./components/action-card";
-import { Background } from "./components/background";
 import { Footer } from "./components/footer";
 import { Header } from "./components/header";
 import { LanguageToggle } from "./components/language-toggle";
@@ -10,6 +11,7 @@ import { strings } from "./strings";
 
 interface LandingPageProps {
   config: LandingConfig;
+  background: ThemeBackground;
   onOpenReview: () => void;
 }
 
@@ -24,10 +26,22 @@ const STYLES = {
   sectionTitle: "px-1 text-small font-bold text-ink",
 } as const;
 
-export function LandingPage({ config, onOpenReview }: LandingPageProps) {
+function formatCopyright(template: string, name: string): string {
+  return template
+    .replaceAll("{year}", String(new Date().getFullYear()))
+    .replaceAll("{name}", name);
+}
+
+export function LandingPage({
+  config,
+  background,
+  onOpenReview,
+}: LandingPageProps) {
   const locale = useLocale();
   const s = useStrings(strings);
 
+  const tagline = config.tagline[locale];
+  const footerStory = config.footerStory[locale];
   const socialHeading =
     config.headings?.social?.[locale] ?? s.sections.social.heading;
   const locationHeading =
@@ -35,17 +49,28 @@ export function LandingPage({ config, onOpenReview }: LandingPageProps) {
 
   return (
     <main className={STYLES.main}>
-      <Background background={config.background} />
+      <Background {...background} />
 
       <div className={STYLES.container}>
         <div className={STYLES.languageToggle}>
-          <LanguageToggle onPress={() => setLocale(getOtherLocal())} />
+          <LanguageToggle
+            onToggle={() => setLocale(getOtherLocal())}
+            strings={{
+              label: s.language.name,
+              ariaLabel: s.language.switchTo,
+            }}
+          />
         </div>
 
         <Header
-          clientName={config.name}
-          logo={config.logo}
-          tagline={config.tagline}
+          logoSrc={config.logo.src}
+          logoWidth={config.logo.width}
+          logoHeight={config.logo.height}
+          strings={{
+            clientName: config.name,
+            taglineLead: tagline.lead,
+            taglineEmphasis: tagline.emphasis,
+          }}
         />
 
         <nav className={STYLES.nav}>
@@ -65,7 +90,7 @@ export function LandingPage({ config, onOpenReview }: LandingPageProps) {
               {config.showReviewCard && (
                 <ActionCard
                   icon="star"
-                  onPress={onOpenReview}
+                  onClick={onOpenReview}
                   strings={{
                     title: s.sections.primary.review.title,
                     hint: s.sections.primary.review.hint,
@@ -87,7 +112,6 @@ export function LandingPage({ config, onOpenReview }: LandingPageProps) {
                   strings={{
                     title: social.label[locale],
                     hint: social.handle,
-                    hintDir: social.handle ? "ltr" : undefined,
                   }}
                 />
               ))}
@@ -112,7 +136,13 @@ export function LandingPage({ config, onOpenReview }: LandingPageProps) {
           )}
         </nav>
 
-        <Footer clientName={config.name} story={config.footerStory} />
+        <Footer
+          strings={{
+            storyLead: footerStory.lead,
+            storyEmphasis: footerStory.emphasis,
+            copyright: formatCopyright(s.footer.copyright, config.name),
+          }}
+        />
       </div>
     </main>
   );

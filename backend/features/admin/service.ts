@@ -148,8 +148,18 @@ export const adminService = {
     const [updated] = await db
       .update(adminUsers)
       .set(updates)
-      .where(eq(adminUsers.id, adminId))
+      .where(
+        and(
+          eq(adminUsers.id, adminId),
+          eq(adminUsers.clientId, clientId),
+          isNull(adminUsers.deletedAt)
+        )
+      )
       .returning();
+
+    if (!updated) {
+      return Result.fail("NotFound", AdminErrors.NotFound);
+    }
 
     if (passwordChanged) {
       await revokeOtherSessions(adminId, currentToken);

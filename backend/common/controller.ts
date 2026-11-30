@@ -1,5 +1,11 @@
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import {
+  DEFAULT_CLIENT_ID,
+  extractSubdomain,
+  isClientId,
+  type ClientId,
+} from "../../clients/ids.ts";
 import { logger } from "./logger.ts";
 import {
   createError,
@@ -11,17 +17,11 @@ import {
 
 export type AppVariables = {
   traceId: string;
-  clientId: string;
+  clientId: ClientId;
 };
 
 export const ValidationErrors = {
-  default: createError(
-    "VALIDATION_ERROR",
-    "Data validation failed. Review the data submitted.",
-    "فشل التحقق من صحة البيانات المدخلة. يرجى مراجعة المدخلات."
-  ),
-  custom: (messageEn: string, messageAr: string): AppError =>
-    createError("VALIDATION_ERROR", messageEn, messageAr),
+  default: createError("VALIDATION_ERROR", "Invalid JSON payload."),
 } as const;
 
 const ERROR_HTTP_STATUS: Record<FailureErrorType, ContentfulStatusCode> = {
@@ -39,7 +39,7 @@ function logFailure(
   error: AppError,
   path: string
 ): void {
-  const summary = `[${error.code}]: ${error.messageEn} | Path: ${path}`;
+  const summary = `[${error.code}]: ${error.detail} | Path: ${path}`;
 
   if (errorType === "Validation" || errorType === "NotFound") {
     logger.info(summary);
@@ -56,18 +56,14 @@ function logFailure(
   logger.error(summary);
 }
 
-export function handleResult<T>(
-  c: Context,
+export function handleResult<T, V extends AppVariables = AppVariables>(
+  c: Context<{ Variables: V }>,
   result: Result<T>,
   successStatus: ContentfulStatusCode = 200
 ): Response {
   if (result.isFailure) {
     logFailure(result.errorType, result.error, c.req.path);
-    const traceId = (c.get as (key: string) => unknown)("traceId");
-    const payload = toErrorResponse(
-      result.error,
-      typeof traceId === "string" ? traceId : undefined
-    );
+    const payload = toErrorResponse(result.error, c.get("traceId"));
     return c.json(payload, ERROR_HTTP_STATUS[result.errorType]);
   }
 
@@ -92,22 +88,16 @@ export async function readJson(
   }
 }
 
-export function resolveClientId(c: Context): string {
+export function resolveClientId(c: Context): ClientId | null {
   const header = c.req.header("x-client-id")?.trim().toLowerCase();
-  if (header && /^[a-z0-9_-]{1,50}$/.test(header)) {
-    return header;
+  if (header) {
+    return isClientId(header) ? header : null;
   }
 
-  const host = (c.req.header("host") ?? "").split(":")[0].toLowerCase();
-  if (host && host !== "localhost" && host !== "127.0.0.1") {
-    const parts = host.split(".");
-    if (parts.length === 2 && parts[1] === "localhost" && parts[0]) {
-      return parts[0];
-    }
-    if (parts.length >= 3 && parts[0] && parts[0] !== "www") {
-      return parts[0];
-    }
+  const subdomain = extractSubdomain(c.req.header("host") ?? "");
+  if (subdomain) {
+    return isClientId(subdomain) ? subdomain : null;
   }
 
-  return "898";
+  return DEFAULT_CLIENT_ID;
 }

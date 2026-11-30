@@ -25,21 +25,25 @@ const en = {
       name: { label: "Name (optional)" },
       contact: { label: "Phone or email (optional)" },
     },
-    validation: {
-      required: "Please write your feedback.",
-      tooShort: "Please write at least 3 characters.",
-    },
     actions: {
       send: "Send feedback",
       sending: "Sending…",
     },
   },
   errors: {
-    NETWORK: "No internet connection. Please check your network and try again.",
+    NETWORK: "No internet connection. Check your network and try again.",
     TIMEOUT:
-      "The request took too long, so we can't confirm it was sent. Close and retry only if it didn't go through.",
+      "The request took too long. Close and retry only if your feedback did not go through.",
     UNKNOWN: "Something went wrong. Please try again.",
-  } satisfies Record<ClientErrorCode, string>,
+    VALIDATION_ERROR: "Check your input and try again.",
+    PAYLOAD_TOO_LARGE: "Your message is too large. Shorten it and try again.",
+    CLIENT_NOT_FOUND: "This cafe could not be identified.",
+    REVIEW_MESSAGE_REQUIRED: "Write your feedback before sending.",
+    REVIEW_MESSAGE_LENGTH: "Feedback must be between 3 and 1000 characters.",
+    REVIEW_NAME_TOO_LONG: "Name must be 80 characters or fewer.",
+    REVIEW_CONTACT_TOO_LONG: "Contact info must be 120 characters or fewer.",
+    REVIEW_INVALID_CHARACTER: "Remove unsupported characters and try again.",
+  } satisfies Record<ClientErrorCode, string> & Record<string, string>,
   success: {
     title: "Feedback sent",
     message: "Thank you! We truly value your thoughts.",
@@ -70,21 +74,24 @@ const ar: typeof en = {
       name: { label: "الاسم (اختياري)" },
       contact: { label: "الهاتف أو البريد (اختياري)" },
     },
-    validation: {
-      required: "يرجى كتابة ملاحظاتك.",
-      tooShort: "يجب أن تتكون رسالتك من 3 أحرف على الأقل.",
-    },
     actions: {
       send: "إرسال الملاحظات",
       sending: "جارٍ الإرسال…",
     },
   },
   errors: {
-    NETWORK:
-      "لا يوجد اتصال بالإنترنت. يرجى التحقق من الشبكة والمحاولة مرة أخرى.",
+    NETWORK: "لا يوجد اتصال بالإنترنت. تحقق من الشبكة وحاول مرة أخرى.",
     TIMEOUT:
-      "استغرق الطلب وقتاً أطول من المتوقع، لذلك لا نستطيع التأكد من وصول ملاحظاتك. أغلق النافذة وأعد الإرسال فقط إذا لم تصل.",
-    UNKNOWN: "حدث خطأ ما. يرجى المحاولة مرة أخرى.",
+      "استغرق الطلب وقتاً أطول من المتوقع. أغلق النافذة وأعد المحاولة فقط إذا لم تصل ملاحظاتك.",
+    UNKNOWN: "حدث خطأ ما. حاول مرة أخرى.",
+    VALIDATION_ERROR: "راجع البيانات المدخلة وحاول مرة أخرى.",
+    PAYLOAD_TOO_LARGE: "الرسالة كبيرة جداً. اختصرها وحاول مرة أخرى.",
+    CLIENT_NOT_FOUND: "تعذّر تحديد هذا المكان.",
+    REVIEW_MESSAGE_REQUIRED: "اكتب ملاحظاتك قبل الإرسال.",
+    REVIEW_MESSAGE_LENGTH: "يجب أن تكون الرسالة بين 3 و 1000 حرف.",
+    REVIEW_NAME_TOO_LONG: "الاسم يجب ألا يتجاوز 80 حرفاً.",
+    REVIEW_CONTACT_TOO_LONG: "بيانات التواصل يجب ألا تتجاوز 120 حرفاً.",
+    REVIEW_INVALID_CHARACTER: "الرسالة تحتوي على رموز غير صالحة.",
   },
   success: {
     title: "تم إرسال الملاحظات",

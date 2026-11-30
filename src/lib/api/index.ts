@@ -1,10 +1,10 @@
-import type { Localized } from "@/lib/i18n";
+import { DEFAULT_CLIENT_ID, type ClientId } from "@clients/ids";
 
 const TIMEOUT_MS = 20_000;
 
-let activeClientId = "898";
+let activeClientId: ClientId = DEFAULT_CLIENT_ID;
 
-export function setActiveClientId(clientId: string): void {
+export function setActiveClientId(clientId: ClientId): void {
   activeClientId = clientId;
 }
 
@@ -13,26 +13,25 @@ export type ClientErrorCode = "NETWORK" | "TIMEOUT" | "UNKNOWN";
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
-  readonly localized: Localized<string> | null;
+  readonly traceId: string | null;
 
   constructor(
     status: number,
     code: string,
     message: string,
-    localized: Localized<string> | null = null
+    traceId: string | null = null
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
-    this.localized = localized;
+    this.traceId = traceId;
   }
 }
 
 interface BackendErrorBody {
   errorCode?: unknown;
-  errorMessageEn?: unknown;
-  errorMessageAr?: unknown;
+  traceId?: unknown;
 }
 
 export async function apiRequest<T = void>(
@@ -68,16 +67,13 @@ export async function apiRequest<T = void>(
       .catch(() => null)) as BackendErrorBody | null;
     const code =
       typeof data?.errorCode === "string" ? data.errorCode : "UNKNOWN";
-    const en =
-      typeof data?.errorMessageEn === "string" ? data.errorMessageEn : null;
-    const ar =
-      typeof data?.errorMessageAr === "string" ? data.errorMessageAr : null;
+    const traceId = typeof data?.traceId === "string" ? data.traceId : null;
 
     throw new ApiError(
       response.status,
       code,
-      en ?? response.statusText ?? "Request failed",
-      en && ar ? { en, ar } : null
+      response.statusText || code,
+      traceId
     );
   }
 

@@ -5,7 +5,7 @@ import { db } from "../../data/db.ts";
 import type { HealthReadDto } from "./dtos.ts";
 import { HealthErrors } from "./errors.ts";
 
-const CHECK_TIMEOUT_MS = 2_500;
+const CHECK_TIMEOUT_MS = 5_000;
 
 async function pingDatabase(): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;

@@ -1,13 +1,14 @@
-import { useStrings, type Localized } from "@/lib/i18n";
+interface HeaderStrings {
+  clientName: string;
+  taglineLead: string;
+  taglineEmphasis: string;
+}
 
 interface HeaderProps {
-  clientName: string;
-  logo: {
-    src: string;
-    width: number;
-    height: number;
-  };
-  tagline: Localized<{ lead: string; emphasis: string }>;
+  logoSrc: string;
+  logoWidth: number;
+  logoHeight: number;
+  strings: HeaderStrings;
 }
 
 const STYLES = {
@@ -18,24 +19,21 @@ const STYLES = {
 } as const;
 
 export function Header(props: HeaderProps) {
-  const tagline = useStrings(props.tagline);
-
   return (
     <header className={STYLES.header}>
       <h1>
         <img
-          src={props.logo.src}
-          alt={props.clientName}
-          width={props.logo.width}
-          height={props.logo.height}
+          src={props.logoSrc}
+          alt={props.strings.clientName}
+          width={props.logoWidth}
+          height={props.logoHeight}
           fetchPriority="high"
-          decoding="async"
           className={STYLES.logo}
         />
       </h1>
       <p className={STYLES.tagline}>
-        {tagline.lead}{" "}
-        <span className={STYLES.emphasis}>{tagline.emphasis}</span>
+        {props.strings.taglineLead}{" "}
+        <span className={STYLES.emphasis}>{props.strings.taglineEmphasis}</span>
       </p>
     </header>
   );

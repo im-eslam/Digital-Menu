@@ -11,37 +11,26 @@ export type ErrorType = "None" | FailureErrorType;
 
 export interface AppError {
   readonly code: string;
-  readonly messageEn: string;
-  readonly messageAr: string;
+  readonly detail: string;
 }
 
 export interface ErrorResponse {
   readonly errorCode: string;
-  readonly errorMessageEn: string;
-  readonly errorMessageAr: string;
   readonly traceId: string | null;
 }
 
 export const NO_ERROR: AppError = Object.freeze({
   code: "",
-  messageEn: "",
-  messageAr: "",
+  detail: "",
 });
 
-export function createError(
-  code: string,
-  messageEn: string,
-  messageAr: string
-): AppError {
-  if (!code.trim() || !messageEn.trim() || !messageAr.trim()) {
-    throw new Error(
-      "AppError requires non-empty code, messageEn, and messageAr."
-    );
+export function createError(code: string, detail: string): AppError {
+  if (!code.trim() || !detail.trim()) {
+    throw new Error("AppError requires non-empty code and detail.");
   }
   return Object.freeze({
     code: code.trim(),
-    messageEn: messageEn.trim(),
-    messageAr: messageAr.trim(),
+    detail: detail.trim(),
   });
 }
 
@@ -51,8 +40,6 @@ export function toErrorResponse(
 ): ErrorResponse {
   return {
     errorCode: error.code,
-    errorMessageEn: error.messageEn,
-    errorMessageAr: error.messageAr,
     traceId: traceId?.trim() ? traceId.trim() : null,
   };
 }

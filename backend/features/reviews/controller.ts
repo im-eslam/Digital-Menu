@@ -10,6 +10,14 @@ import {
 import { ReviewErrors } from "./errors.ts";
 import { reviewsService } from "./service.ts";
 
+const MAX_INT4 = 2_147_483_647;
+
+function parsePositiveIntId(raw: string): number | null {
+  if (!/^\d+$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isInteger(id) && id >= 1 && id <= MAX_INT4 ? id : null;
+}
+
 export const reviewsController = new Hono<{ Variables: AdminVariables }>();
 
 // Public customer review submission
@@ -35,8 +43,8 @@ reviewsController.get("/admin/reviews", requireAdmin, async (c) => {
 
 // Admin: single review detail
 reviewsController.get("/admin/reviews/:id", requireAdmin, async (c) => {
-  const id = Number(c.req.param("id"));
-  if (!Number.isInteger(id) || id < 1) {
+  const id = parsePositiveIntId(c.req.param("id"));
+  if (id === null) {
     return handleResult(c, Result.fail("Validation", ReviewErrors.InvalidId));
   }
 
@@ -46,8 +54,8 @@ reviewsController.get("/admin/reviews/:id", requireAdmin, async (c) => {
 
 // Admin: delete single review
 reviewsController.delete("/admin/reviews/:id", requireAdmin, async (c) => {
-  const id = Number(c.req.param("id"));
-  if (!Number.isInteger(id) || id < 1) {
+  const id = parsePositiveIntId(c.req.param("id"));
+  if (id === null) {
     return handleResult(c, Result.fail("Validation", ReviewErrors.InvalidId));
   }
 

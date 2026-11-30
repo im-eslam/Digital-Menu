@@ -5,26 +5,14 @@ import { logger } from "./logger.ts";
 import { createError, toErrorResponse } from "./results.ts";
 
 export const GlobalErrors = {
-  DatabaseError: createError(
-    "DB_ERROR",
-    "A database operation failed. Please check your data and try again.",
-    "فشلت عملية قاعدة البيانات. يرجى التحقق من البيانات والمحاولة مرة أخرى."
-  ),
+  DatabaseError: createError("DB_ERROR", "Database operation failed."),
   InternalServerError: createError(
     "SERVER_ERROR",
-    "An unexpected error occurred.",
-    "حدث خطأ غير متوقع في الخادم."
+    "Unexpected internal error."
   ),
-  NotFound: createError(
-    "NOT_FOUND",
-    "The requested endpoint was not found.",
-    "لم يتم العثور على المسار المطلوب."
-  ),
-  PayloadTooLarge: createError(
-    "PAYLOAD_TOO_LARGE",
-    "The submitted data is too large.",
-    "حجم البيانات المرسلة كبير جداً."
-  ),
+  NotFound: createError("NOT_FOUND", "Endpoint not found."),
+  ClientNotFound: createError("CLIENT_NOT_FOUND", "Unknown client ID."),
+  PayloadTooLarge: createError("PAYLOAD_TOO_LARGE", "Request body too large."),
 } as const;
 
 function isDatabaseError(error: unknown): boolean {
