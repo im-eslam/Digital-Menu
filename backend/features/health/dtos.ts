@@ -1,4 +1,4 @@
-export interface HealthReadDto {
-  readonly status: "up";
-  readonly database: "up";
-}
+// export interface HealthReadDto {
+//   readonly status: "up";
+//   readonly database: "up";
+// }

@@ -4,15 +4,15 @@ import { secureHeaders } from "hono/secure-headers";
 import { handleException, handleResult } from "./common/controller.ts";
 import { GlobalErrors } from "./common/error.ts";
 import { fail } from "./common/results.ts";
-import { adminController } from "./features/admin/controller.ts";
-import { healthController } from "./features/health/controller.ts";
-import { reviewsController } from "./features/reviews/controller.ts";
+// import { adminController } from "./features/admin/controller.ts";
+// import { healthController } from "./features/health/controller.ts";
+// import { reviewsController } from "./features/reviews/controller.ts";
 import { env } from "./util/env.ts";
 import { logger } from "./util/logger.ts";
 
 export const app = new Hono();
 
-app.route("/api", healthController);
+// app.route("/api", healthController);
 
 app.use("*", secureHeaders(), async (c, next) => {
   const started = performance.now();
@@ -39,8 +39,8 @@ app.use(
   })
 );
 
-app.route("/api", adminController);
-app.route("/api", reviewsController);
+// app.route("/api", adminController);
+// app.route("/api", reviewsController);
 
 app.notFound((c) => handleResult(c, fail(GlobalErrors.NotFound)));
 app.onError((error, c) => handleException(c, error));
