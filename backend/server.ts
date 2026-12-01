@@ -1,10 +1,8 @@
 import { serve } from "@hono/node-server";
 import { app } from "./app.ts";
+import { env } from "./util/env.ts";
 import { logger } from "./util/logger.ts";
-import { env } from "./data/db.ts";
 
 serve({ fetch: app.fetch, port: env.port }, (info) => {
-  logger.info(
-    `API listening on http://localhost:${info.port} (${env.nodeEnv})`
-  );
+  logger.info({ port: info.port }, "API listening");
 });

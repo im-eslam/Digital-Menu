@@ -1,0 +1,43 @@
+import { sql } from "drizzle-orm";
+import {
+  integer,
+  pgTable,
+  timestamp,
+  uniqueIndex,
+  varchar,
+} from "drizzle-orm/pg-core";
+
+export const ADMIN_LIMITS = {
+  username: { min: 3, max: 50, pattern: /^[a-zA-Z0-9._-]{3,50}$/ },
+  password: { min: 10, max: 128 },
+  language: { max: 2 },
+  passwordHash: { max: 255 },
+} as const;
+
+export const adminUsers = pgTable(
+  "admin_users",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+
+    username: varchar("username", {
+      length: ADMIN_LIMITS.username.max,
+    }).notNull(),
+
+    passwordHash: varchar("password_hash", {
+      length: ADMIN_LIMITS.passwordHash.max,
+    }).notNull(),
+
+    language: varchar("language", { length: ADMIN_LIMITS.language.max })
+      .notNull()
+      .default("en"),
+
+    deletedAt: timestamp("deleted_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("ix_admin_users_username_active")
+      .on(t.username)
+      .where(sql`${t.deletedAt} IS NULL`),
+  ]
+);

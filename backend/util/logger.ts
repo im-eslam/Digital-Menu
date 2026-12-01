@@ -1,9 +1,8 @@
 import pino from "pino";
-
-const isProduction = process.env.NODE_ENV === "production";
+import { env } from "./env.ts";
 
 export const logger = pino({
-  level: process.env.LOG_LEVEL ?? "info",
+  level: "info",
   formatters: {
     level: (label) => ({ level: label }),
   },
@@ -12,16 +11,27 @@ export const logger = pino({
       "password",
       "newPassword",
       "currentPassword",
+      "token",
+      "accessToken",
+      "refreshToken",
+      "authorization",
+      "cookie",
       "*.password",
       "*.newPassword",
       "*.currentPassword",
+      "*.token",
+      "*.accessToken",
+      "*.refreshToken",
+      "*.authorization",
+      "*.cookie",
     ],
     censor: "[redacted]",
   },
-  transport: !isProduction
-    ? {
-        target: "pino-pretty",
-        options: { colorize: true, ignore: "pid,hostname" },
-      }
-    : undefined,
+  transport:
+    env.nodeEnv === "production"
+      ? undefined
+      : {
+          target: "pino-pretty",
+          options: { colorize: true, ignore: "pid,hostname" },
+        },
 });

@@ -4,10 +4,10 @@ import { secureHeaders } from "hono/secure-headers";
 import { handleException, handleResult } from "./common/controller.ts";
 import { GlobalErrors } from "./common/error.ts";
 import { fail } from "./common/results.ts";
-import { env } from "./data/db.ts";
 import { adminController } from "./features/admin/controller.ts";
 import { healthController } from "./features/health/controller.ts";
 import { reviewsController } from "./features/reviews/controller.ts";
+import { env } from "./util/env.ts";
 import { logger } from "./util/logger.ts";
 
 export const app = new Hono();
