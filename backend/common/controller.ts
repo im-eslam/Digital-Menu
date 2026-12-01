@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { logger } from "../util/logger.ts";
 import { GlobalErrors, type AppErrorType } from "./error.ts";
-import type { AppError, Result } from "./results.ts";
+import type { Result } from "./results.ts";
 
 const ERROR_HTTP_STATUS: Record<AppErrorType, ContentfulStatusCode> = {
   Validation: 400,
@@ -16,51 +16,35 @@ const ERROR_HTTP_STATUS: Record<AppErrorType, ContentfulStatusCode> = {
   Failure: 500,
 };
 
-const HTTP_STATUS_TO_ERROR: Partial<Record<number, AppError>> = {
-  400: GlobalErrors.Validation,
-  401: GlobalErrors.Unauthorized,
-  403: GlobalErrors.Forbidden,
-  404: GlobalErrors.NotFound,
-  413: GlobalErrors.PayloadTooLarge,
-};
+function logError(
+  c: Context,
+  status: ContentfulStatusCode,
+  code: string,
+  cause?: unknown
+): void {
+  const fields = { code, status, method: c.req.method, path: c.req.path };
 
-function logFailure(error: AppError, c: Context, cause?: unknown): void {
-  const base = { code: error.code, method: c.req.method, path: c.req.path };
-  const logData = cause === undefined ? base : { ...base, err: cause };
-
-  switch (error.type) {
-    case "Validation":
-    case "NotFound":
-    case "TooLarge":
-      logger.info(logData, "Request failed");
-      break;
-    case "Conflict":
-    case "Unauthorized":
-    case "Forbidden":
-      logger.warn(logData, "Request failed");
-      break;
-    case "Unavailable":
-    case "Failure":
-      logger.error(logData, "Server error");
-      break;
-    default: {
-      const exhaustive: never = error.type;
-      return exhaustive;
-    }
-  }
+  if (status >= 500) logger.error({ ...fields, err: cause }, "Server error");
+  else logger.warn(fields, "Request rejected");
 }
 
-function respondWithError(c: Context, error: AppError): Response {
-  return c.json(
-    { type: error.type, code: error.code },
-    ERROR_HTTP_STATUS[error.type]
-  );
+function respondWithError(
+  c: Context,
+  status: ContentfulStatusCode,
+  code: string,
+  cause?: unknown
+): Response {
+  logError(c, status, code, cause);
+  return c.json({ code }, status);
 }
 
 export function handleResult<T>(c: Context, result: Result<T>): Response {
   if (!result.isSuccess) {
-    logFailure(result.error, c);
-    return respondWithError(c, result.error);
+    return respondWithError(
+      c,
+      ERROR_HTTP_STATUS[result.error.type],
+      result.error.code
+    );
   }
 
   if (result.value === undefined) {
@@ -72,12 +56,18 @@ export function handleResult<T>(c: Context, result: Result<T>): Response {
 
 export function handleException(c: Context, error: unknown): Response {
   if (error instanceof HTTPException) {
-    const appError =
-      HTTP_STATUS_TO_ERROR[error.status] ?? GlobalErrors.HttpError;
-    logFailure(appError, c, error.status >= 500 ? error : undefined);
-    return respondWithError(c, appError);
+    return respondWithError(
+      c,
+      error.status,
+      GlobalErrors.HttpError.code,
+      error
+    );
   }
 
-  logFailure(GlobalErrors.InternalServerError, c, error);
-  return respondWithError(c, GlobalErrors.InternalServerError);
+  return respondWithError(
+    c,
+    ERROR_HTTP_STATUS.Failure,
+    GlobalErrors.InternalServerError.code,
+    error
+  );
 }
