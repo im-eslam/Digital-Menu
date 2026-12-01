@@ -1,10 +1,7 @@
 import { serve } from "@hono/node-server";
 import { app } from "./app.ts";
-import { logger } from "./common/logger.ts";
+import { logger } from "./util/logger.ts";
 import { env } from "./data/db.ts";
-import { applyMigrations } from "./scripts/migrate.ts";
-
-await applyMigrations();
 
 serve({ fetch: app.fetch, port: env.port }, (info) => {
   logger.info(

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { logger } from "../common/logger.ts";
+import { logger } from "../util/logger.ts";
 import { schema } from "./schema.ts";
 
 if (fs.existsSync(".env")) {

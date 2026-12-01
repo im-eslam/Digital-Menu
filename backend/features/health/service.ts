@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { logger } from "../../common/logger.ts";
+import { logger } from "../../util/logger.ts";
 import { Result } from "../../common/results.ts";
 import { db } from "../../data/db.ts";
 import type { HealthReadDto } from "./dtos.ts";
