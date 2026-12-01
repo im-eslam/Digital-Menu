@@ -18,24 +18,30 @@ const ERROR_HTTP_STATUS: Record<AppErrorType, ContentfulStatusCode> = {
 
 function logError(
   c: Context,
-  status: ContentfulStatusCode,
-  code: string,
+  statusCode: ContentfulStatusCode,
+  errorCode: string,
   cause?: unknown
 ): void {
-  const fields = { code, status, method: c.req.method, path: c.req.path };
+  const fields = {
+    errorCode,
+    statusCode,
+    method: c.req.method,
+    path: c.req.path,
+  };
 
-  if (status >= 500) logger.error({ ...fields, err: cause }, "Server error");
+  if (statusCode >= 500)
+    logger.error({ ...fields, err: cause }, "Server error");
   else logger.warn(fields, "Request rejected");
 }
 
 function respondWithError(
   c: Context,
-  status: ContentfulStatusCode,
-  code: string,
+  statusCode: ContentfulStatusCode,
+  errorCode: string,
   cause?: unknown
 ): Response {
-  logError(c, status, code, cause);
-  return c.json({ code }, status);
+  logError(c, statusCode, errorCode, cause);
+  return c.json({ errorCode }, statusCode);
 }
 
 export function handleResult<T>(c: Context, result: Result<T>): Response {
