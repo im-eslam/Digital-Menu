@@ -3,6 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../data/db.ts";
 import { CLIENT_LIMITS, clients } from "../data/schema.ts";
+import { ScriptError } from "./util/types.ts";
 
 const USAGE = `Usage: npm run clients -- <command> [arguments] [options]
 
@@ -39,16 +40,15 @@ const EXIT_CODE = {
   unexpectedError: 12,
 } as const;
 
-type ExitCode = (typeof EXIT_CODE)[keyof typeof EXIT_CODE];
+const Command = {
+  help: "help",
+  list: "list",
+  create: "create",
+  edit: "edit",
+  delete: "delete",
+} as const;
 
-class ClientScriptError extends Error {
-  readonly exitCode: ExitCode;
-
-  constructor(message: string, exitCode: ExitCode) {
-    super(message);
-    this.exitCode = exitCode;
-  }
-}
+type Command = (typeof Command)[keyof typeof Command];
 
 class Validate {
   static slugSchema = z
@@ -66,7 +66,7 @@ class Validate {
   static slug(raw: string): string {
     const result = Validate.slugSchema.safeParse(raw);
     if (!result.success) {
-      throw new ClientScriptError(
+      throw new ScriptError(
         `Invalid slug "${raw}". Use ${CLIENT_LIMITS.slug.min}–${CLIENT_LIMITS.slug.max} lowercase letters or digits, separated by single hyphens.`,
         EXIT_CODE.invalidSlug
       );
@@ -77,7 +77,7 @@ class Validate {
   static name(raw: string): string {
     const result = Validate.nameSchema.safeParse(raw);
     if (!result.success) {
-      throw new ClientScriptError(
+      throw new ScriptError(
         `Invalid name "${raw}". Use ${CLIENT_LIMITS.name.min}–${CLIENT_LIMITS.name.max} characters.`,
         EXIT_CODE.invalidName
       );
@@ -88,7 +88,7 @@ class Validate {
   static active(raw: string): boolean {
     if (raw === "true") return true;
     if (raw === "false") return false;
-    throw new ClientScriptError(
+    throw new ScriptError(
       `Invalid --active "${raw}". Use true or false.`,
       EXIT_CODE.invalidActive
     );
@@ -124,7 +124,7 @@ async function create(rawSlug: string, rawName: string): Promise<void> {
     .limit(1);
 
   if (taken) {
-    throw new ClientScriptError(
+    throw new ScriptError(
       `Slug "${slug}" is already taken`,
       EXIT_CODE.duplicateSlug
     );
@@ -152,10 +152,7 @@ async function edit(
     .limit(1);
 
   if (!current) {
-    throw new ClientScriptError(
-      `No client "${rawSlug}"`,
-      EXIT_CODE.clientNotFound
-    );
+    throw new ScriptError(`No client "${rawSlug}"`, EXIT_CODE.clientNotFound);
   }
 
   if (slug !== undefined && slug !== current.slug) {
@@ -166,7 +163,7 @@ async function edit(
       .limit(1);
 
     if (taken) {
-      throw new ClientScriptError(
+      throw new ScriptError(
         `Slug "${slug}" is already taken`,
         EXIT_CODE.duplicateSlug
       );
@@ -189,10 +186,7 @@ async function remove(rawSlug: string): Promise<void> {
     .limit(1);
 
   if (!current) {
-    throw new ClientScriptError(
-      `No client "${rawSlug}"`,
-      EXIT_CODE.clientNotFound
-    );
+    throw new ScriptError(`No client "${rawSlug}"`, EXIT_CODE.clientNotFound);
   }
 
   await db.delete(clients).where(eq(clients.id, current.id));
@@ -221,17 +215,22 @@ async function main(): Promise<number> {
   const { values, positionals } = parsed;
   const [command, ...args] = positionals;
 
-  if (command === "list" && args.length === 0) {
+  if (command === Command.help && args.length === 0) {
+    console.log(USAGE);
+    return EXIT_CODE.success;
+  }
+
+  if (command === Command.list && args.length === 0) {
     await list();
     return EXIT_CODE.success;
   }
 
-  if (command === "create" && args.length === 2) {
+  if (command === Command.create && args.length === 2) {
     await create(args[0], args[1]);
     return EXIT_CODE.success;
   }
 
-  if (command === "edit" && args.length === 1) {
+  if (command === Command.edit && args.length === 1) {
     if (
       values.name === undefined &&
       values.slug === undefined &&
@@ -246,17 +245,12 @@ async function main(): Promise<number> {
     return EXIT_CODE.success;
   }
 
-  if (command === "delete" && args.length === 1) {
+  if (command === Command.delete && args.length === 1) {
     if (!values.yes) {
       console.error(`delete is permanent. Add --yes to confirm.\n\n${USAGE}`);
       return EXIT_CODE.deleteWithoutConfirmation;
     }
     await remove(args[0]);
-    return EXIT_CODE.success;
-  }
-
-  if (command === "help" && args.length === 0) {
-    console.log(USAGE);
     return EXIT_CODE.success;
   }
 
@@ -266,11 +260,11 @@ async function main(): Promise<number> {
   }
 
   if (
-    command !== "list" &&
-    command !== "create" &&
-    command !== "edit" &&
-    command !== "delete" &&
-    command !== "help"
+    command !== Command.help &&
+    command !== Command.list &&
+    command !== Command.create &&
+    command !== Command.edit &&
+    command !== Command.delete
   ) {
     console.error(`Unknown command "${command}"\n\n${USAGE}`);
     return EXIT_CODE.unknownCommand;
@@ -287,8 +281,6 @@ main()
   .catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode =
-      error instanceof ClientScriptError
-        ? error.exitCode
-        : EXIT_CODE.unexpectedError;
+      error instanceof ScriptError ? error.exitCode : EXIT_CODE.unexpectedError;
   })
   .finally(() => db.$client.end());

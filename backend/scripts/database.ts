@@ -2,13 +2,14 @@ import { parseArgs } from "node:util";
 import { spawnSync } from "node:child_process";
 import pg from "pg";
 import { env } from "../util/env.ts";
+import { ScriptError } from "./util/types.ts";
 
 const USAGE = `Usage: npm run db -- <command> [options]
 
 Commands:
   help
-  generate   Generate a new migration from schema changes (Drizzel Kit)
-  migrate    Apply all pending migrations (Drizzel Kit)
+  generate   Generate a new migration from schema changes (Drizzle Kit)
+  migrate    Apply all pending migrations (Drizzle Kit)
   reset      Drop all tables and recreate an empty schema
 
 Options for reset:
@@ -24,25 +25,25 @@ const EXIT_CODE = {
   unexpectedError: 6,
 } as const;
 
-type ExitCode = (typeof EXIT_CODE)[keyof typeof EXIT_CODE];
+const Command = {
+  help: "help",
+  generate: "generate",
+  migrate: "migrate",
+  reset: "reset",
+} as const;
 
-class DbScriptError extends Error {
-  readonly exitCode: ExitCode;
+type Command = (typeof Command)[keyof typeof Command];
 
-  constructor(message: string, exitCode: ExitCode) {
-    super(message);
-    this.exitCode = exitCode;
-  }
-}
-
-function runDrizzleKit(command: "generate" | "migrate"): void {
+function runDrizzleKit(
+  command: typeof Command.generate | typeof Command.migrate
+): void {
   const result = spawnSync("npx", ["drizzle-kit", command], {
     stdio: "inherit",
     shell: true,
   });
 
   if (result.status !== 0) {
-    throw new DbScriptError(
+    throw new ScriptError(
       `drizzle-kit ${command} failed with exit code ${result.status}`,
       EXIT_CODE.unexpectedError
     );
@@ -87,17 +88,17 @@ async function main(): Promise<number> {
   const { values, positionals } = parsed;
   const [command, ...args] = positionals;
 
-  if (command === "generate" && args.length === 0) {
-    runDrizzleKit("generate");
+  if (command === Command.generate && args.length === 0) {
+    runDrizzleKit(Command.generate);
     return EXIT_CODE.success;
   }
 
-  if (command === "migrate" && args.length === 0) {
-    runDrizzleKit("migrate");
+  if (command === Command.migrate && args.length === 0) {
+    runDrizzleKit(Command.migrate);
     return EXIT_CODE.success;
   }
 
-  if (command === "reset" && args.length === 0) {
+  if (command === Command.reset && args.length === 0) {
     if (!values.yes) {
       console.error(`reset is permanent. Add --yes to confirm.\n\n${USAGE}`);
       return EXIT_CODE.resetWithoutConfirmation;
@@ -106,7 +107,7 @@ async function main(): Promise<number> {
     return EXIT_CODE.success;
   }
 
-  if (command === "help" && args.length === 0) {
+  if (command === Command.help && args.length === 0) {
     console.log(USAGE);
     return EXIT_CODE.success;
   }
@@ -117,10 +118,10 @@ async function main(): Promise<number> {
   }
 
   if (
-    command !== "generate" &&
-    command !== "migrate" &&
-    command !== "reset" &&
-    command !== "help"
+    command !== Command.generate &&
+    command !== Command.migrate &&
+    command !== Command.reset &&
+    command !== Command.help
   ) {
     console.error(`Unknown command "${command}"\n\n${USAGE}`);
     return EXIT_CODE.unknownCommand;
@@ -137,7 +138,5 @@ main()
   .catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode =
-      error instanceof DbScriptError
-        ? error.exitCode
-        : EXIT_CODE.unexpectedError;
+      error instanceof ScriptError ? error.exitCode : EXIT_CODE.unexpectedError;
   });
