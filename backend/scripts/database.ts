@@ -31,7 +31,6 @@ const Command = {
   migrate: "migrate",
   reset: "reset",
 } as const;
-
 type Command = (typeof Command)[keyof typeof Command];
 
 function runDrizzleKit(

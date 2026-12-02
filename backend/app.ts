@@ -4,14 +4,12 @@ import { secureHeaders } from "hono/secure-headers";
 import { handleException, handleResult } from "./common/controller.ts";
 import { GLOBAL_ERRORS } from "./common/error.ts";
 import { fail } from "./common/results.ts";
-import { healthController } from "./features/health/controller.ts";
 import { AdminController } from "./features/admin/controller.ts";
+import { HealthController } from "./features/health/controller.ts";
 // import { reviewsController } from "./features/reviews/controller.ts";
 import { env } from "./util/env.ts";
 
 export const app = new Hono();
-
-app.route("/api", healthController);
 
 app.use("*", secureHeaders());
 
@@ -25,6 +23,7 @@ app.use(
   })
 );
 
+app.route("/api", HealthController.routes());
 app.route("/api", AdminController.routes());
 // app.route("/api", reviewsController);
 
