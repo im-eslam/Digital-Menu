@@ -3,7 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../data/db.ts";
 import { CLIENT_LIMITS, clients } from "../data/schema.ts";
-import { ScriptError } from "./util/types.ts";
+import { ScriptError } from "./util/error-shape.ts";
 
 const USAGE = `Usage: npm run clients -- <command> [arguments] [options]
 
@@ -118,7 +118,7 @@ async function create(rawSlug: string, rawName: string): Promise<void> {
   const name = Validate.name(rawName);
 
   const [taken] = await db
-    .select({ id: clients.id })
+    .select({ slug: clients.slug })
     .from(clients)
     .where(eq(clients.slug, slug))
     .limit(1);
@@ -157,7 +157,7 @@ async function edit(
 
   if (slug !== undefined && slug !== current.slug) {
     const [taken] = await db
-      .select({ id: clients.id })
+      .select({ slug: clients.slug })
       .from(clients)
       .where(eq(clients.slug, slug))
       .limit(1);
@@ -173,7 +173,7 @@ async function edit(
   await db
     .update(clients)
     .set({ name, slug, isActive, updatedAt: new Date() })
-    .where(eq(clients.id, current.id));
+    .where(eq(clients.slug, current.slug));
 
   console.log(`Updated "${slug ?? current.slug}"`);
 }
@@ -189,7 +189,7 @@ async function remove(rawSlug: string): Promise<void> {
     throw new ScriptError(`No client "${rawSlug}"`, EXIT_CODE.clientNotFound);
   }
 
-  await db.delete(clients).where(eq(clients.id, current.id));
+  await db.delete(clients).where(eq(clients.slug, current.slug));
   console.log(`Deleted "${current.slug}" and all of its data`);
 }
 

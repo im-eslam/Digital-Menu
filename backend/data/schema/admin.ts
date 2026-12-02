@@ -1,11 +1,15 @@
 import { sql } from "drizzle-orm";
 import {
+  check,
   integer,
   pgTable,
   timestamp,
   uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
+import { CLIENT_LIMITS, clients } from "./clients.ts";
+
+export const LANGUAGES = ["en", "ar"] as const;
 
 export const ADMIN_LIMITS = {
   username: { min: 3, max: 50, pattern: /^[a-zA-Z0-9._-]{3,50}$/ },
@@ -18,6 +22,13 @@ export const adminUsers = pgTable(
   "admin_users",
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+
+    clientSlug: varchar("client_slug", {
+      length: CLIENT_LIMITS.slug.max,
+    }).references(() => clients.slug, {
+      onDelete: "cascade",
+      onUpdate: "cascade",
+    }),
 
     username: varchar("username", {
       length: ADMIN_LIMITS.username.max,
@@ -37,7 +48,11 @@ export const adminUsers = pgTable(
   },
   (t) => [
     uniqueIndex("ix_admin_users_username_active")
-      .on(t.username)
-      .where(sql`${t.deletedAt} IS NULL`),
+      .on(t.clientSlug, t.username)
+      .where(sql`${t.deletedAt} IS NULL AND ${t.clientSlug} IS NOT NULL`),
+    uniqueIndex("ix_admin_users_single_master_active")
+      .on(sql`(1)`)
+      .where(sql`${t.deletedAt} IS NULL AND ${t.clientSlug} IS NULL`),
+    check("ck_admin_users_language", sql`${t.language} IN ('en', 'ar')`),
   ]
 );

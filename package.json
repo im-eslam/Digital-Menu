@@ -15,7 +15,8 @@
     "code:check": "prettier --check . && oxlint && tsc -b",
     "code:format": "prettier --write .",
     "database": "node --env-file-if-exists=.env --experimental-strip-types backend/scripts/database.ts",
-    "clients": "node --env-file-if-exists=.env --experimental-strip-types backend/scripts/clients.ts"
+    "clients": "node --env-file-if-exists=.env --experimental-strip-types backend/scripts/clients.ts",
+    "admins": "node --env-file-if-exists=.env --experimental-strip-types backend/scripts/admins.ts"
   },
   "dependencies": {
     "@fontsource-variable/cairo": "^5.3.0",

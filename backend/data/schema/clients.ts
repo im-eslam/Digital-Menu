@@ -1,10 +1,4 @@
-import {
-  boolean,
-  integer,
-  pgTable,
-  timestamp,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { boolean, pgTable, timestamp, varchar } from "drizzle-orm/pg-core";
 
 export const CLIENT_LIMITS = {
   slug: { min: 2, max: 50, pattern: /^[a-z0-9]+(-[a-z0-9]+)*$/ },
@@ -12,9 +6,7 @@ export const CLIENT_LIMITS = {
 } as const;
 
 export const clients = pgTable("clients", {
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-
-  slug: varchar("slug", { length: CLIENT_LIMITS.slug.max }).notNull().unique(),
+  slug: varchar("slug", { length: CLIENT_LIMITS.slug.max }).primaryKey(),
 
   name: varchar("name", { length: CLIENT_LIMITS.name.max }).notNull(),
 

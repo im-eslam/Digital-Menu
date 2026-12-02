@@ -1,323 +1,336 @@
-// import {
-//   createHash,
-//   randomBytes,
-//   scrypt as scryptCallback,
-//   timingSafeEqual,
-// } from "node:crypto";
-// import { promisify } from "node:util";
-// import { and, eq, gt, isNull, lt, ne } from "drizzle-orm";
-// import { Result } from "../../common/results.ts";
-// import { db } from "../../data/db.ts";
-// import { ADMIN_LIMITS, adminSessions, adminUsers } from "../../data/schema.ts";
-// import {
-//   toAdminReadDto,
-//   type AdminReadDto,
-//   type LoginWriteDto,
-//   type UpdateAdminWriteDto,
-// } from "./dtos.ts";
-// import { AdminErrors } from "./errors.ts";
+import {
+  randomBytes,
+  scrypt,
+  timingSafeEqual,
+  type ScryptOptions,
+} from "node:crypto";
+import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { sign } from "hono/jwt";
+import { fail, ok, type Result } from "../../common/results.ts";
+import { db } from "../../data/db.ts";
+import { adminUsers } from "../../data/schema.ts";
+import { env } from "../../util/env.ts";
+import type {
+  AdminLoginResponse,
+  AdminProfile,
+} from "./dtos/admin-read-dto.ts";
+import type { LoginInput, UpdateAdminInput } from "./dtos/admin-write-dto.ts";
+import { AdminErrors } from "./errors.ts";
 
-// const scrypt = promisify(scryptCallback);
-// const KEY_LEN = 64;
-// export const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+type AdminRow = typeof adminUsers.$inferSelect;
 
-// const DUMMY_HASH = await hashPassword("dummy-constant-time-password");
+class AdminRepository {
+  private static tenantFilter(clientSlug: string | null) {
+    return clientSlug === null
+      ? isNull(adminUsers.clientSlug)
+      : eq(adminUsers.clientSlug, clientSlug);
+  }
 
-// export interface LoginSessionResult {
-//   readonly admin: AdminReadDto;
-//   readonly token: string;
-// }
+  static async findActiveById(
+    clientSlug: string | null,
+    id: number
+  ): Promise<AdminRow | null> {
+    const [row] = await db
+      .select()
+      .from(adminUsers)
+      .where(
+        and(
+          eq(adminUsers.id, id),
+          AdminRepository.tenantFilter(clientSlug),
+          isNull(adminUsers.deletedAt)
+        )
+      )
+      .limit(1);
+    return row ?? null;
+  }
 
-// export const adminService = {
-//   async login(
-//     clientId: string,
-//     dto: LoginWriteDto
-//   ): Promise<Result<LoginSessionResult>> {
-//     const admin = await findActiveByUsername(clientId, dto.username);
-//     const valid = await verifyPassword(
-//       dto.password,
-//       admin?.passwordHash ?? DUMMY_HASH
-//     );
+  /** Matches either a tenant admin for clientSlug or the master admin (client_slug IS NULL). */
+  static async findActiveByUsername(
+    clientSlug: string,
+    username: string
+  ): Promise<AdminRow | null> {
+    const [row] = await db
+      .select()
+      .from(adminUsers)
+      .where(
+        and(
+          or(
+            eq(adminUsers.clientSlug, clientSlug),
+            isNull(adminUsers.clientSlug)
+          ),
+          eq(adminUsers.username, username),
+          isNull(adminUsers.deletedAt)
+        )
+      )
+      .orderBy(sql`${adminUsers.clientSlug} IS NOT NULL ASC`)
+      .limit(1);
+    return row ?? null;
+  }
 
-//     if (!admin || !valid) {
-//       return Result.fail("Unauthorized", AdminErrors.InvalidCredentials);
-//     }
+  static async isUsernameTaken(
+    clientSlug: string | null,
+    username: string,
+    excludeId: number
+  ): Promise<boolean> {
+    const scopeFilter =
+      clientSlug === null
+        ? undefined
+        : or(
+            eq(adminUsers.clientSlug, clientSlug),
+            isNull(adminUsers.clientSlug)
+          );
 
-//     const token = await createSession(admin.id);
-//     return Result.ok({ admin: toAdminReadDto(admin), token });
-//   },
+    const [taken] = await db
+      .select({ id: adminUsers.id })
+      .from(adminUsers)
+      .where(
+        and(
+          scopeFilter,
+          eq(adminUsers.username, username),
+          ne(adminUsers.id, excludeId),
+          isNull(adminUsers.deletedAt)
+        )
+      )
+      .limit(1);
+    return taken !== undefined;
+  }
 
-//   async logout(token: string): Promise<Result> {
-//     await db
-//       .delete(adminSessions)
-//       .where(eq(adminSessions.tokenHash, hashToken(token)));
-//     return Result.ok();
-//   },
+  /** Returns null if no active admin matched. Rethrows everything else, including unique violations. */
+  static async updateActive(
+    clientSlug: string | null,
+    id: number,
+    patch: Partial<Pick<AdminRow, "username" | "language" | "passwordHash">>
+  ): Promise<AdminRow | null> {
+    const [row] = await db
+      .update(adminUsers)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(
+        and(
+          eq(adminUsers.id, id),
+          AdminRepository.tenantFilter(clientSlug),
+          isNull(adminUsers.deletedAt)
+        )
+      )
+      .returning();
+    return row ?? null;
+  }
 
-//   async getSessionAdmin(
-//     clientId: string,
-//     token: string
-//   ): Promise<Result<AdminReadDto>> {
-//     const [row] = await db
-//       .select({
-//         id: adminUsers.id,
-//         clientId: adminUsers.clientId,
-//         username: adminUsers.username,
-//         language: adminUsers.language,
-//       })
-//       .from(adminSessions)
-//       .innerJoin(adminUsers, eq(adminUsers.id, adminSessions.userId))
-//       .where(
-//         and(
-//           eq(adminSessions.tokenHash, hashToken(token)),
-//           gt(adminSessions.expiresAt, new Date()),
-//           isNull(adminUsers.deletedAt),
-//           eq(adminUsers.clientId, clientId)
-//         )
-//       )
-//       .limit(1);
+  /** Postgres 23505, wrapped or not. */
+  static isUniqueViolation(error: unknown): boolean {
+    if (typeof error !== "object" || error === null) return false;
+    if ("code" in error && error.code === "23505") return true;
+    return (
+      "cause" in error &&
+      typeof error.cause === "object" &&
+      error.cause !== null &&
+      "code" in error.cause &&
+      error.cause.code === "23505"
+    );
+  }
+}
 
-//     if (!row) {
-//       return Result.fail("Unauthorized", AdminErrors.Unauthorized);
-//     }
+/** scrypt hashing and timing defense. Changes when the algorithm or cost changes. */
+export class PasswordHasher {
+  private static readonly params = { N: 16384, r: 8, p: 1 } as const;
+  private static readonly saltBytes = 16;
+  private static readonly keyBytes = 64;
 
-//     return Result.ok(toAdminReadDto(row));
-//   },
+  /** Format: scrypt$N$r$p$saltHex$keyHex. Parameters travel with each hash. */
+  static async hash(password: string): Promise<string> {
+    const salt = randomBytes(PasswordHasher.saltBytes).toString("hex");
+    const key = await PasswordHasher.deriveKey(
+      password,
+      salt,
+      PasswordHasher.params
+    );
+    return PasswordHasher.format(salt, key.toString("hex"));
+  }
 
-//   async updateAccount(
-//     clientId: string,
-//     adminId: number,
-//     currentToken: string,
-//     dto: UpdateAdminWriteDto
-//   ): Promise<Result<AdminReadDto>> {
-//     const existing = await findActiveById(clientId, adminId);
-//     if (!existing) {
-//       return Result.fail("NotFound", AdminErrors.NotFound);
-//     }
+  /**
+   * Pass null when the account does not exist. scrypt runs either way,
+   * so unknown usernames and wrong passwords take similar time.
+   */
+  static async verify(
+    password: string,
+    stored: string | null
+  ): Promise<boolean> {
+    const parsed = PasswordHasher.parse(stored ?? PasswordHasher.dummyHash());
+    const actual = await PasswordHasher.deriveKey(
+      password,
+      parsed.salt,
+      parsed.options
+    );
+    return stored !== null && timingSafeEqual(actual, parsed.key);
+  }
 
-//     const nextUsername = dto.username ?? existing.username;
-//     const usernameChanged = nextUsername !== existing.username;
-//     const passwordChanged = dto.newPassword !== undefined;
-//     const languageChanged =
-//       dto.language !== undefined && dto.language !== existing.language;
+  private static format(salt: string, keyHex: string): string {
+    const { N, r, p } = PasswordHasher.params;
+    return ["scrypt", N, r, p, salt, keyHex].join("$");
+  }
 
-//     if (!usernameChanged && !passwordChanged && !languageChanged) {
-//       return Result.ok(toAdminReadDto(existing));
-//     }
+  private static parse(stored: string) {
+    const [algorithm, n, r, p, salt = "", keyHex = ""] = stored.split("$");
+    const key = Buffer.from(keyHex, "hex");
+    if (
+      algorithm !== "scrypt" ||
+      !salt ||
+      key.length !== PasswordHasher.keyBytes
+    ) {
+      throw new Error("Malformed password hash");
+    }
+    return {
+      salt,
+      key,
+      options: {
+        N: Number(n),
+        r: Number(r),
+        p: Number(p),
+      } satisfies ScryptOptions,
+    };
+  }
 
-//     if (usernameChanged || passwordChanged) {
-//       if (!dto.currentPassword) {
-//         return Result.fail("Validation", AdminErrors.CurrentPasswordRequired);
-//       }
-//       const verified = await verifyPassword(
-//         dto.currentPassword,
-//         existing.passwordHash
-//       );
-//       if (!verified) {
-//         return Result.fail("Forbidden", AdminErrors.WrongCurrentPassword);
-//       }
-//     }
+  private static dummyHash(): string {
+    return PasswordHasher.format(
+      "0".repeat(PasswordHasher.saltBytes * 2),
+      "0".repeat(PasswordHasher.keyBytes * 2)
+    );
+  }
 
-//     if (dto.newPassword !== undefined) {
-//       const passwordCheck = checkPasswordRules(dto.newPassword, nextUsername);
-//       if (passwordCheck.isFailure) {
-//         return Result.fail(passwordCheck.errorType, passwordCheck.error);
-//       }
-//     }
+  private static deriveKey(
+    password: string,
+    salt: string,
+    options: ScryptOptions
+  ): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      scrypt(password, salt, PasswordHasher.keyBytes, options, (error, key) =>
+        error ? reject(error) : resolve(key)
+      );
+    });
+  }
+}
 
-//     if (usernameChanged) {
-//       const conflict = await checkUsernameConflict(
-//         clientId,
-//         nextUsername,
-//         adminId
-//       );
-//       if (conflict.isFailure) {
-//         return Result.fail(conflict.errorType, conflict.error);
-//       }
-//     }
+/** Business flows. Changes when product rules change. */
+export class AdminService {
+  static async login(
+    clientSlug: string,
+    clientIsActive: boolean,
+    input: LoginInput
+  ): Promise<Result<AdminLoginResponse>> {
+    const admin = await AdminRepository.findActiveByUsername(
+      clientSlug,
+      input.username
+    );
+    const matches = await PasswordHasher.verify(
+      input.password,
+      admin?.passwordHash ?? null
+    );
+    if (!admin || !matches) {
+      return fail(AdminErrors.InvalidCredentials);
+    }
 
-//     const updates: Partial<typeof adminUsers.$inferInsert> = {
-//       updatedAt: new Date(),
-//     };
-//     if (usernameChanged) updates.username = nextUsername;
-//     if (languageChanged && dto.language) updates.language = dto.language;
-//     if (dto.newPassword !== undefined) {
-//       updates.passwordHash = await hashPassword(dto.newPassword);
-//     }
+    if (!clientIsActive && admin.clientSlug !== null) {
+      return fail(AdminErrors.ClientInactive);
+    }
 
-//     const [updated] = await db
-//       .update(adminUsers)
-//       .set(updates)
-//       .where(
-//         and(
-//           eq(adminUsers.id, adminId),
-//           eq(adminUsers.clientId, clientId),
-//           isNull(adminUsers.deletedAt)
-//         )
-//       )
-//       .returning();
+    const token = await AdminService.issueToken(admin.clientSlug, admin.id);
+    return ok({ token, admin: AdminService.toProfile(admin) });
+  }
 
-//     if (!updated) {
-//       return Result.fail("NotFound", AdminErrors.NotFound);
-//     }
+  static async getProfile(
+    clientSlug: string | null,
+    adminId: number
+  ): Promise<Result<AdminProfile>> {
+    const admin = await AdminRepository.findActiveById(clientSlug, adminId);
+    if (!admin) {
+      return fail(AdminErrors.Unauthorized);
+    }
+    return ok(AdminService.toProfile(admin));
+  }
 
-//     if (passwordChanged) {
-//       await revokeOtherSessions(adminId, currentToken);
-//     }
+  static async updateProfile(
+    clientSlug: string | null,
+    adminId: number,
+    input: UpdateAdminInput
+  ): Promise<Result<AdminProfile>> {
+    const current = await AdminRepository.findActiveById(clientSlug, adminId);
+    if (!current) {
+      return fail(AdminErrors.Unauthorized);
+    }
 
-//     return Result.ok(toAdminReadDto(updated));
-//   },
+    const nextUsername = input.username ?? current.username;
+    const usernameChanged = nextUsername !== current.username;
+    const languageChanged =
+      input.language !== undefined && input.language !== current.language;
+    const passwordChanged = input.newPassword !== undefined;
 
-//   async upsertAdmin(
-//     clientId: string,
-//     rawUsername: string,
-//     password: string
-//   ): Promise<Result<{ admin: AdminReadDto; created: boolean }>> {
-//     const username = rawUsername.trim().toLowerCase();
-//     if (!ADMIN_LIMITS.username.pattern.test(username)) {
-//       return Result.fail("Validation", AdminErrors.UsernameInvalid);
-//     }
+    if (!usernameChanged && !languageChanged && !passwordChanged) {
+      return ok(AdminService.toProfile(current));
+    }
 
-//     const passwordCheck = checkPasswordRules(password, username);
-//     if (passwordCheck.isFailure) {
-//       return Result.fail(passwordCheck.errorType, passwordCheck.error);
-//     }
+    if (
+      input.newPassword !== undefined &&
+      input.newPassword.toLowerCase() === nextUsername.toLowerCase()
+    ) {
+      return fail(AdminErrors.PasswordSameAsUsername);
+    }
 
-//     const passwordHash = await hashPassword(password);
-//     const existing = await findActiveByUsername(clientId, username);
+    if (
+      usernameChanged &&
+      (await AdminRepository.isUsernameTaken(clientSlug, nextUsername, adminId))
+    ) {
+      return fail(AdminErrors.UsernameTaken);
+    }
 
-//     if (existing) {
-//       const [updated] = await db
-//         .update(adminUsers)
-//         .set({ passwordHash, updatedAt: new Date() })
-//         .where(eq(adminUsers.id, existing.id))
-//         .returning();
-//       await revokeOtherSessions(existing.id);
-//       return Result.ok({ admin: toAdminReadDto(updated), created: false });
-//     }
+    const patch: Partial<
+      Pick<AdminRow, "username" | "language" | "passwordHash">
+    > = {};
+    if (usernameChanged) patch.username = nextUsername;
+    if (languageChanged && input.language) patch.language = input.language;
+    if (input.newPassword !== undefined) {
+      patch.passwordHash = await PasswordHasher.hash(input.newPassword);
+    }
 
-//     const [created] = await db
-//       .insert(adminUsers)
-//       .values({ clientId, username, passwordHash })
-//       .returning();
+    try {
+      const updated = await AdminRepository.updateActive(
+        clientSlug,
+        adminId,
+        patch
+      );
+      if (!updated) {
+        return fail(AdminErrors.Unauthorized);
+      }
+      return ok(AdminService.toProfile(updated));
+    } catch (error) {
+      if (AdminRepository.isUniqueViolation(error)) {
+        return fail(AdminErrors.UsernameTaken);
+      }
+      throw error;
+    }
+  }
 
-//     return Result.ok({ admin: toAdminReadDto(created), created: true });
-//   },
-// } as const;
+  private static issueToken(
+    clientSlug: string | null,
+    adminId: number
+  ): Promise<string> {
+    const now = Math.floor(Date.now() / 1000);
+    return sign(
+      {
+        adminId,
+        clientSlug,
+        isMaster: clientSlug === null,
+        iat: now,
+        exp: now + 2 * 60 * 60,
+      },
+      env.jwtSecret,
+      "HS256"
+    );
+  }
 
-// // ==== Helper Functions ====
-
-// function hashToken(token: string): string {
-//   return createHash("sha256").update(token).digest("hex");
-// }
-
-// async function hashPassword(password: string): Promise<string> {
-//   const salt = randomBytes(16).toString("hex");
-//   const derived = (await scrypt(password, salt, KEY_LEN)) as Buffer;
-//   return `${salt}:${derived.toString("hex")}`;
-// }
-
-// async function verifyPassword(
-//   password: string,
-//   storedHash: string
-// ): Promise<boolean> {
-//   const [salt, keyHex] = storedHash.split(":");
-//   if (!salt || !keyHex) return false;
-//   const expected = Buffer.from(keyHex, "hex");
-//   const actual = (await scrypt(password, salt, expected.length)) as Buffer;
-//   return actual.length === expected.length && timingSafeEqual(actual, expected);
-// }
-
-// function checkPasswordRules(password: string, username: string): Result {
-//   if (password.length < ADMIN_LIMITS.password.min) {
-//     return Result.fail("Validation", AdminErrors.PasswordTooShort);
-//   }
-//   if (new TextEncoder().encode(password).length > ADMIN_LIMITS.password.max) {
-//     return Result.fail("Validation", AdminErrors.PasswordTooLong);
-//   }
-//   if (password.toLowerCase() === username.toLowerCase()) {
-//     return Result.fail("Validation", AdminErrors.PasswordSameAsUsername);
-//   }
-//   return Result.ok();
-// }
-
-// async function findActiveByUsername(clientId: string, username: string) {
-//   const [row] = await db
-//     .select()
-//     .from(adminUsers)
-//     .where(
-//       and(
-//         eq(adminUsers.clientId, clientId),
-//         eq(adminUsers.username, username),
-//         isNull(adminUsers.deletedAt)
-//       )
-//     )
-//     .limit(1);
-//   return row ?? null;
-// }
-
-// async function findActiveById(clientId: string, id: number) {
-//   const [row] = await db
-//     .select()
-//     .from(adminUsers)
-//     .where(
-//       and(
-//         eq(adminUsers.id, id),
-//         eq(adminUsers.clientId, clientId),
-//         isNull(adminUsers.deletedAt)
-//       )
-//     )
-//     .limit(1);
-//   return row ?? null;
-// }
-
-// async function checkUsernameConflict(
-//   clientId: string,
-//   username: string,
-//   excludeId: number
-// ): Promise<Result> {
-//   const [taken] = await db
-//     .select({ id: adminUsers.id })
-//     .from(adminUsers)
-//     .where(
-//       and(
-//         eq(adminUsers.clientId, clientId),
-//         eq(adminUsers.username, username),
-//         ne(adminUsers.id, excludeId),
-//         isNull(adminUsers.deletedAt)
-//       )
-//     )
-//     .limit(1);
-
-//   return taken
-//     ? Result.fail("Conflict", AdminErrors.UsernameTaken)
-//     : Result.ok();
-// }
-
-// async function createSession(adminId: number): Promise<string> {
-//   const token = randomBytes(32).toString("base64url");
-//   const now = new Date();
-
-//   await db.delete(adminSessions).where(lt(adminSessions.expiresAt, now));
-//   await db.insert(adminSessions).values({
-//     tokenHash: hashToken(token),
-//     userId: adminId,
-//     expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
-//   });
-
-//   return token;
-// }
-
-// async function revokeOtherSessions(
-//   adminId: number,
-//   keepToken?: string
-// ): Promise<void> {
-//   const ownerFilter = eq(adminSessions.userId, adminId);
-//   await db
-//     .delete(adminSessions)
-//     .where(
-//       keepToken
-//         ? and(ownerFilter, ne(adminSessions.tokenHash, hashToken(keepToken)))
-//         : ownerFilter
-//     );
-// }
+  private static toProfile(row: AdminRow): AdminProfile {
+    return {
+      id: row.id,
+      username: row.username,
+      language: row.language,
+    };
+  }
+}

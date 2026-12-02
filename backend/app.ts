@@ -5,7 +5,7 @@ import { handleException, handleResult } from "./common/controller.ts";
 import { GLOBAL_ERRORS } from "./common/error.ts";
 import { fail } from "./common/results.ts";
 import { healthController } from "./features/health/controller.ts";
-// import { adminController } from "./features/admin/controller.ts";
+import { AdminController } from "./features/admin/controller.ts";
 // import { reviewsController } from "./features/reviews/controller.ts";
 import { env } from "./util/env.ts";
 
@@ -21,11 +21,11 @@ app.use(
     origin: (origin) => (env.corsOrigins.includes(origin) ? origin : null),
     credentials: true,
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type"],
+    allowHeaders: ["Content-Type", "Authorization"],
   })
 );
 
-// app.route("/api", adminController);
+app.route("/api", AdminController.routes());
 // app.route("/api", reviewsController);
 
 app.notFound((c) => handleResult(c, fail(GLOBAL_ERRORS.NotFound)));

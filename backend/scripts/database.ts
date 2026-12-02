@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { spawnSync } from "node:child_process";
 import pg from "pg";
 import { env } from "../util/env.ts";
-import { ScriptError } from "./util/types.ts";
+import { ScriptError } from "./util/error-shape.ts";
 
 const USAGE = `Usage: npm run db -- <command> [options]
 
