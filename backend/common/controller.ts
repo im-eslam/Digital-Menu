@@ -1,19 +1,17 @@
 import type { Context } from "hono";
-import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { logger } from "../util/logger.ts";
-import { GlobalErrors, type AppErrorType } from "./error.ts";
+import { GLOBAL_ERRORS, type AppErrorType } from "./error.ts";
 import type { Result } from "./results.ts";
 
-const ERROR_HTTP_STATUS: Record<AppErrorType, ContentfulStatusCode> = {
-  Validation: 400,
-  Unauthorized: 401,
-  Forbidden: 403,
+const HTTP_ERROR_STATUS: Record<AppErrorType, ContentfulStatusCode> = {
   NotFound: 404,
+  Unauthorized: 401,
+  Validation: 400,
   Conflict: 409,
   TooLarge: 413,
   Unavailable: 503,
-  Failure: 500,
+  ServerError: 500,
 };
 
 function logError(
@@ -29,28 +27,20 @@ function logError(
     path: c.req.path,
   };
 
-  if (statusCode >= 500)
+  if (statusCode >= 500) {
     logger.error({ ...fields, err: cause }, "Server error");
-  else logger.warn(fields, "Request rejected");
-}
-
-function respondWithError(
-  c: Context,
-  statusCode: ContentfulStatusCode,
-  errorCode: string,
-  cause?: unknown
-): Response {
-  logError(c, statusCode, errorCode, cause);
-  return c.json({ errorCode }, statusCode);
+  } else {
+    logger.warn(fields, "Request rejected");
+  }
 }
 
 export function handleResult<T>(c: Context, result: Result<T>): Response {
   if (!result.isSuccess) {
-    return respondWithError(
-      c,
-      ERROR_HTTP_STATUS[result.error.type],
-      result.error.code
-    );
+    const errorCode = result.error.code;
+    const statusCode = HTTP_ERROR_STATUS[result.error.type];
+
+    logError(c, statusCode, errorCode);
+    return c.json({ errorCode }, statusCode);
   }
 
   if (result.value === undefined) {
@@ -61,19 +51,14 @@ export function handleResult<T>(c: Context, result: Result<T>): Response {
 }
 
 export function handleException(c: Context, error: unknown): Response {
-  if (error instanceof HTTPException) {
-    return respondWithError(
-      c,
-      error.status,
-      GlobalErrors.HttpError.code,
-      error
-    );
-  }
-
-  return respondWithError(
+  logError(
     c,
-    ERROR_HTTP_STATUS.Failure,
-    GlobalErrors.InternalServerError.code,
+    HTTP_ERROR_STATUS.ServerError,
+    GLOBAL_ERRORS.InternalServerError.code,
     error
+  );
+  return c.json(
+    { errorCode: GLOBAL_ERRORS.InternalServerError.code },
+    HTTP_ERROR_STATUS.ServerError
   );
 }

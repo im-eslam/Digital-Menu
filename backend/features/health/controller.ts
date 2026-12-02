@@ -4,9 +4,8 @@ import { healthService } from "./service.ts";
 
 /**
  * @module HealthController
- * @returns {Response} 500 - { errorCode: "SERVER_ERROR" }
- * @returns {Response} 501 - { errorCode: "HTTP_ERROR" }
  * @returns {Response} 404 - { errorCode: "NOT_FOUND" }
+ * @returns {Response} 500 - { errorCode: "SERVER_ERROR" }
  */
 export const healthController = new Hono();
 
