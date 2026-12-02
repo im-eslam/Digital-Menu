@@ -1,13 +1,14 @@
 import type { AppError } from "./results.ts";
 
 export type AppErrorType =
-  | "NotFound"
-  | "Unauthorized"
   | "Validation"
+  | "Unauthorized"
+  | "Forbidden"
+  | "NotFound"
   | "Conflict"
   | "TooLarge"
-  | "Unavailable"
-  | "ServerError";
+  | "ServerError"
+  | "Unavailable";
 
 export const GLOBAL_ERRORS = {
   NotFound: { type: "NotFound", code: "NOT_FOUND" },

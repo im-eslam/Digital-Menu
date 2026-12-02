@@ -16,7 +16,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "code:check": "prettier --check . && oxlint && tsc -b",
-    "code:format": "prettier --write ."
+    "code:format": "prettier --write .",
+    "clients": "tsx backend/scripts/clients.ts"
   },
   "dependencies": {
     "@fontsource-variable/cairo": "^5.3.0",

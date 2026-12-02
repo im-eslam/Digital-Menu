@@ -5,13 +5,14 @@ import { GLOBAL_ERRORS, type AppErrorType } from "./error.ts";
 import type { Result } from "./results.ts";
 
 const HTTP_ERROR_STATUS: Record<AppErrorType, ContentfulStatusCode> = {
-  NotFound: 404,
-  Unauthorized: 401,
   Validation: 400,
+  Unauthorized: 401,
+  Forbidden: 403,
+  NotFound: 404,
   Conflict: 409,
   TooLarge: 413,
-  Unavailable: 503,
   ServerError: 500,
+  Unavailable: 503,
 };
 
 function logError(
