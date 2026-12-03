@@ -66,9 +66,7 @@
         "clients_slug_unique": {
           "name": "clients_slug_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
+          "columns": ["slug"]
         }
       },
       "policies": {},
@@ -171,12 +169,8 @@
           "name": "admin_users_client_id_clients_id_fk",
           "tableFrom": "admin_users",
           "tableTo": "clients",
-          "columnsFrom": [
-            "client_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["client_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }

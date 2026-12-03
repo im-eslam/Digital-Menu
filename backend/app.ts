@@ -6,7 +6,7 @@ import { GLOBAL_ERRORS } from "./common/error.ts";
 import { fail } from "./common/results.ts";
 import { AdminController } from "./features/admin/controller.ts";
 import { HealthController } from "./features/health/controller.ts";
-// import { reviewsController } from "./features/reviews/controller.ts";
+import { ReviewsController } from "./features/reviews/controller.ts";
 import { env } from "./util/env.ts";
 
 export const app = new Hono();
@@ -25,7 +25,7 @@ app.use(
 
 app.route("/api", HealthController.routes());
 app.route("/api", AdminController.routes());
-// app.route("/api", reviewsController);
+app.route("/api", ReviewsController.routes());
 
 app.notFound((c) => handleResult(c, fail(GLOBAL_ERRORS.NotFound)));
 app.onError((error, c) => handleException(c, error));

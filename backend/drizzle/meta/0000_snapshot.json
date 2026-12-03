@@ -66,9 +66,7 @@
         "clients_slug_unique": {
           "name": "clients_slug_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
+          "columns": ["slug"]
         }
       },
       "policies": {},

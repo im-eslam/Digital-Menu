@@ -40,7 +40,7 @@ export const adminUsers = pgTable(
 
     language: varchar("language", { length: ADMIN_LIMITS.language.max })
       .notNull()
-      .default("en"),
+      .default(LANGUAGES[0]),
 
     deletedAt: timestamp("deleted_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -50,9 +50,17 @@ export const adminUsers = pgTable(
     uniqueIndex("ix_admin_users_username_active")
       .on(t.clientSlug, t.username)
       .where(sql`${t.deletedAt} IS NULL AND ${t.clientSlug} IS NOT NULL`),
+
     uniqueIndex("ix_admin_users_single_master_active")
       .on(sql`(1)`)
       .where(sql`${t.deletedAt} IS NULL AND ${t.clientSlug} IS NULL`),
-    check("ck_admin_users_language", sql`${t.language} IN ('en', 'ar')`),
+
+    check(
+      "ck_admin_users_language",
+      sql`${t.language} IN (${sql.join(
+        LANGUAGES.map((lang) => sql`${lang}`),
+        sql`, `
+      )})`
+    ),
   ]
 );

@@ -17,5 +17,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "drizzle.config.ts", "backend", "clients"]
+  "include": ["vite.config.ts", "drizzle.config.ts", "backend"]
 }

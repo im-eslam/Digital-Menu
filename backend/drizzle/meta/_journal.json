@@ -15,6 +15,13 @@
       "when": 1796222771365,
       "tag": "0001_ambitious_solo",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796238290491,
+      "tag": "0002_ambitious_kinsey_walden",
+      "breakpoints": true
     }
   ]
 }

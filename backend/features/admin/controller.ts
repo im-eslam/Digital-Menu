@@ -1,13 +1,7 @@
-import { eq } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { createMiddleware } from "hono/factory";
-import { jwt } from "hono/jwt";
 import { handleResult } from "../../common/controller.ts";
-import { GLOBAL_ERRORS } from "../../common/error.ts";
 import { fail, ok, type Result } from "../../common/results.ts";
-import { db } from "../../data/db.ts";
-import { clients } from "../../data/schema.ts";
-import { env } from "../../util/env.ts";
 import {
   loginInputSchema,
   updateAdminInputSchema,
@@ -17,24 +11,19 @@ import { AdminService } from "./service.ts";
 
 type AdminEnv = {
   Variables: {
-    clientSlug: string;
-    clientIsActive: boolean;
     adminId: number;
     isMaster: boolean;
   };
 };
 
-const jwtVerify = jwt({ secret: env.jwtSecret, alg: "HS256" });
-
 /**
- * Admin HTTP layer. Each handler parses input, calls one AdminService method,
- * and maps the Result to HTTP. No business rules live here.
- * Never use `this`: call AdminController.x so handlers can be passed to Hono.
+ * @module AdminController
+ * @returns {Response} 404 - { errorCode: "NOT_FOUND" }
+ * @returns {Response} 500 - { errorCode: "SERVER_ERROR" }
  */
 export class AdminController {
   static routes(): Hono<AdminEnv> {
     const router = new Hono<AdminEnv>();
-    router.use("/:clientSlug/admin/*", AdminController.resolveClient);
     router.post("/:clientSlug/admin/login", AdminController.login);
     router.post("/:clientSlug/admin/logout", AdminController.logout);
     router.get(
@@ -50,78 +39,27 @@ export class AdminController {
     return router;
   }
 
-  // ---- Middleware ----
-
-  static readonly resolveClient = createMiddleware<AdminEnv>(
-    async (c, next) => {
-      const slug = c.req.param("clientSlug") ?? "";
-
-      const [client] = await db
-        .select({
-          slug: clients.slug,
-          isActive: clients.isActive,
-        })
-        .from(clients)
-        .where(eq(clients.slug, slug))
-        .limit(1);
-
-      if (!client) {
-        return handleResult(c, fail(GLOBAL_ERRORS.NotFound));
-      }
-
-      c.set("clientSlug", client.slug);
-      c.set("clientIsActive", client.isActive);
-      await next();
-    }
-  );
-
   static readonly requireAdmin = createMiddleware<AdminEnv>(async (c, next) => {
-    let verified = false;
-    try {
-      await jwtVerify(c, async () => {
-        verified = true;
-      });
-    } catch {
-      return handleResult(c, fail(AdminErrors.Unauthorized));
-    }
-    if (!verified) {
-      return handleResult(c, fail(AdminErrors.Unauthorized));
+    const result = await AdminService.authenticate(
+      c.req.header("Authorization"),
+      c.req.param("clientSlug") ?? ""
+    );
+    if (!result.isSuccess) {
+      return handleResult(c, result);
     }
 
-    const rawPayload = c.get("jwtPayload");
-    const payload =
-      typeof rawPayload === "object" && rawPayload !== null
-        ? (rawPayload as Record<string, unknown>)
-        : undefined;
-    const adminId = payload?.adminId;
-    const tokenClientSlug = payload?.clientSlug;
-    const isMaster = payload?.isMaster;
-    const exp = payload?.exp;
-
-    const validAdminId =
-      typeof adminId === "number" && Number.isInteger(adminId) && adminId >= 1;
-    const validExp = typeof exp === "number";
-    const validTenant =
-      (isMaster === true && tokenClientSlug === null) ||
-      (isMaster === false &&
-        typeof tokenClientSlug === "string" &&
-        tokenClientSlug === c.get("clientSlug"));
-
-    if (!validAdminId || !validExp || !validTenant) {
-      return handleResult(c, fail(AdminErrors.Unauthorized));
-    }
-
-    if (!c.get("clientIsActive") && !isMaster) {
-      return handleResult(c, fail(AdminErrors.ClientInactive));
-    }
-
-    c.set("adminId", adminId);
-    c.set("isMaster", isMaster);
+    c.set("adminId", result.value.adminId);
+    c.set("isMaster", result.value.isMaster);
     await next();
   });
 
-  // ---- Handlers ----
-
+  /**
+   * @name POST /api/:clientSlug/admin/login
+   * @returns {Response} 200 - AdminLoginResponse
+   * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
+   * @returns {Response} 401 - { errorCode: "INVALID_CREDENTIALS" }
+   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   */
   static async login(c: Context<AdminEnv>): Promise<Response> {
     const body = await AdminController.readJsonBody(c);
     if (!body.isSuccess) {
@@ -134,23 +72,39 @@ export class AdminController {
     }
 
     const result = await AdminService.login(
-      c.get("clientSlug"),
-      c.get("clientIsActive"),
+      c.req.param("clientSlug") ?? "",
       parsed.data
     );
     return handleResult(c, result);
   }
 
+  /**
+   * @name POST /api/:clientSlug/admin/logout
+   * @returns {Response} 204 - No Content
+   */
   static logout(c: Context<AdminEnv>): Response {
     return handleResult(c, ok());
   }
 
+  /**
+   * @name GET /api/:clientSlug/admin/me
+   * @returns {Response} 200 - AdminProfile
+   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" }
+   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   */
   static async getProfile(c: Context<AdminEnv>): Promise<Response> {
-    const scope = c.get("isMaster") ? null : c.get("clientSlug");
+    const scope = c.get("isMaster") ? null : (c.req.param("clientSlug") ?? "");
     const result = await AdminService.getProfile(scope, c.get("adminId"));
     return handleResult(c, result);
   }
 
+  /**
+   * @name PATCH /api/:clientSlug/admin/me
+   * @returns {Response} 200 - AdminProfile
+   * @returns {Response} 400 - { errorCode: "INVALID_INPUT" | "PASSWORD_SAME_AS_USERNAME" }
+   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" }
+   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   */
   static async updateProfile(c: Context<AdminEnv>): Promise<Response> {
     const body = await AdminController.readJsonBody(c);
     if (!body.isSuccess) {
@@ -162,7 +116,7 @@ export class AdminController {
       return handleResult(c, fail(AdminErrors.InvalidInput));
     }
 
-    const scope = c.get("isMaster") ? null : c.get("clientSlug");
+    const scope = c.get("isMaster") ? null : (c.req.param("clientSlug") ?? "");
     const result = await AdminService.updateProfile(
       scope,
       c.get("adminId"),
@@ -170,8 +124,6 @@ export class AdminController {
     );
     return handleResult(c, result);
   }
-
-  // ---- Private helpers ----
 
   private static async readJsonBody(c: Context): Promise<Result<unknown>> {
     try {
