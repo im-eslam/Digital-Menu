@@ -1,10 +1,11 @@
 import { parseArgs } from "node:util";
-import { and, asc, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../data/db.ts";
 import {
   ADMIN_LIMITS,
   adminUsers,
+  CLIENT_LIMITS,
   clients,
   LANGUAGES,
 } from "../data/schema.ts";
@@ -125,7 +126,19 @@ function parseTargetScope(options: {
     );
   }
   if (options.master) return null;
-  if (options.client !== undefined) return options.client;
+  if (options.client !== undefined) {
+    if (
+      (CLIENT_LIMITS.slug.reserved as readonly string[]).includes(
+        options.client
+      )
+    ) {
+      throw new ScriptError(
+        `Slug "${options.client}" is reserved. Use --master to target the master admin.`,
+        EXIT_CODE.invalidScope
+      );
+    }
+    return options.client;
+  }
 
   throw new ScriptError(
     "Specify --client <slug> or --master.",
@@ -162,17 +175,12 @@ async function assertUsernameAvailable(
   username: string,
   excludeId?: number
 ): Promise<void> {
-  const scopeFilter =
-    scope === null
-      ? undefined
-      : or(eq(adminUsers.clientSlug, scope), isNull(adminUsers.clientSlug));
-
   const [taken] = await db
     .select({ id: adminUsers.id, clientSlug: adminUsers.clientSlug })
     .from(adminUsers)
     .where(
       and(
-        scopeFilter,
+        tenantFilter(scope),
         eq(adminUsers.username, username),
         excludeId !== undefined ? ne(adminUsers.id, excludeId) : undefined,
         isNull(adminUsers.deletedAt)
@@ -207,6 +215,16 @@ async function list(options: {
   if (options.master) {
     scopeFilter = isNull(adminUsers.clientSlug);
   } else if (options.client !== undefined) {
+    if (
+      (CLIENT_LIMITS.slug.reserved as readonly string[]).includes(
+        options.client
+      )
+    ) {
+      throw new ScriptError(
+        `Slug "${options.client}" is reserved. Use --master to target the master admin.`,
+        EXIT_CODE.invalidScope
+      );
+    }
     await assertClientExists(options.client);
     scopeFilter = eq(adminUsers.clientSlug, options.client);
   }

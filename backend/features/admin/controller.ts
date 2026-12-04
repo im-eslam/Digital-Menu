@@ -107,8 +107,8 @@ export class AdminController {
   /**
    * @name PATCH /api/:clientSlug/admin/me
    * @returns {Response} 200 - AdminProfile
-   * @returns {Response} 400 - { errorCode: "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "INVALID_INPUT" | "PASSWORD_SAME_AS_USERNAME" }
-   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+   * @returns {Response} 400 - { errorCode: "CURRENT_PASSWORD_REQUIRED" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "INVALID_INPUT" | "PASSWORD_SAME_AS_USERNAME" }
+   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" | "INVALID_CURRENT_PASSWORD" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
   static async updateProfile(c: Context<AdminEnv>): Promise<Response> {

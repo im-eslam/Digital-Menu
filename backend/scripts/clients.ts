@@ -55,7 +55,11 @@ class Validate {
     .string()
     .min(CLIENT_LIMITS.slug.min)
     .max(CLIENT_LIMITS.slug.max)
-    .regex(CLIENT_LIMITS.slug.pattern);
+    .regex(CLIENT_LIMITS.slug.pattern)
+    .refine(
+      (slug) =>
+        !(CLIENT_LIMITS.slug.reserved as readonly string[]).includes(slug)
+    );
 
   static nameSchema = z
     .string()
@@ -64,6 +68,12 @@ class Validate {
     .max(CLIENT_LIMITS.name.max);
 
   static slug(raw: string): string {
+    if ((CLIENT_LIMITS.slug.reserved as readonly string[]).includes(raw)) {
+      throw new ScriptError(
+        `Slug "${raw}" is reserved and cannot be used for a client.`,
+        EXIT_CODE.invalidSlug
+      );
+    }
     const result = Validate.slugSchema.safeParse(raw);
     if (!result.success) {
       throw new ScriptError(

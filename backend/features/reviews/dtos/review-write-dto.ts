@@ -60,7 +60,7 @@ export const listReviewsQuerySchema = z.object({
 
 export const deleteReviewsInputSchema = z.object({
   ids: z
-    .array(z.number().int().min(1))
+    .array(z.number().int().min(1).max(2_147_483_647))
     .min(1)
     .max(REVIEW_LIMITS.bulkDelete.maxIds)
     .transform((ids) => [...new Set(ids)]),

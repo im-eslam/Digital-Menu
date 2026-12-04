@@ -13,6 +13,10 @@ export const AdminErrors = {
   PasswordRequired: { type: "Validation", code: "PASSWORD_REQUIRED" },
   PasswordTooShort: { type: "Validation", code: "PASSWORD_TOO_SHORT" },
   PasswordTooLong: { type: "Validation", code: "PASSWORD_TOO_LONG" },
+  CurrentPasswordRequired: {
+    type: "Validation",
+    code: "CURRENT_PASSWORD_REQUIRED",
+  },
 
   LanguageInvalid: { type: "Validation", code: "LANGUAGE_INVALID" },
 
@@ -23,6 +27,10 @@ export const AdminErrors = {
   InvalidInput: { type: "Validation", code: "INVALID_INPUT" },
 
   InvalidCredentials: { type: "Unauthorized", code: "INVALID_CREDENTIALS" },
+  InvalidCurrentPassword: {
+    type: "Unauthorized",
+    code: "INVALID_CURRENT_PASSWORD",
+  },
   Unauthorized: { type: "Unauthorized", code: "UNAUTHORIZED" },
   TokenExpired: { type: "Unauthorized", code: "TOKEN_EXPIRED" },
 
@@ -40,6 +48,12 @@ export const ADMIN_FIELD_ERROR_MAP: FieldErrorMap = {
     too_small: AdminErrors.PasswordTooShort,
     too_big: AdminErrors.PasswordTooLong,
     invalid_type: AdminErrors.PasswordRequired,
+  },
+  currentPassword: {
+    too_small: AdminErrors.CurrentPasswordRequired,
+    too_big: AdminErrors.CurrentPasswordRequired,
+    invalid_type: AdminErrors.CurrentPasswordRequired,
+    custom: AdminErrors.CurrentPasswordRequired,
   },
   newPassword: {
     too_small: AdminErrors.PasswordTooShort,

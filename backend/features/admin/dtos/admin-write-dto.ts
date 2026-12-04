@@ -21,11 +21,21 @@ export const loginInputSchema = z.object({
 
 export const updateAdminInputSchema = z
   .object({
+    currentPassword: z
+      .string()
+      .min(1)
+      .max(ADMIN_LIMITS.password.max)
+      .optional(),
     newPassword: adminPasswordSchema.optional(),
     language: z.enum(LANGUAGES).optional(),
   })
   .refine(
     (input) => input.newPassword !== undefined || input.language !== undefined
+  )
+  .refine(
+    (input) =>
+      input.newPassword === undefined || input.currentPassword !== undefined,
+    { path: ["currentPassword"] }
   );
 
 export type LoginInput = z.infer<typeof loginInputSchema>;

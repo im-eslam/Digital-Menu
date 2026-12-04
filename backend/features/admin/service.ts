@@ -1,11 +1,16 @@
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { sign, verify } from "hono/jwt";
 import { JwtTokenExpired } from "hono/utils/jwt/types";
 import { z } from "zod";
 import { fail, ok, type Result } from "../../common/results.ts";
 import { db } from "../../data/db.ts";
-import { adminUsers, CLIENT_LIMITS, clients } from "../../data/schema.ts";
+import {
+  adminUsers,
+  CLIENT_LIMITS,
+  clients,
+  MASTER_CLIENT_SLUG,
+} from "../../data/schema.ts";
 import { env } from "../../util/env.ts";
 import type {
   AdminLoginResponse,
@@ -50,7 +55,25 @@ class AdminRepository {
     return row ?? null;
   }
 
-  static async findActiveByUsername(
+  static async findActiveMasterByUsername(
+    username: string
+  ): Promise<AdminRow | null> {
+    const [row] = await db
+      .select()
+      .from(adminUsers)
+      .where(
+        and(
+          isNull(adminUsers.clientSlug),
+          eq(adminUsers.username, username),
+          isNull(adminUsers.deletedAt)
+        )
+      )
+      .limit(1);
+
+    return row ?? null;
+  }
+
+  static async findActiveTenantByUsername(
     clientSlug: string,
     username: string
   ): Promise<AdminRow | null> {
@@ -59,15 +82,11 @@ class AdminRepository {
       .from(adminUsers)
       .where(
         and(
-          or(
-            eq(adminUsers.clientSlug, clientSlug),
-            isNull(adminUsers.clientSlug)
-          ),
+          eq(adminUsers.clientSlug, clientSlug),
           eq(adminUsers.username, username),
           isNull(adminUsers.deletedAt)
         )
       )
-      .orderBy(sql`${adminUsers.clientSlug} NULLS FIRST`)
       .limit(1);
 
     return row ?? null;
@@ -180,6 +199,7 @@ export class PasswordHasher {
   private static readonly SALT_BYTES = 16;
   private static readonly SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1 } as const;
   private static readonly DUMMY_SALT = Buffer.alloc(PasswordHasher.SALT_BYTES);
+  private static readonly HEX_PATTERN = /^[0-9a-f]+$/i;
 
   static async hash(password: string): Promise<string> {
     const salt = randomBytes(PasswordHasher.SALT_BYTES);
@@ -196,7 +216,23 @@ export class PasswordHasher {
       return false;
     }
 
-    const [saltHex, keyHex] = stored.split(":");
+    const parts = stored.split(":");
+    if (parts.length !== 2) {
+      await PasswordHasher.deriveKey(password, PasswordHasher.DUMMY_SALT);
+      return false;
+    }
+
+    const [saltHex, keyHex] = parts;
+    if (
+      saltHex.length !== PasswordHasher.SALT_BYTES * 2 ||
+      keyHex.length !== PasswordHasher.KEY_LENGTH * 2 ||
+      !PasswordHasher.HEX_PATTERN.test(saltHex) ||
+      !PasswordHasher.HEX_PATTERN.test(keyHex)
+    ) {
+      await PasswordHasher.deriveKey(password, PasswordHasher.DUMMY_SALT);
+      return false;
+    }
+
     const expected = Buffer.from(keyHex, "hex");
     const actual = await PasswordHasher.deriveKey(
       password,
@@ -257,10 +293,13 @@ export class AdminService {
     clientSlug: string,
     input: LoginInput
   ): Promise<Result<AdminLoginResponse>> {
-    const admin = await AdminRepository.findActiveByUsername(
-      clientSlug,
-      input.username
-    );
+    const isMasterLogin = clientSlug === MASTER_CLIENT_SLUG;
+    const admin = isMasterLogin
+      ? await AdminRepository.findActiveMasterByUsername(input.username)
+      : await AdminRepository.findActiveTenantByUsername(
+          clientSlug,
+          input.username
+        );
 
     const passwordMatches = await PasswordHasher.verify(
       input.password,
@@ -275,17 +314,17 @@ export class AdminService {
       );
     }
 
-    if (
-      admin.clientSlug !== null &&
-      !(await AdminRepository.isClientActive(admin.clientSlug))
-    ) {
+    if (!isMasterLogin && !(await AdminRepository.isClientActive(clientSlug))) {
       return fail(
         AdminErrors.ClientInactive,
-        `client ${admin.clientSlug} inactive (admin ${admin.id})`
+        `client ${clientSlug} inactive (admin ${admin.id})`
       );
     }
 
-    const token = await AdminTokenService.issue(admin.clientSlug, admin.id);
+    const token = await AdminTokenService.issue(
+      isMasterLogin ? null : admin.clientSlug,
+      admin.id
+    );
     return ok({ token, admin: AdminService.toProfile(admin) });
   }
 
@@ -316,11 +355,24 @@ export class AdminService {
       );
     }
 
-    if (
-      input.newPassword !== undefined &&
-      input.newPassword.toLowerCase() === current.username.toLowerCase()
-    ) {
-      return fail(AdminErrors.PasswordSameAsUsername);
+    if (input.newPassword !== undefined) {
+      const currentMatches = await PasswordHasher.verify(
+        input.currentPassword ?? "",
+        current.passwordHash
+      );
+      if (!currentMatches) {
+        return fail(
+          AdminErrors.InvalidCurrentPassword,
+          `invalid currentPassword for admin ${adminId} (scope=${scope ?? "master"})`
+        );
+      }
+
+      if (input.newPassword.toLowerCase() === current.username.toLowerCase()) {
+        return fail(
+          AdminErrors.PasswordSameAsUsername,
+          `newPassword matches username for admin ${adminId}`
+        );
+      }
     }
 
     const patch: Partial<Pick<AdminRow, "language" | "passwordHash">> = {};

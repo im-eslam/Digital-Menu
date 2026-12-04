@@ -110,7 +110,7 @@ export class ReviewsController {
    */
   static async getById(c: Context<AdminEnv>): Promise<Response> {
     const parsed = Validation.parse(
-      z.object({ id: z.coerce.number().int().min(1) }),
+      z.object({ id: z.coerce.number().int().min(1).max(2_147_483_647) }),
       { id: c.req.param("id") },
       REVIEW_FIELD_ERROR_MAP,
       ReviewErrors.InvalidInput
