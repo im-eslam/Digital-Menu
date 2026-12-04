@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { fail, ok, type Result } from "../../common/results.ts";
 import { db } from "../../data/db.ts";
 import {
@@ -15,150 +15,142 @@ import {
   productRelated,
 } from "../../data/schema.ts";
 import type {
-  MenuAddOnDto,
+  Availability,
+  Badge,
   MenuCategoryDto,
   MenuDto,
   MenuPairingDto,
+  MenuPopupDto,
   MenuPriceOptionDto,
+  MenuProductAddOnDto,
   MenuProductDto,
   MenuProductSummaryDto,
+  PricingType,
 } from "./dtos/menu-read-dto.ts";
 import { MenuErrors } from "./errors.ts";
 
+type ConfigRow = typeof menuConfig.$inferSelect;
+type CategoryRow = typeof menuCategories.$inferSelect;
 type ProductRow = typeof menuProducts.$inferSelect;
 type PriceOptionRow = typeof priceOptions.$inferSelect;
-type AddonRow = typeof menuAddons.$inferSelect;
+type PairingRow = typeof menuPairings.$inferSelect;
 
-export class MenuService {
-  static async getMenu(clientSlug: string): Promise<Result<MenuDto>> {
-    const [client] = await db
+interface ProductAddonRow {
+  readonly productId: number;
+  readonly id: number;
+  readonly nameEn: string;
+  readonly nameAr: string;
+  readonly price: number;
+  readonly isBaristaWay: boolean;
+}
+
+interface ProductRelatedRow {
+  readonly productId: number;
+  readonly relatedProductId: number;
+}
+
+interface PairingItemRow {
+  readonly pairingId: number;
+  readonly productId: number;
+}
+
+class MenuRepository {
+  static async findClient(
+    clientSlug: string
+  ): Promise<{ isActive: boolean } | null> {
+    const [row] = await db
       .select({ isActive: clients.isActive })
       .from(clients)
       .where(eq(clients.slug, clientSlug))
       .limit(1);
 
-    if (!client) {
-      return fail(MenuErrors.ClientNotFound);
-    }
-    if (!client.isActive) {
-      return fail(MenuErrors.ClientInactive);
-    }
-
-    const [config, categories, products] = await Promise.all([
-      MenuRepository.findConfig(clientSlug),
-      MenuRepository.findCategories(clientSlug),
-      MenuRepository.findProducts(clientSlug),
-    ]);
-
-    const productIds = products.map((p) => p.id);
-
-    const [priceOptionRows, addonLinks, relatedLinks, signatureIds, pairings] =
-      await Promise.all([
-        MenuRepository.findPriceOptions(productIds),
-        MenuRepository.findProductAddons(productIds),
-        MenuRepository.findProductRelated(productIds),
-        MenuRepository.findSignatureProductIds(clientSlug),
-        MenuRepository.findPairings(clientSlug),
-      ]);
-
-    const builder = new MenuAssembler(
-      products,
-      priceOptionRows,
-      addonLinks,
-      relatedLinks
-    );
-
-    return ok({
-      updatedAt: MenuAssembler.latestTimestamp(config, products).toISOString(),
-      currency: config.currency,
-      badges: builder.distinctBadges(),
-      categories: builder.buildCategories(categories),
-      signatures: builder.buildSummaries(signatureIds),
-      pairings: await MenuAssembler.buildPairings(pairings, builder),
-      popup: {
-        enabled: config.popupEnabled,
-        image: config.popupImage,
-        delaySeconds: config.popupDelaySeconds,
-      },
-    });
+    return row ?? null;
   }
-}
 
-class MenuRepository {
-  static async findConfig(clientSlug: string) {
+  static async findConfig(clientSlug: string): Promise<ConfigRow | null> {
     const [row] = await db
       .select()
       .from(menuConfig)
       .where(eq(menuConfig.clientSlug, clientSlug))
       .limit(1);
-    // A client without menu_config yet (not set up) still needs a safe default
-    // rather than a crash — an empty, disabled menu is a valid state.
-    return (
-      row ?? {
-        clientSlug,
-        currency: "",
-        popupEnabled: false,
-        popupImage: null,
-        popupDelaySeconds: 1,
-        updatedAt: new Date(0),
-      }
-    );
+
+    return row ?? null;
   }
 
-  static findCategories(clientSlug: string) {
+  static findCategories(clientSlug: string): Promise<CategoryRow[]> {
     return db
       .select()
       .from(menuCategories)
       .where(eq(menuCategories.clientSlug, clientSlug))
-      .orderBy(asc(menuCategories.sortOrder));
+      .orderBy(asc(menuCategories.sortOrder), asc(menuCategories.id));
   }
 
-  static findProducts(clientSlug: string) {
+  static findProducts(clientSlug: string): Promise<ProductRow[]> {
     return db
       .select()
       .from(menuProducts)
       .where(eq(menuProducts.clientSlug, clientSlug))
-      .orderBy(asc(menuProducts.sortOrder));
+      .orderBy(asc(menuProducts.sortOrder), asc(menuProducts.id));
   }
 
-  static findPriceOptions(productIds: number[]) {
-    if (productIds.length === 0) return Promise.resolve([]);
+  static findPriceOptions(productIds: number[]): Promise<PriceOptionRow[]> {
+    if (productIds.length === 0) {
+      return Promise.resolve([]);
+    }
+
     return db
       .select()
       .from(priceOptions)
       .where(inArray(priceOptions.productId, productIds))
-      .orderBy(asc(priceOptions.sortOrder));
+      .orderBy(asc(priceOptions.sortOrder), asc(priceOptions.id));
   }
 
-  static findProductAddons(productIds: number[]) {
-    if (productIds.length === 0) return Promise.resolve([]);
+  static findProductAddons(
+    clientSlug: string,
+    productIds: number[]
+  ): Promise<ProductAddonRow[]> {
+    if (productIds.length === 0) {
+      return Promise.resolve([]);
+    }
+
     return db
       .select({
         productId: productAddons.productId,
-        sortOrder: productAddons.sortOrder,
-        addon: menuAddons,
+        id: menuAddons.id,
+        nameEn: menuAddons.nameEn,
+        nameAr: menuAddons.nameAr,
+        price: menuAddons.price,
+        isBaristaWay: productAddons.isBaristaWay,
       })
       .from(productAddons)
       .innerJoin(menuAddons, eq(productAddons.addonId, menuAddons.id))
-      .where(inArray(productAddons.productId, productIds))
-      .orderBy(asc(productAddons.sortOrder));
+      .where(
+        and(
+          inArray(productAddons.productId, productIds),
+          eq(menuAddons.clientSlug, clientSlug)
+        )
+      )
+      .orderBy(asc(productAddons.sortOrder), asc(menuAddons.id));
   }
 
-  static findProductRelated(productIds: number[]) {
-    if (productIds.length === 0) return Promise.resolve([]);
+  static findProductRelated(
+    productIds: number[]
+  ): Promise<ProductRelatedRow[]> {
+    if (productIds.length === 0) {
+      return Promise.resolve([]);
+    }
+
     return db
       .select({
         productId: productRelated.productId,
-        sortOrder: productRelated.sortOrder,
-        related: menuProducts,
+        relatedProductId: productRelated.relatedProductId,
       })
       .from(productRelated)
-      .innerJoin(
-        menuProducts,
-        eq(productRelated.relatedProductId, menuProducts.id)
-      )
       .where(inArray(productRelated.productId, productIds))
-      .orderBy(asc(productRelated.sortOrder));
+      .orderBy(
+        asc(productRelated.sortOrder),
+        asc(productRelated.relatedProductId)
+      );
   }
 
   static async findSignatureProductIds(clientSlug: string): Promise<number[]> {
@@ -166,168 +158,206 @@ class MenuRepository {
       .select({ productId: menuSignatures.productId })
       .from(menuSignatures)
       .where(eq(menuSignatures.clientSlug, clientSlug))
-      .orderBy(asc(menuSignatures.sortOrder));
-    return rows.map((r) => r.productId);
+      .orderBy(asc(menuSignatures.sortOrder), asc(menuSignatures.productId));
+
+    return rows.map((row) => row.productId);
   }
 
-  static findPairings(clientSlug: string) {
+  static findPairings(clientSlug: string): Promise<PairingRow[]> {
     return db
       .select()
       .from(menuPairings)
       .where(eq(menuPairings.clientSlug, clientSlug))
-      .orderBy(asc(menuPairings.sortOrder));
+      .orderBy(asc(menuPairings.sortOrder), asc(menuPairings.id));
   }
 
-  static findPairingItems(pairingIds: number[]) {
-    if (pairingIds.length === 0) return Promise.resolve([]);
+  static findPairingItems(pairingIds: number[]): Promise<PairingItemRow[]> {
+    if (pairingIds.length === 0) {
+      return Promise.resolve([]);
+    }
+
     return db
       .select({
         pairingId: pairingItems.pairingId,
-        sortOrder: pairingItems.sortOrder,
-        product: menuProducts,
+        productId: pairingItems.productId,
       })
       .from(pairingItems)
-      .innerJoin(menuProducts, eq(pairingItems.productId, menuProducts.id))
       .where(inArray(pairingItems.pairingId, pairingIds))
-      .orderBy(asc(pairingItems.sortOrder));
+      .orderBy(asc(pairingItems.sortOrder), asc(pairingItems.productId));
   }
 }
 
-/** Turns the flat rows above into the nested, ready-to-display DTO shape. */
 class MenuAssembler {
-  private readonly productsById = new Map<number, ProductRow>();
-  private readonly priceOptionsByProduct = new Map<number, PriceOptionRow[]>();
-  private readonly addonsByProduct = new Map<number, AddonRow[]>();
-  private readonly relatedByProduct = new Map<number, ProductRow[]>();
+  private readonly products: readonly ProductRow[];
+  private readonly summariesById = new Map<number, MenuProductSummaryDto>();
+  private readonly addonsByProduct = new Map<number, MenuProductAddOnDto[]>();
+  private readonly relatedIdsByProduct = new Map<number, number[]>();
 
   constructor(
-    products: ProductRow[],
-    priceOptionRows: PriceOptionRow[],
-    addonLinks: { productId: number; addon: AddonRow }[],
-    relatedLinks: { productId: number; related: ProductRow }[]
+    products: readonly ProductRow[],
+    priceOptionRows: readonly PriceOptionRow[],
+    addonRows: readonly ProductAddonRow[],
+    relatedRows: readonly ProductRelatedRow[]
   ) {
-    for (const product of products) {
-      this.productsById.set(product.id, product);
-    }
+    this.products = products;
+
+    const priceOptionsByProduct = new Map<number, MenuPriceOptionDto[]>();
     for (const row of priceOptionRows) {
-      MenuAssembler.push(this.priceOptionsByProduct, row.productId, row);
+      MenuAssembler.push(
+        priceOptionsByProduct,
+        row.productId,
+        MenuAssembler.toPriceOption(row)
+      );
     }
-    for (const link of addonLinks) {
-      MenuAssembler.push(this.addonsByProduct, link.productId, link.addon);
+
+    for (const product of products) {
+      this.summariesById.set(
+        product.id,
+        MenuAssembler.toSummary(
+          product,
+          priceOptionsByProduct.get(product.id) ?? []
+        )
+      );
     }
-    for (const link of relatedLinks) {
-      MenuAssembler.push(this.relatedByProduct, link.productId, link.related);
+
+    for (const row of addonRows) {
+      MenuAssembler.push(
+        this.addonsByProduct,
+        row.productId,
+        MenuAssembler.toProductAddOn(row)
+      );
+    }
+
+    for (const row of relatedRows) {
+      MenuAssembler.push(
+        this.relatedIdsByProduct,
+        row.productId,
+        row.relatedProductId
+      );
     }
   }
 
-  buildCategories(
-    categories: (typeof menuCategories.$inferSelect)[]
-  ): MenuCategoryDto[] {
+  buildCategories(categories: readonly CategoryRow[]): MenuCategoryDto[] {
     const productsByCategory = new Map<number, ProductRow[]>();
-    for (const product of this.productsById.values()) {
+    for (const product of this.products) {
       MenuAssembler.push(productsByCategory, product.categoryId, product);
     }
 
     return categories.map((category) => ({
       id: category.id,
       name: { en: category.nameEn, ar: category.nameAr },
-      products: (productsByCategory.get(category.id) ?? []).map((p) =>
-        this.toProduct(p)
+      products: (productsByCategory.get(category.id) ?? []).map((product) =>
+        this.toProduct(product)
       ),
     }));
   }
 
-  buildSummaries(productIds: number[]): MenuProductSummaryDto[] {
-    return productIds
-      .map((id) => this.productsById.get(id))
-      .filter((p): p is ProductRow => p !== undefined)
-      .map((p) => this.toSummary(p));
-  }
-
-  distinctBadges(): string[] {
-    const badges = new Set<string>();
-    for (const product of this.productsById.values()) {
-      if (product.badge) badges.add(product.badge);
+  buildSummaries(productIds: readonly number[]): MenuProductSummaryDto[] {
+    const summaries: MenuProductSummaryDto[] = [];
+    for (const id of productIds) {
+      const summary = this.summariesById.get(id);
+      if (summary) {
+        summaries.push(summary);
+      }
     }
-    return [...badges];
+    return summaries;
   }
 
-  static async buildPairings(
-    pairings: (typeof menuPairings.$inferSelect)[],
-    builder: MenuAssembler
-  ): Promise<MenuPairingDto[]> {
-    if (pairings.length === 0) return [];
-
-    const items = await MenuRepository.findPairingItems(
-      pairings.map((p) => p.id)
-    );
-    const itemsByPairing = new Map<number, ProductRow[]>();
-    for (const item of items) {
-      MenuAssembler.push(itemsByPairing, item.pairingId, item.product);
+  buildPairings(
+    pairings: readonly PairingRow[],
+    pairingItemRows: readonly PairingItemRow[]
+  ): MenuPairingDto[] {
+    const itemIdsByPairing = new Map<number, number[]>();
+    for (const row of pairingItemRows) {
+      MenuAssembler.push(itemIdsByPairing, row.pairingId, row.productId);
     }
 
     return pairings.map((pairing) => ({
       id: pairing.id,
-      items: (itemsByPairing.get(pairing.id) ?? []).map((p) =>
-        builder.toSummary(p)
-      ),
+      items: this.buildSummaries(itemIdsByPairing.get(pairing.id) ?? []),
       pricing: {
         price: pairing.price,
         discount: pairing.discount,
-        final: pairing.final,
+        final: pairing.final ?? pairing.price - pairing.discount,
       },
     }));
   }
 
-  static latestTimestamp(
-    config: { updatedAt: Date },
-    products: ProductRow[]
-  ): Date {
-    let latest = config.updatedAt;
-    // menuProducts has no updatedAt column in the current schema — this
-    // uses config.updatedAt alone for now. Revisit once products/categories
-    // track their own updatedAt, so an edit elsewhere actually bumps this.
-    return latest;
-  }
-
-  private toSummary(product: ProductRow): MenuProductSummaryDto {
+  static buildPopup(config: ConfigRow): MenuPopupDto {
     return {
-      id: product.id,
-      name: { en: product.nameEn, ar: product.nameAr },
-      image: product.image,
-      availability: product.availability,
-      badge: product.badge,
-      pricingType: product.pricingType,
-      pricing: this.toPriceOptions(product.id),
+      enabled: config.popupEnabled,
+      image: config.popupImage,
+      delaySeconds: config.popupDelaySeconds,
     };
   }
 
   private toProduct(product: ProductRow): MenuProductDto {
+    const summary =
+      this.summariesById.get(product.id) ??
+      MenuAssembler.toSummary(product, []);
+
     return {
-      ...this.toSummary(product),
+      ...summary,
       description: { en: product.descriptionEn, ar: product.descriptionAr },
-      addOns: (this.addonsByProduct.get(product.id) ?? []).map(
-        (addon): MenuAddOnDto => ({
-          id: addon.id,
-          name: { en: addon.nameEn, ar: addon.nameAr },
-          pricing: { price: addon.price, discount: 0, final: addon.price },
-        })
-      ),
-      oftenOrderedWith: (this.relatedByProduct.get(product.id) ?? []).map(
-        (related) => this.toSummary(related)
+      addOns: this.addonsByProduct.get(product.id) ?? [],
+      oftenOrderedWith: this.buildSummaries(
+        this.relatedIdsByProduct.get(product.id) ?? []
       ),
     };
   }
 
-  private toPriceOptions(productId: number): MenuPriceOptionDto[] {
-    return (this.priceOptionsByProduct.get(productId) ?? []).map((opt) => ({
-      id: opt.id,
+  private static toSummary(
+    product: ProductRow,
+    pricing: readonly MenuPriceOptionDto[]
+  ): MenuProductSummaryDto {
+    return {
+      id: product.id,
+      name: { en: product.nameEn, ar: product.nameAr },
+      image: product.image,
+      availability: MenuAssembler.toAvailability(product.availability),
+      badge: MenuAssembler.toBadge(product.badge),
+      pricingType: MenuAssembler.toPricingType(product.pricingType),
+      pricing,
+    };
+  }
+
+  private static toPriceOption(row: PriceOptionRow): MenuPriceOptionDto {
+    return {
+      id: row.id,
       name:
-        opt.nameEn !== null && opt.nameAr !== null
-          ? { en: opt.nameEn, ar: opt.nameAr }
-          : null,
-      pricing: { price: opt.price, discount: opt.discount, final: opt.final },
-    }));
+        row.nameEn === null && row.nameAr === null
+          ? null
+          : { en: row.nameEn, ar: row.nameAr },
+      pricing: {
+        price: row.price,
+        discount: row.discount,
+        final: row.final ?? row.price - row.discount,
+      },
+    };
+  }
+
+  private static toProductAddOn(row: ProductAddonRow): MenuProductAddOnDto {
+    return {
+      id: row.id,
+      name: { en: row.nameEn, ar: row.nameAr },
+      price: row.price,
+      isBaristaWay: row.isBaristaWay,
+    };
+  }
+
+  private static toAvailability(value: string): Availability {
+    return value === "out_of_stock" ? "out_of_stock" : "in_stock";
+  }
+
+  private static toPricingType(value: string): PricingType {
+    return value === "multiple" ? "multiple" : "single";
+  }
+
+  private static toBadge(value: string | null): Badge | null {
+    if (value === "new" || value === "top") {
+      return value;
+    }
+    return null;
   }
 
   private static push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
@@ -337,5 +367,62 @@ class MenuAssembler {
     } else {
       map.set(key, [value]);
     }
+  }
+}
+
+export class MenuService {
+  static async getMenu(clientSlug: string): Promise<Result<MenuDto>> {
+    const [client, config] = await Promise.all([
+      MenuRepository.findClient(clientSlug),
+      MenuRepository.findConfig(clientSlug),
+    ]);
+
+    if (!client) {
+      return fail(MenuErrors.ClientNotFound, `client ${clientSlug} not found`);
+    }
+    if (!client.isActive) {
+      return fail(MenuErrors.ClientInactive, `client ${clientSlug} inactive`);
+    }
+    if (!config) {
+      return fail(
+        MenuErrors.MenuNotFound,
+        `menu config not found for client ${clientSlug}`
+      );
+    }
+
+    const [categories, products, signatureProductIds, pairings] =
+      await Promise.all([
+        MenuRepository.findCategories(clientSlug),
+        MenuRepository.findProducts(clientSlug),
+        MenuRepository.findSignatureProductIds(clientSlug),
+        MenuRepository.findPairings(clientSlug),
+      ]);
+
+    const productIds = products.map((product) => product.id);
+    const pairingIds = pairings.map((pairing) => pairing.id);
+
+    const [priceOptionRows, addonRows, relatedRows, pairingItemRows] =
+      await Promise.all([
+        MenuRepository.findPriceOptions(productIds),
+        MenuRepository.findProductAddons(clientSlug, productIds),
+        MenuRepository.findProductRelated(productIds),
+        MenuRepository.findPairingItems(pairingIds),
+      ]);
+
+    const assembler = new MenuAssembler(
+      products,
+      priceOptionRows,
+      addonRows,
+      relatedRows
+    );
+
+    return ok({
+      updatedAt: config.updatedAt.toISOString(),
+      currency: config.currency,
+      categories: assembler.buildCategories(categories),
+      signatures: assembler.buildSummaries(signatureProductIds),
+      pairings: assembler.buildPairings(pairings, pairingItemRows),
+      popup: MenuAssembler.buildPopup(config),
+    });
   }
 }

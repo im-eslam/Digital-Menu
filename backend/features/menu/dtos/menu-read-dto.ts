@@ -12,6 +12,7 @@ export interface LocalizedText {
   readonly en: string;
   readonly ar: string;
 }
+
 export interface NullableLocalizedText {
   readonly en: string | null;
   readonly ar: string | null;
@@ -22,12 +23,12 @@ export interface MenuPriceDto {
   readonly discount: number;
   readonly final: number;
 }
+
 export interface MenuPriceOptionDto {
   readonly id: number;
   readonly name: NullableLocalizedText | null;
   readonly pricing: MenuPriceDto;
 }
-
 
 export interface MenuProductAddOnDto {
   readonly id: number;
@@ -45,6 +46,7 @@ export interface MenuProductSummaryDto {
   readonly pricingType: PricingType;
   readonly pricing: readonly MenuPriceOptionDto[];
 }
+
 export interface MenuProductDto extends MenuProductSummaryDto {
   readonly description: LocalizedText;
   readonly addOns: readonly MenuProductAddOnDto[];
