@@ -22,6 +22,13 @@
       "when": 1796238290491,
       "tag": "0002_ambitious_kinsey_walden",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796380347069,
+      "tag": "0003_living_gladiator",
+      "breakpoints": true
     }
   ]
 }

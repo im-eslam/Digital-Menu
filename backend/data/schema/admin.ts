@@ -58,7 +58,7 @@ export const adminUsers = pgTable(
     check(
       "ck_admin_users_language",
       sql`${t.language} IN (${sql.join(
-        LANGUAGES.map((lang) => sql`${lang}`),
+        LANGUAGES.map((lang) => sql.raw(`'${lang}'`)),
         sql`, `
       )})`
     ),

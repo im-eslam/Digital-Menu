@@ -10,7 +10,7 @@ import {
 import { ADMIN_FIELD_ERROR_MAP, AdminErrors } from "./errors.ts";
 import { AdminService } from "./service.ts";
 
-type AdminEnv = {
+export type AdminEnv = {
   Variables: {
     adminId: number;
     isMaster: boolean;
