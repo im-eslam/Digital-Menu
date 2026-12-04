@@ -57,7 +57,7 @@ export class AdminController {
   /**
    * @name POST /api/:clientSlug/admin/login
    * @returns {Response} 200 - AdminLoginResponse
-   * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_LONG" | "INVALID_INPUT" }
+   * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "INVALID_CREDENTIALS" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
