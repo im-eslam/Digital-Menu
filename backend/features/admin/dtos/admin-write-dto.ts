@@ -15,12 +15,7 @@ export const adminPasswordSchema = z
   .max(ADMIN_LIMITS.password.max);
 
 export const loginInputSchema = z.object({
-  username: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .min(1)
-    .max(ADMIN_LIMITS.username.max),
+  username: adminUsernameSchema,
   password: z.string().min(1).max(ADMIN_LIMITS.password.max),
 });
 

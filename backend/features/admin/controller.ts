@@ -2,11 +2,12 @@ import { Hono, type Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { handleResult } from "../../common/controller.ts";
 import { fail, ok, type Result } from "../../common/results.ts";
+import { Validation } from "../../common/validation.ts";
 import {
   loginInputSchema,
   updateAdminInputSchema,
 } from "./dtos/admin-write-dto.ts";
-import { AdminErrors } from "./errors.ts";
+import { ADMIN_FIELD_ERROR_MAP, AdminErrors } from "./errors.ts";
 import { AdminService } from "./service.ts";
 
 type AdminEnv = {
@@ -56,7 +57,7 @@ export class AdminController {
   /**
    * @name POST /api/:clientSlug/admin/login
    * @returns {Response} 200 - AdminLoginResponse
-   * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
+   * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_LONG" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "INVALID_CREDENTIALS" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
@@ -66,14 +67,19 @@ export class AdminController {
       return handleResult(c, body);
     }
 
-    const parsed = loginInputSchema.safeParse(body.value);
-    if (!parsed.success) {
-      return handleResult(c, fail(AdminErrors.InvalidInput));
+    const parsed = Validation.parse(
+      loginInputSchema,
+      body.value,
+      ADMIN_FIELD_ERROR_MAP,
+      AdminErrors.InvalidInput
+    );
+    if (!parsed.isSuccess) {
+      return handleResult(c, parsed);
     }
 
     const result = await AdminService.login(
       c.req.param("clientSlug") ?? "",
-      parsed.data
+      parsed.value
     );
     return handleResult(c, result);
   }
@@ -89,7 +95,7 @@ export class AdminController {
   /**
    * @name GET /api/:clientSlug/admin/me
    * @returns {Response} 200 - AdminProfile
-   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" }
+   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
   static async getProfile(c: Context<AdminEnv>): Promise<Response> {
@@ -101,8 +107,8 @@ export class AdminController {
   /**
    * @name PATCH /api/:clientSlug/admin/me
    * @returns {Response} 200 - AdminProfile
-   * @returns {Response} 400 - { errorCode: "INVALID_INPUT" | "PASSWORD_SAME_AS_USERNAME" }
-   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" }
+   * @returns {Response} 400 - { errorCode: "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "INVALID_INPUT" | "PASSWORD_SAME_AS_USERNAME" }
+   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
   static async updateProfile(c: Context<AdminEnv>): Promise<Response> {
@@ -111,16 +117,21 @@ export class AdminController {
       return handleResult(c, body);
     }
 
-    const parsed = updateAdminInputSchema.safeParse(body.value);
-    if (!parsed.success) {
-      return handleResult(c, fail(AdminErrors.InvalidInput));
+    const parsed = Validation.parse(
+      updateAdminInputSchema,
+      body.value,
+      ADMIN_FIELD_ERROR_MAP,
+      AdminErrors.InvalidInput
+    );
+    if (!parsed.isSuccess) {
+      return handleResult(c, parsed);
     }
 
     const scope = c.get("isMaster") ? null : (c.req.param("clientSlug") ?? "");
     const result = await AdminService.updateProfile(
       scope,
       c.get("adminId"),
-      parsed.data
+      parsed.value
     );
     return handleResult(c, result);
   }
@@ -129,8 +140,8 @@ export class AdminController {
     try {
       const body: unknown = await c.req.json();
       return ok(body);
-    } catch {
-      return fail(AdminErrors.InvalidInput);
+    } catch (err) {
+      return fail(AdminErrors.InvalidInput, err);
     }
   }
 }

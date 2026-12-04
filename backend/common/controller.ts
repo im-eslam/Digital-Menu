@@ -31,7 +31,7 @@ function logError(
   if (statusCode >= 500) {
     logger.error({ ...fields, err: cause }, "Server error");
   } else {
-    logger.warn(fields, "Request rejected");
+    logger.warn({ ...fields, cause }, "Request rejected");
   }
 }
 
@@ -40,7 +40,7 @@ export function handleResult<T>(c: Context, result: Result<T>): Response {
     const errorCode = result.error.code;
     const statusCode = HTTP_ERROR_STATUS[result.error.type];
 
-    logError(c, statusCode, errorCode);
+    logError(c, statusCode, errorCode, result.cause);
     return c.json({ errorCode }, statusCode);
   }
 

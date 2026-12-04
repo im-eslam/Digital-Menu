@@ -1,11 +1,7 @@
-import {
-  randomBytes,
-  scrypt,
-  timingSafeEqual,
-  type ScryptOptions,
-} from "node:crypto";
+import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { sign, verify } from "hono/jwt";
+import { JwtTokenExpired } from "hono/utils/jwt/types";
 import { z } from "zod";
 import { fail, ok, type Result } from "../../common/results.ts";
 import { db } from "../../data/db.ts";
@@ -102,138 +98,126 @@ class AdminRepository {
   }
 }
 
-class PasswordHasher {
-  private static readonly params = { N: 16384, r: 8, p: 1 } as const;
-  private static readonly saltBytes = 16;
-  private static readonly keyBytes = 64;
-  private static readonly dummyHash = [
-    "scrypt",
-    PasswordHasher.params.N,
-    PasswordHasher.params.r,
-    PasswordHasher.params.p,
-    "0".repeat(PasswordHasher.saltBytes * 2),
-    "0".repeat(PasswordHasher.keyBytes * 2),
-  ].join("$");
-
-  static async hash(password: string): Promise<string> {
-    const salt = randomBytes(PasswordHasher.saltBytes).toString("hex");
-    const key = await PasswordHasher.deriveKey(
-      password,
-      salt,
-      PasswordHasher.params
-    );
-    const { N, r, p } = PasswordHasher.params;
-    return ["scrypt", N, r, p, salt, key.toString("hex")].join("$");
-  }
-
-  static async verify(
-    password: string,
-    stored: string | null
-  ): Promise<boolean> {
-    const parsed = PasswordHasher.parse(stored ?? PasswordHasher.dummyHash);
-    const actual = await PasswordHasher.deriveKey(
-      password,
-      parsed.salt,
-      parsed.options
-    );
-    return stored !== null && timingSafeEqual(actual, parsed.key);
-  }
-
-  private static parse(stored: string) {
-    const parts = stored.split("$");
-    if (parts.length !== 6) {
-      throw new Error("Malformed password hash");
-    }
-    const [algorithm, rawN, rawR, rawP, salt, keyHex] = parts;
-    const N = Number(rawN);
-    const r = Number(rawR);
-    const p = Number(rawP);
-    const key = Buffer.from(keyHex, "hex");
-
-    if (
-      algorithm !== "scrypt" ||
-      !salt ||
-      !Number.isInteger(N) ||
-      !Number.isInteger(r) ||
-      !Number.isInteger(p) ||
-      key.length !== PasswordHasher.keyBytes
-    ) {
-      throw new Error("Malformed password hash");
-    }
-    return { salt, key, options: { N, r, p } satisfies ScryptOptions };
-  }
-
-  private static deriveKey(
-    password: string,
-    salt: string,
-    options: ScryptOptions
-  ): Promise<Buffer> {
-    return new Promise((resolve, reject) => {
-      scrypt(password, salt, PasswordHasher.keyBytes, options, (error, key) =>
-        error ? reject(error) : resolve(key)
-      );
-    });
-  }
-}
-
 class AdminTokenService {
+  private static readonly TOKEN_TTL_SECONDS = 2 * 60 * 60;
   private static readonly payloadSchema = z.object({
     adminId: z.number().int().min(1),
     clientSlug: z.string().max(CLIENT_LIMITS.slug.max).nullable(),
     isMaster: z.boolean(),
-    exp: z.number(),
   });
 
-  static async authenticate(
-    authorizationHeader: string | undefined,
-    clientSlug: string
-  ): Promise<{ adminId: number; isMaster: boolean } | null> {
-    const token = AdminTokenService.extractBearerToken(authorizationHeader);
-    if (!token) return null;
-
-    let rawPayload: unknown;
-    try {
-      rawPayload = await verify(token, env.jwtSecret, "HS256");
-    } catch {
-      return null;
-    }
-
-    const parsed = AdminTokenService.payloadSchema.safeParse(rawPayload);
-    if (!parsed.success) return null;
-
-    const { adminId, isMaster, clientSlug: tokenClientSlug } = parsed.data;
-    if (isMaster ? tokenClientSlug !== null : tokenClientSlug !== clientSlug) {
-      return null;
-    }
-
-    return { adminId, isMaster };
-  }
-
-  static issue(clientSlug: string | null, adminId: number): Promise<string> {
+  static async issue(
+    clientSlug: string | null,
+    adminId: number
+  ): Promise<string> {
     const now = Math.floor(Date.now() / 1000);
-    const TOKEN_TTL_SECONDS = 2 * 60 * 60;
     return sign(
       {
         adminId,
         clientSlug,
         isMaster: clientSlug === null,
-        iat: now,
-        exp: now + TOKEN_TTL_SECONDS,
+        exp: now + AdminTokenService.TOKEN_TTL_SECONDS,
       },
       env.jwtSecret,
       "HS256"
     );
   }
 
+  static async authenticate(
+    authorizationHeader: string | undefined,
+    clientSlug: string
+  ): Promise<Result<{ adminId: number; isMaster: boolean }>> {
+    const token = AdminTokenService.extractBearerToken(authorizationHeader);
+    if (!token) {
+      return fail(
+        AdminErrors.Unauthorized,
+        "missing or malformed bearer token"
+      );
+    }
+
+    let rawPayload: unknown;
+    try {
+      rawPayload = await verify(token, env.jwtSecret, "HS256");
+    } catch (err) {
+      if (err instanceof JwtTokenExpired) {
+        return fail(AdminErrors.TokenExpired, err);
+      }
+      return fail(AdminErrors.Unauthorized, err);
+    }
+
+    const parsed = AdminTokenService.payloadSchema.safeParse(rawPayload);
+    if (!parsed.success) {
+      return fail(AdminErrors.Unauthorized, parsed.error);
+    }
+
+    const { adminId, isMaster, clientSlug: tokenSlug } = parsed.data;
+    const scopeMatches = isMaster
+      ? tokenSlug === null
+      : tokenSlug === clientSlug;
+    if (!scopeMatches) {
+      return fail(
+        AdminErrors.Unauthorized,
+        `scope mismatch: token slug=${tokenSlug ?? "null"} requested=${clientSlug}`
+      );
+    }
+
+    return ok({ adminId, isMaster });
+  }
+
   private static extractBearerToken(
     authorizationHeader: string | undefined
   ): string | null {
-    if (!authorizationHeader) return null;
-    const parts = authorizationHeader.trim().split(/\s+/);
-    if (parts.length !== 2 || parts[0].toLowerCase() !== "bearer") {
+    const parts = authorizationHeader?.trim().split(/\s+/);
+    if (parts?.length !== 2 || parts[0].toLowerCase() !== "bearer") {
       return null;
     }
-    return parts[1] || null;
+    return parts[1];
+  }
+}
+
+export class PasswordHasher {
+  private static readonly KEY_LENGTH = 64;
+  private static readonly SALT_BYTES = 16;
+  private static readonly SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1 } as const;
+  private static readonly DUMMY_SALT = Buffer.alloc(PasswordHasher.SALT_BYTES);
+
+  static async hash(password: string): Promise<string> {
+    const salt = randomBytes(PasswordHasher.SALT_BYTES);
+    const key = await PasswordHasher.deriveKey(password, salt);
+    return `${salt.toString("hex")}:${key.toString("hex")}`;
+  }
+
+  static async verify(
+    password: string,
+    stored: string | null
+  ): Promise<boolean> {
+    if (!stored) {
+      await PasswordHasher.deriveKey(password, PasswordHasher.DUMMY_SALT);
+      return false;
+    }
+
+    const [saltHex, keyHex] = stored.split(":");
+    const expected = Buffer.from(keyHex, "hex");
+    const actual = await PasswordHasher.deriveKey(
+      password,
+      Buffer.from(saltHex, "hex")
+    );
+
+    return (
+      expected.length === actual.length && timingSafeEqual(actual, expected)
+    );
+  }
+
+  private static deriveKey(password: string, salt: Buffer): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      scrypt(
+        password,
+        salt,
+        PasswordHasher.KEY_LENGTH,
+        PasswordHasher.SCRYPT_OPTIONS,
+        (error, key) => (error ? reject(error) : resolve(key))
+      );
+    });
   }
 }
 
@@ -242,26 +226,31 @@ export class AdminService {
     authorizationHeader: string | undefined,
     clientSlug: string
   ): Promise<Result<{ adminId: number; isMaster: boolean }>> {
-    const payload = await AdminTokenService.authenticate(
+    const claims = await AdminTokenService.authenticate(
       authorizationHeader,
       clientSlug
     );
-    if (!payload) {
-      return fail(AdminErrors.Unauthorized);
+    if (!claims.isSuccess) {
+      return claims;
     }
 
-    const { adminId, isMaster } = payload;
-    const scope = isMaster ? null : clientSlug;
-    const admin = await AdminRepository.findActiveById(scope, adminId);
+    const { adminId, isMaster } = claims.value;
+    const admin = await AdminRepository.findActiveById(
+      isMaster ? null : clientSlug,
+      adminId
+    );
     if (!admin) {
-      return fail(AdminErrors.Unauthorized);
+      return fail(
+        AdminErrors.Unauthorized,
+        `admin ${adminId} (isMaster=${isMaster}) not found or deleted`
+      );
     }
 
     if (!isMaster && !(await AdminRepository.isClientActive(clientSlug))) {
-      return fail(AdminErrors.ClientInactive);
+      return fail(AdminErrors.ClientInactive, `client ${clientSlug} inactive`);
     }
 
-    return ok({ adminId: admin.id, isMaster });
+    return ok({ adminId, isMaster });
   }
 
   static async login(
@@ -272,19 +261,28 @@ export class AdminService {
       clientSlug,
       input.username
     );
-    const matches = await PasswordHasher.verify(
+
+    const passwordMatches = await PasswordHasher.verify(
       input.password,
       admin?.passwordHash ?? null
     );
-    if (!admin || !matches) {
-      return fail(AdminErrors.InvalidCredentials);
+    if (!admin || !passwordMatches) {
+      return fail(
+        AdminErrors.InvalidCredentials,
+        `login failed for username=${input.username} clientSlug=${clientSlug} (${
+          admin ? "password mismatch" : "no matching admin"
+        })`
+      );
     }
 
     if (
       admin.clientSlug !== null &&
-      !(await AdminRepository.isClientActive(clientSlug))
+      !(await AdminRepository.isClientActive(admin.clientSlug))
     ) {
-      return fail(AdminErrors.ClientInactive);
+      return fail(
+        AdminErrors.ClientInactive,
+        `client ${admin.clientSlug} inactive (admin ${admin.id})`
+      );
     }
 
     const token = await AdminTokenService.issue(admin.clientSlug, admin.id);
@@ -292,32 +290,30 @@ export class AdminService {
   }
 
   static async getProfile(
-    clientSlug: string | null,
+    scope: string | null,
     adminId: number
   ): Promise<Result<AdminProfile>> {
-    const admin = await AdminRepository.findActiveById(clientSlug, adminId);
+    const admin = await AdminRepository.findActiveById(scope, adminId);
     if (!admin) {
-      return fail(AdminErrors.Unauthorized);
+      return fail(
+        AdminErrors.Unauthorized,
+        `admin ${adminId} (scope=${scope ?? "master"}) not found at getProfile`
+      );
     }
     return ok(AdminService.toProfile(admin));
   }
 
   static async updateProfile(
-    clientSlug: string | null,
+    scope: string | null,
     adminId: number,
     input: UpdateAdminInput
   ): Promise<Result<AdminProfile>> {
-    const current = await AdminRepository.findActiveById(clientSlug, adminId);
+    const current = await AdminRepository.findActiveById(scope, adminId);
     if (!current) {
-      return fail(AdminErrors.Unauthorized);
-    }
-
-    const languageChanged =
-      input.language !== undefined && input.language !== current.language;
-    const passwordChanged = input.newPassword !== undefined;
-
-    if (!languageChanged && !passwordChanged) {
-      return ok(AdminService.toProfile(current));
+      return fail(
+        AdminErrors.Unauthorized,
+        `admin ${adminId} (scope=${scope ?? "master"}) not found at updateProfile read`
+      );
     }
 
     if (
@@ -328,18 +324,23 @@ export class AdminService {
     }
 
     const patch: Partial<Pick<AdminRow, "language" | "passwordHash">> = {};
-    if (languageChanged && input.language) patch.language = input.language;
+    if (input.language !== undefined && input.language !== current.language) {
+      patch.language = input.language;
+    }
     if (input.newPassword !== undefined) {
       patch.passwordHash = await PasswordHasher.hash(input.newPassword);
     }
 
-    const updated = await AdminRepository.updateActive(
-      clientSlug,
-      adminId,
-      patch
-    );
+    if (Object.keys(patch).length === 0) {
+      return ok(AdminService.toProfile(current));
+    }
+
+    const updated = await AdminRepository.updateActive(scope, adminId, patch);
     if (!updated) {
-      return fail(AdminErrors.Unauthorized);
+      return fail(
+        AdminErrors.Unauthorized,
+        `admin ${adminId} (scope=${scope ?? "master"}) vanished between read and update in updateProfile`
+      );
     }
     return ok(AdminService.toProfile(updated));
   }

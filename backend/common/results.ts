@@ -7,7 +7,11 @@ export interface AppError {
 
 export type Result<T = void> =
   | { readonly isSuccess: true; readonly value: T }
-  | { readonly isSuccess: false; readonly error: AppError };
+  | {
+      readonly isSuccess: false;
+      readonly error: AppError;
+      readonly cause?: unknown;
+    };
 
 export function ok(): Result<void>;
 export function ok<T>(value: T): Result<T>;
@@ -15,6 +19,6 @@ export function ok(value?: unknown): Result<unknown> {
   return { isSuccess: true, value };
 }
 
-export function fail<T = never>(error: AppError): Result<T> {
-  return { isSuccess: false, error };
+export function fail<T = never>(error: AppError, cause?: unknown): Result<T> {
+  return { isSuccess: false, error, cause };
 }
