@@ -5,7 +5,9 @@ const hasNoNullBytes = (value: string): boolean => !value.includes("\0");
 
 const numericParam = (max: number) =>
   z
-    .union([z.number(), z.string().regex(/^\d+$/).transform(Number)])
+    .string()
+    .regex(/^\d+$/)
+    .transform(Number)
     .pipe(z.number().int().min(1).max(max));
 
 export const reviewMessageSchema = z

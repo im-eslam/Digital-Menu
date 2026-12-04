@@ -68,7 +68,7 @@ export class ReviewService {
       );
     }
 
-    return ok(ReviewService.toDto(row));
+    return ok(ReviewService.toReview(row));
   }
 
   static async list(
@@ -97,7 +97,7 @@ export class ReviewService {
             .offset(offset);
 
     return ok({
-      items: rows.map(ReviewService.toDto),
+      items: rows.map(ReviewService.toReview),
       page: query.page,
       perPage: query.perPage,
       total,
@@ -149,7 +149,7 @@ export class ReviewService {
     );
   }
 
-  private static toDto(row: ReviewRow): ReviewDto {
+  private static toReview(row: ReviewRow): ReviewDto {
     return {
       id: row.id,
       name: row.name,

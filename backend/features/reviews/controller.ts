@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { z } from "zod";
 import { handleResult } from "../../common/controller.ts";
 import { fail, ok, type Result } from "../../common/results.ts";
 import { Validation } from "../../common/validation.ts";
@@ -108,17 +109,18 @@ export class ReviewsController {
    * @returns {Response} 404 - { errorCode: "REVIEW_NOT_FOUND" }
    */
   static async getById(c: Context<AdminEnv>): Promise<Response> {
-    const rawId = c.req.param("id") ?? "";
-    const id = Number(rawId);
-    if (!/^\d+$/.test(rawId) || !Number.isInteger(id) || id < 1) {
-      return handleResult(
-        c,
-        fail(ReviewErrors.InvalidInput, `invalid review id param: "${rawId}"`)
-      );
+    const parsed = Validation.parse(
+      z.object({ id: z.coerce.number().int().min(1) }),
+      { id: c.req.param("id") },
+      REVIEW_FIELD_ERROR_MAP,
+      ReviewErrors.InvalidInput
+    );
+    if (!parsed.isSuccess) {
+      return handleResult(c, parsed);
     }
 
     const clientSlug = c.req.param("clientSlug") ?? "";
-    const result = await ReviewService.findById(clientSlug, id);
+    const result = await ReviewService.findById(clientSlug, parsed.value.id);
     return handleResult(c, result);
   }
 

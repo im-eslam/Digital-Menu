@@ -40,4 +40,8 @@ export const REVIEW_FIELD_ERROR_MAP: FieldErrorMap = {
     too_small: ReviewErrors.NoIdsProvided,
     too_big: ReviewErrors.TooManyIds,
   },
+  id: {
+    invalid_type: ReviewErrors.InvalidInput,
+    too_small: ReviewErrors.InvalidInput,
+  },
 } as const;
