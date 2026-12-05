@@ -9,8 +9,8 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { fail, ok, type Result } from "../../common/results.ts";
-import { db } from "../../data/db.ts";
-import { clients, reviews } from "../../data/schema.ts";
+import { db } from "../../db.ts";
+import { clients, reviews } from "../../schema/_index.ts";
 import type { ReviewDto, ReviewPageDto } from "./dtos/review-read-dto.ts";
 import type {
   CreateReviewInput,

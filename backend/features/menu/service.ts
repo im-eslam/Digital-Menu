@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { fail, ok, type Result } from "../../common/results.ts";
-import { db } from "../../data/db.ts";
+import { db } from "../../db.ts";
 import {
   clients,
   menuAddons,
@@ -14,7 +14,7 @@ import {
   priceOptions,
   productAddons,
   productRelated,
-} from "../../data/schema.ts";
+} from "../../schema/_index.ts";
 import type {
   MenuCategoryDto,
   MenuDto,

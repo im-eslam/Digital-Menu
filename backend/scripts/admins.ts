@@ -1,14 +1,14 @@
 import { parseArgs } from "node:util";
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "../data/db.ts";
+import { db } from "../db.ts";
 import {
   ADMIN_LIMITS,
   adminUsers,
   CLIENT_LIMITS,
   clients,
   LANGUAGES,
-} from "../data/schema.ts";
+} from "../schema/_index.ts";
 import {
   adminPasswordSchema,
   adminUsernameSchema,

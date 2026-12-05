@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { REVIEW_LIMITS } from "../../../data/schema.ts";
+import { REVIEW_LIMITS } from "../../../schema/_index.ts";
 
 const hasNoNullBytes = (value: string): boolean => !value.includes("\0");
 

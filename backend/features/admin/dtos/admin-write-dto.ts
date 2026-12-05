@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ADMIN_LIMITS, LANGUAGES } from "../../../data/schema.ts";
+import { ADMIN_LIMITS, LANGUAGES } from "../../../schema/_index.ts";
 
 export const adminUsernameSchema = z
   .string()

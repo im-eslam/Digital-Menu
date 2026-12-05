@@ -1,4 +1,4 @@
-import type { AVAILABILITY, BADGES } from "../../../data/schema/menu.ts";
+import type { AVAILABILITY, BADGES } from "../../../schema/menu.ts";
 
 export type Availability = (typeof AVAILABILITY)[number];
 export type Badge = (typeof BADGES)[number];

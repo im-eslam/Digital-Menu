@@ -4,13 +4,13 @@ import { sign, verify } from "hono/jwt";
 import { JwtTokenExpired } from "hono/utils/jwt/types";
 import { z } from "zod";
 import { fail, ok, type Result } from "../../common/results.ts";
-import { db } from "../../data/db.ts";
+import { db } from "../../db.ts";
 import {
   adminUsers,
   CLIENT_LIMITS,
   clients,
   MASTER_CLIENT_SLUG,
-} from "../../data/schema.ts";
+} from "../../schema/_index.ts";
 import { env } from "../../util/env.ts";
 import type {
   AdminLoginResponse,

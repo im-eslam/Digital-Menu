@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { ok, type Result } from "../../common/results.ts";
-import { db } from "../../data/db.ts";
+import { db } from "../../db.ts";
 
 export class HealthService {
   static async check(): Promise<Result> {

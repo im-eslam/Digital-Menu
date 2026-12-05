@@ -1,8 +1,8 @@
 import { parseArgs } from "node:util";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "../data/db.ts";
-import { CLIENT_LIMITS, clients } from "../data/schema.ts";
+import { db } from "../db.ts";
+import { CLIENT_LIMITS, clients } from "../schema/_index.ts";
 import { ScriptError } from "./util/error-shape.ts";
 
 const USAGE = `Usage: npm run clients -- <command> [arguments] [options]
