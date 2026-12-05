@@ -12,14 +12,10 @@ import {
   adminUsernameSchema,
 } from "../features/admin/dtos/admin-write-dto.ts";
 import { PasswordHasher } from "../features/admin/service.ts";
-import {
-  finishCli,
-  parseCliCommand,
-  type CommandSpec,
-} from "./util/cli-runner.ts";
+import { parseCliCommand, type CommandSpec } from "./util/cli-args.ts";
 import { ScriptError } from "./util/error-shape.ts";
 
-const USAGE = `Usage: npm run admins -- <command> [arguments] [options]
+const USAGE = `npm run admins -- <command>
 
 Commands:
   help
@@ -435,12 +431,7 @@ async function remove(
 }
 
 async function main(): Promise<number> {
-  const parsed = parseCliCommand(COMMANDS, USAGE, EXIT_CODE);
-  if (!parsed.ok) {
-    return parsed.exitCode;
-  }
-
-  const { command, positionals, values } = parsed;
+  const { command, positionals, values } = parseCliCommand(COMMANDS, EXIT_CODE);
 
   switch (command) {
     case "help": {
@@ -510,7 +501,23 @@ async function main(): Promise<number> {
       });
       return EXIT_CODE.success;
     }
+
+    default:
+      return EXIT_CODE.unknownCommand;
   }
 }
 
-finishCli(main(), USAGE, EXIT_CODE).finally(() => db.$client.end());
+main()
+  .then((code) => {
+    process.exitCode = code;
+  })
+  .catch((error: unknown) => {
+    if (error instanceof ScriptError) {
+      console.error(`${error.message}\n\n${USAGE}`);
+      process.exitCode = error.exitCode;
+      return;
+    }
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = EXIT_CODE.unexpectedError;
+  })
+  .finally(() => db.$client.end());

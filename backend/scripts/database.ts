@@ -1,20 +1,16 @@
 import { spawnSync } from "node:child_process";
 import pg from "pg";
 import { env } from "../util/env.ts";
-import {
-  finishCli,
-  parseCliCommand,
-  type CommandSpec,
-} from "./util/cli-runner.ts";
+import { parseCliCommand, type CommandSpec } from "./util/cli-args.ts";
 import { ScriptError } from "./util/error-shape.ts";
 
-const USAGE = `Usage: npm run db -- <command> [options]
+const USAGE = `npm run db -- <command>
 
 Commands:
   help
-  generate   Generate a new migration from schema changes (Drizzle Kit)
-  migrate    Apply all pending migrations (Drizzle Kit)
-  reset      Drop all tables and recreate an empty schema
+  generate         Generate a new migration from schema changes (Drizzle Kit)
+  migrate          Apply all pending migrations (Drizzle Kit)
+  reset [options]  Drop all tables and recreate an empty schema
 
 Options for reset:
   --yes      Required. Confirms the permanent reset, which cannot be undone`;
@@ -42,12 +38,12 @@ const COMMANDS = {
 
 const EXIT_CODE = {
   success: 0,
-  invalidOptions: 1,
-  noCommand: 2,
-  unknownCommand: 3,
-  wrongArguments: 4,
-  resetWithoutConfirmation: 5,
-  unexpectedError: 6,
+  noCommand: 101,
+  invalidOptions: 102,
+  unknownCommand: 103,
+  wrongArguments: 104,
+  resetWithoutConfirmation: 201,
+  unexpectedError: 301,
 } as const;
 
 function runDrizzleKit(command: "generate" | "migrate"): void {
@@ -84,12 +80,7 @@ async function reset(): Promise<void> {
 }
 
 async function main(): Promise<number> {
-  const parsed = parseCliCommand(COMMANDS, USAGE, EXIT_CODE);
-  if (!parsed.ok) {
-    return parsed.exitCode;
-  }
-
-  const { command, values } = parsed;
+  const { command, values } = parseCliCommand(COMMANDS, EXIT_CODE);
 
   switch (command) {
     case "help": {
@@ -118,7 +109,22 @@ async function main(): Promise<number> {
       await reset();
       return EXIT_CODE.success;
     }
+
+    default:
+      return EXIT_CODE.unknownCommand;
   }
 }
 
-finishCli(main(), USAGE, EXIT_CODE);
+main()
+  .then((code) => {
+    process.exitCode = code;
+  })
+  .catch((error: unknown) => {
+    if (error instanceof ScriptError) {
+      console.error(`${error.message}\n\n${USAGE}`);
+      process.exitCode = error.exitCode;
+      return;
+    }
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = EXIT_CODE.unexpectedError;
+  });

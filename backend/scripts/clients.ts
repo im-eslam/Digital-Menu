@@ -2,26 +2,22 @@ import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db.ts";
 import { CLIENT_LIMITS, clients } from "../schema/_index.ts";
-import {
-  finishCli,
-  parseCliCommand,
-  type CommandSpec,
-} from "./util/cli-runner.ts";
+import { parseCliCommand, type CommandSpec } from "./util/cli-args.ts";
 import { ScriptError } from "./util/error-shape.ts";
 
-const USAGE = `Usage: npm run clients -- <command> [arguments] [options]
+const USAGE = `npm run clients -- <command>
 
 Commands:
   help
   list                   Show every client and whether it is active
   create <id> <name>     Create an active client
   edit <id> [options]    Change a client. At least one option is required
-  delete <id> --yes      Permanently delete a client and all its admins and reviews
+  delete <id> [options]  Permanently delete a client and all its admins and reviews
 
 Options for edit:
   --name <name>          New display name
-  --new-id <new-id>      New ID, the identifier used in URLs
-  --is-active <true|false>  true enables the client, false disables it. Data is kept either way
+  --id <new-id>          New ID, the identifier used in URLs
+  --active <true|false>  true enables the client, false disables it. Data is kept either way
 
 Options for delete:
   --yes                  Required. Confirms the permanent delete, which cannot be undone
@@ -45,8 +41,8 @@ const COMMANDS = {
     args: 1,
     options: {
       name: { type: "string" },
-      "new-id": { type: "string" },
-      "is-active": { type: "string" },
+      id: { type: "string" },
+      active: { type: "string" },
     },
   },
   delete: {
@@ -59,18 +55,18 @@ const COMMANDS = {
 
 const EXIT_CODE = {
   success: 0,
-  invalidOptions: 1,
-  noCommand: 2,
-  unknownCommand: 3,
-  wrongArguments: 4,
-  editWithoutOptions: 5,
-  deleteWithoutConfirmation: 6,
-  invalidId: 7,
-  invalidName: 8,
-  invalidActive: 9,
-  clientNotFound: 10,
-  duplicateId: 11,
-  unexpectedError: 12,
+  noCommand: 101,
+  invalidOptions: 102,
+  unknownCommand: 103,
+  wrongArguments: 104,
+  editWithoutOptions: 201,
+  deleteWithoutConfirmation: 202,
+  invalidId: 203,
+  invalidName: 204,
+  invalidActive: 205,
+  clientNotFound: 206,
+  duplicateId: 207,
+  unexpectedError: 301,
 } as const;
 
 const idSchema = z
@@ -114,22 +110,75 @@ class Validate {
     if (raw === "true") return true;
     if (raw === "false") return false;
     throw new ScriptError(
-      `Invalid --is-active "${raw}". Use true or false.`,
+      `Invalid --active "${raw}". Use true or false.`,
       EXIT_CODE.invalidActive,
       { value: raw, expected: ["true", "false"] }
     );
   }
 }
 
+class ClientRepository {
+  static async list(): Promise<
+    { id: string; name: string; isActive: boolean }[]
+  > {
+    return db
+      .select({
+        id: clients.id,
+        name: clients.name,
+        isActive: clients.isActive,
+      })
+      .from(clients)
+      .orderBy(asc(clients.id));
+  }
+
+  static async exists(id: string): Promise<boolean> {
+    const [row] = await db
+      .select({ id: clients.id })
+      .from(clients)
+      .where(eq(clients.id, id))
+      .limit(1);
+    return row !== undefined;
+  }
+
+  static async insert(id: string, name: string): Promise<void> {
+    await db.insert(clients).values({ id, name });
+  }
+
+  static async update(
+    currentId: string,
+    patch: { name?: string; id?: string; isActive?: boolean }
+  ): Promise<void> {
+    await db
+      .update(clients)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(clients.id, currentId));
+  }
+
+  static async delete(id: string): Promise<void> {
+    await db.delete(clients).where(eq(clients.id, id));
+  }
+}
+
+async function assertIdAvailable(id: string): Promise<void> {
+  if (await ClientRepository.exists(id)) {
+    throw new ScriptError(
+      `ID "${id}" is already taken`,
+      EXIT_CODE.duplicateId,
+      { id }
+    );
+  }
+}
+
+async function assertClientExists(id: string): Promise<void> {
+  if (!(await ClientRepository.exists(id))) {
+    throw new ScriptError(`No client "${id}"`, EXIT_CODE.clientNotFound, {
+      id,
+    });
+  }
+}
+
 async function list(): Promise<void> {
-  const rows = await db
-    .select({
-      id: clients.id,
-      name: clients.name,
-      isActive: clients.isActive,
-    })
-    .from(clients)
-    .orderBy(asc(clients.id));
+  const rows = await ClientRepository.list();
 
   if (rows.length === 0) {
     console.log("No clients yet. Create one with: create <id> <name>");
@@ -143,21 +192,9 @@ async function create(rawId: string, rawName: string): Promise<void> {
   const id = Validate.id(rawId);
   const name = Validate.name(rawName);
 
-  const [taken] = await db
-    .select({ id: clients.id })
-    .from(clients)
-    .where(eq(clients.id, id))
-    .limit(1);
+  await assertIdAvailable(id);
 
-  if (taken) {
-    throw new ScriptError(
-      `ID "${id}" is already taken`,
-      EXIT_CODE.duplicateId,
-      { id }
-    );
-  }
-
-  await db.insert(clients).values({ id, name });
+  await ClientRepository.insert(id, name);
   console.log(`Created "${id}"`);
 }
 
@@ -167,73 +204,32 @@ async function edit(
 ): Promise<void> {
   const name =
     options.name !== undefined ? Validate.name(options.name) : undefined;
-  const id =
+  const newId =
     options.newId !== undefined ? Validate.id(options.newId) : undefined;
   const isActive =
     options.isActive !== undefined
       ? Validate.isActive(options.isActive)
       : undefined;
 
-  const [current] = await db
-    .select()
-    .from(clients)
-    .where(eq(clients.id, rawId))
-    .limit(1);
+  await assertClientExists(rawId);
 
-  if (!current) {
-    throw new ScriptError(`No client "${rawId}"`, EXIT_CODE.clientNotFound, {
-      id: rawId,
-    });
+  if (newId !== undefined && newId !== rawId) {
+    await assertIdAvailable(newId);
   }
 
-  if (id !== undefined && id !== current.id) {
-    const [taken] = await db
-      .select({ id: clients.id })
-      .from(clients)
-      .where(eq(clients.id, id))
-      .limit(1);
-
-    if (taken) {
-      throw new ScriptError(
-        `ID "${id}" is already taken`,
-        EXIT_CODE.duplicateId,
-        { id }
-      );
-    }
-  }
-
-  await db
-    .update(clients)
-    .set({ name, id, isActive, updatedAt: new Date() })
-    .where(eq(clients.id, current.id));
-
-  console.log(`Updated "${id ?? current.id}"`);
+  await ClientRepository.update(rawId, { name, id: newId, isActive });
+  console.log(`Updated "${newId ?? rawId}"`);
 }
 
 async function remove(rawId: string): Promise<void> {
-  const [current] = await db
-    .select()
-    .from(clients)
-    .where(eq(clients.id, rawId))
-    .limit(1);
+  await assertClientExists(rawId);
 
-  if (!current) {
-    throw new ScriptError(`No client "${rawId}"`, EXIT_CODE.clientNotFound, {
-      id: rawId,
-    });
-  }
-
-  await db.delete(clients).where(eq(clients.id, current.id));
-  console.log(`Deleted "${current.id}" and all of its data`);
+  await ClientRepository.delete(rawId);
+  console.log(`Deleted "${rawId}" and all of its data`);
 }
 
 async function main(): Promise<number> {
-  const parsed = parseCliCommand(COMMANDS, USAGE, EXIT_CODE);
-  if (!parsed.ok) {
-    return parsed.exitCode;
-  }
-
-  const { command, positionals, values } = parsed;
+  const { command, positionals, values } = parseCliCommand(COMMANDS, EXIT_CODE);
 
   switch (command) {
     case "help": {
@@ -255,12 +251,12 @@ async function main(): Promise<number> {
     case "edit": {
       const [id] = positionals;
       const name = values["name"] as string | undefined;
-      const newId = values["new-id"] as string | undefined;
-      const isActive = values["is-active"] as string | undefined;
+      const newId = values["id"] as string | undefined;
+      const isActive = values["active"] as string | undefined;
 
       if (name === undefined && newId === undefined && isActive === undefined) {
         throw new ScriptError(
-          "edit needs at least one option: --name, --new-id, or --is-active",
+          "edit needs at least one option: --name, --id, or --active",
           EXIT_CODE.editWithoutOptions,
           { id }
         );
@@ -283,7 +279,23 @@ async function main(): Promise<number> {
       await remove(id);
       return EXIT_CODE.success;
     }
+
+    default:
+      return EXIT_CODE.unknownCommand;
   }
 }
 
-finishCli(main(), USAGE, EXIT_CODE).finally(() => db.$client.end());
+main()
+  .then((code) => {
+    process.exitCode = code;
+  })
+  .catch((error: unknown) => {
+    if (error instanceof ScriptError) {
+      console.error(`${error.message}\n\n${USAGE}`);
+      process.exitCode = error.exitCode;
+      return;
+    }
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = EXIT_CODE.unexpectedError;
+  })
+  .finally(() => db.$client.end());
