@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import { handleException, handleResult } from "./common/controller.ts";
 import { GLOBAL_ERRORS } from "./common/error.ts";
@@ -12,6 +13,7 @@ import { env } from "./util/env.ts";
 
 export const app = new Hono();
 
+app.use("*", requestId());
 app.use("*", secureHeaders());
 
 app.use(

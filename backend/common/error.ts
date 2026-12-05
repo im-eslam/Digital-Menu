@@ -11,6 +11,6 @@ export type AppErrorType =
   | "Unavailable";
 
 export const GLOBAL_ERRORS = {
-  NotFound: { type: "NotFound", code: "NOT_FOUND" },
-  InternalServerError: { type: "ServerError", code: "SERVER_ERROR" },
+  NotFound: { type: "NotFound", code: "GLOBAL_NOT_FOUND" },
+  InternalServerError: { type: "ServerError", code: "GLOBAL_SERVER_ERROR" },
 } as const satisfies Record<string, AppError>;

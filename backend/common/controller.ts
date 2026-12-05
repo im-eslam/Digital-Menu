@@ -26,6 +26,7 @@ function logError(
     statusCode,
     method: c.req.method,
     path: c.req.path,
+    requestId: c.get("requestId"),
   };
 
   if (statusCode >= 500) {
