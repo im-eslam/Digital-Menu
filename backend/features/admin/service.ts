@@ -5,7 +5,13 @@ import { JwtTokenExpired } from "hono/utils/jwt/types";
 import { z } from "zod";
 import { fail, ok, type Result } from "../../common/results.ts";
 import { db } from "../../db.ts";
-import { adminUsers, CLIENT_LIMITS, clients } from "../../schema/_index.ts";
+import {
+  ADMIN_ROLE,
+  adminUsers,
+  CLIENT_LIMITS,
+  clients,
+  type AdminRole,
+} from "../../schema/_index.ts";
 import { env } from "../../util/env.ts";
 import type {
   AdminLoginResponse,
@@ -15,6 +21,11 @@ import type { LoginInput, UpdateAdminInput } from "./dtos/admin-write-dto.ts";
 import { AdminErrors } from "./errors.ts";
 
 type AdminRow = typeof adminUsers.$inferSelect;
+
+export interface AdminAuth {
+  readonly adminId: number;
+  readonly roleLevel: AdminRole;
+}
 
 class AdminRepository {
   static async isClientActive(slug: string): Promise<boolean> {
@@ -28,10 +39,11 @@ class AdminRepository {
   }
 
   static async findActiveById(
-    clientSlug: string | null,
-    id: number
+    id: number,
+    roleLevel: AdminRole,
+    clientSlug: string
   ): Promise<AdminRow | null> {
-    const isMasterAdmin = clientSlug === null;
+    const isMaster = roleLevel === ADMIN_ROLE.MASTER;
 
     const [row] = await db
       .select()
@@ -39,9 +51,10 @@ class AdminRepository {
       .where(
         and(
           eq(adminUsers.id, id),
-          isMasterAdmin
-            ? isNull(adminUsers.clientSlug)
-            : eq(adminUsers.clientSlug, clientSlug),
+          eq(adminUsers.roleLevel, roleLevel),
+          isMaster
+            ? isNull(adminUsers.clientId)
+            : eq(adminUsers.clientId, clientSlug),
           isNull(adminUsers.deletedAt)
         )
       )
@@ -58,7 +71,8 @@ class AdminRepository {
       .from(adminUsers)
       .where(
         and(
-          isNull(adminUsers.clientSlug),
+          eq(adminUsers.roleLevel, ADMIN_ROLE.MASTER),
+          isNull(adminUsers.clientId),
           eq(adminUsers.username, username),
           isNull(adminUsers.deletedAt)
         )
@@ -77,7 +91,8 @@ class AdminRepository {
       .from(adminUsers)
       .where(
         and(
-          eq(adminUsers.clientSlug, clientSlug),
+          eq(adminUsers.roleLevel, ADMIN_ROLE.CLIENT_ADMIN),
+          eq(adminUsers.clientId, clientSlug),
           eq(adminUsers.username, username),
           isNull(adminUsers.deletedAt)
         )
@@ -88,11 +103,12 @@ class AdminRepository {
   }
 
   static async updateActive(
-    clientSlug: string | null,
     id: number,
+    roleLevel: AdminRole,
+    clientSlug: string,
     patch: Partial<Pick<AdminRow, "language" | "passwordHash">>
   ): Promise<AdminRow | null> {
-    const isMasterAdmin = clientSlug === null;
+    const isMaster = roleLevel === ADMIN_ROLE.MASTER;
 
     const [row] = await db
       .update(adminUsers)
@@ -100,9 +116,10 @@ class AdminRepository {
       .where(
         and(
           eq(adminUsers.id, id),
-          isMasterAdmin
-            ? isNull(adminUsers.clientSlug)
-            : eq(adminUsers.clientSlug, clientSlug),
+          eq(adminUsers.roleLevel, roleLevel),
+          isMaster
+            ? isNull(adminUsers.clientId)
+            : eq(adminUsers.clientId, clientSlug),
           isNull(adminUsers.deletedAt)
         )
       )
@@ -117,19 +134,18 @@ class AdminTokenService {
   private static readonly payloadSchema = z.object({
     adminId: z.number().int().min(1),
     clientSlug: z.string().max(CLIENT_LIMITS.id.max).nullable(),
-    isMaster: z.boolean(),
+    roleLevel: z.enum(ADMIN_ROLE),
   });
 
   static async issue(
-    clientSlug: string | null,
-    adminId: number
+    admin: Pick<AdminRow, "id" | "clientId" | "roleLevel">
   ): Promise<string> {
     const now = Math.floor(Date.now() / 1000);
     return sign(
       {
-        adminId,
-        clientSlug,
-        isMaster: clientSlug === null,
+        adminId: admin.id,
+        clientSlug: admin.clientId,
+        roleLevel: admin.roleLevel,
         exp: now + AdminTokenService.TOKEN_TTL_SECONDS,
       },
       env.jwtSecret,
@@ -140,7 +156,7 @@ class AdminTokenService {
   static async authenticate(
     authorizationHeader: string | undefined,
     clientSlug: string
-  ): Promise<Result<{ adminId: number; isMaster: boolean }>> {
+  ): Promise<Result<AdminAuth>> {
     const token = AdminTokenService.extractBearerToken(authorizationHeader);
     if (!token) {
       return fail(
@@ -164,18 +180,19 @@ class AdminTokenService {
       return fail(AdminErrors.Unauthorized, parsed.error);
     }
 
-    const { adminId, isMaster, clientSlug: tokenSlug } = parsed.data;
+    const { adminId, roleLevel, clientSlug: tokenSlug } = parsed.data;
+    const isMaster = roleLevel === ADMIN_ROLE.MASTER;
     const scopeMatches = isMaster
       ? tokenSlug === null
       : tokenSlug === clientSlug;
     if (!scopeMatches) {
       return fail(
         AdminErrors.Unauthorized,
-        `scope mismatch: token slug=${tokenSlug ?? "null"} requested=${clientSlug}`
+        `scope mismatch: token slug=${tokenSlug ?? "null"} roleLevel=${roleLevel} requested=${clientSlug}`
       );
     }
 
-    return ok({ adminId, isMaster });
+    return ok({ adminId, roleLevel });
   }
 
   private static extractBearerToken(
@@ -256,7 +273,7 @@ export class AdminService {
   static async authenticate(
     authorizationHeader: string | undefined,
     clientSlug: string
-  ): Promise<Result<{ adminId: number; isMaster: boolean }>> {
+  ): Promise<Result<AdminAuth>> {
     const claims = await AdminTokenService.authenticate(
       authorizationHeader,
       clientSlug
@@ -265,23 +282,27 @@ export class AdminService {
       return claims;
     }
 
-    const { adminId, isMaster } = claims.value;
+    const { adminId, roleLevel } = claims.value;
     const admin = await AdminRepository.findActiveById(
-      isMaster ? null : clientSlug,
-      adminId
+      adminId,
+      roleLevel,
+      clientSlug
     );
     if (!admin) {
       return fail(
         AdminErrors.Unauthorized,
-        `admin ${adminId} (isMaster=${isMaster}) not found or deleted`
+        `admin ${adminId} (roleLevel=${roleLevel}) not found or deleted`
       );
     }
 
-    if (!isMaster && !(await AdminRepository.isClientActive(clientSlug))) {
+    if (
+      admin.roleLevel !== ADMIN_ROLE.MASTER &&
+      !(await AdminRepository.isClientActive(clientSlug))
+    ) {
       return fail(AdminErrors.ClientInactive, `client ${clientSlug} inactive`);
     }
 
-    return ok({ adminId, isMaster });
+    return ok({ adminId: admin.id, roleLevel: admin.roleLevel });
   }
 
   static async masterLogin(
@@ -304,7 +325,7 @@ export class AdminService {
       );
     }
 
-    const token = await AdminTokenService.issue(null, admin.id);
+    const token = await AdminTokenService.issue(admin);
     return ok({ token, admin: AdminService.toProfile(admin) });
   }
 
@@ -337,34 +358,42 @@ export class AdminService {
       );
     }
 
-    const token = await AdminTokenService.issue(clientSlug, admin.id);
+    const token = await AdminTokenService.issue(admin);
     return ok({ token, admin: AdminService.toProfile(admin) });
   }
 
   static async getProfile(
-    scope: string | null,
-    adminId: number
+    auth: AdminAuth,
+    clientSlug: string
   ): Promise<Result<AdminProfile>> {
-    const admin = await AdminRepository.findActiveById(scope, adminId);
+    const admin = await AdminRepository.findActiveById(
+      auth.adminId,
+      auth.roleLevel,
+      clientSlug
+    );
     if (!admin) {
       return fail(
         AdminErrors.Unauthorized,
-        `admin ${adminId} (scope=${scope ?? "master"}) not found at getProfile`
+        `admin ${auth.adminId} (roleLevel=${auth.roleLevel}) not found at getProfile`
       );
     }
     return ok(AdminService.toProfile(admin));
   }
 
   static async updateProfile(
-    scope: string | null,
-    adminId: number,
+    auth: AdminAuth,
+    clientSlug: string,
     input: UpdateAdminInput
   ): Promise<Result<AdminProfile>> {
-    const current = await AdminRepository.findActiveById(scope, adminId);
+    const current = await AdminRepository.findActiveById(
+      auth.adminId,
+      auth.roleLevel,
+      clientSlug
+    );
     if (!current) {
       return fail(
         AdminErrors.Unauthorized,
-        `admin ${adminId} (scope=${scope ?? "master"}) not found at updateProfile read`
+        `admin ${auth.adminId} (roleLevel=${auth.roleLevel}) not found at updateProfile read`
       );
     }
 
@@ -376,14 +405,14 @@ export class AdminService {
       if (!currentMatches) {
         return fail(
           AdminErrors.InvalidCurrentPassword,
-          `invalid currentPassword for admin ${adminId} (scope=${scope ?? "master"})`
+          `invalid currentPassword for admin ${auth.adminId} (roleLevel=${auth.roleLevel})`
         );
       }
 
       if (input.newPassword.toLowerCase() === current.username.toLowerCase()) {
         return fail(
           AdminErrors.PasswordSameAsUsername,
-          `newPassword matches username for admin ${adminId}`
+          `newPassword matches username for admin ${auth.adminId}`
         );
       }
     }
@@ -400,17 +429,27 @@ export class AdminService {
       return ok(AdminService.toProfile(current));
     }
 
-    const updated = await AdminRepository.updateActive(scope, adminId, patch);
+    const updated = await AdminRepository.updateActive(
+      auth.adminId,
+      auth.roleLevel,
+      clientSlug,
+      patch
+    );
     if (!updated) {
       return fail(
         AdminErrors.Unauthorized,
-        `admin ${adminId} (scope=${scope ?? "master"}) vanished between read and update in updateProfile`
+        `admin ${auth.adminId} (roleLevel=${auth.roleLevel}) vanished between read and update in updateProfile`
       );
     }
     return ok(AdminService.toProfile(updated));
   }
 
   private static toProfile(row: AdminRow): AdminProfile {
-    return { id: row.id, username: row.username, language: row.language };
+    return {
+      id: row.id,
+      username: row.username,
+      language: row.language,
+      roleLevel: row.roleLevel,
+    };
   }
 }

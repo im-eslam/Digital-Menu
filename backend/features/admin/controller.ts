@@ -7,13 +7,12 @@ import {
   loginInputSchema,
   updateAdminInputSchema,
 } from "./dtos/admin-write-dto.ts";
-import { ADMIN_FIELD_ERROR_MAP, AdminErrors } from "./errors.ts";
-import { AdminService } from "./service.ts";
+import { ADMIN_FIELD_ERROR_MAP, AdminFieldErrors } from "./errors.ts";
+import { AdminService, type AdminAuth } from "./service.ts";
 
 export type AdminEnv = {
   Variables: {
-    adminId: number;
-    isMaster: boolean;
+    admin: AdminAuth;
   };
 };
 
@@ -50,8 +49,7 @@ export class AdminController {
       return handleResult(c, result);
     }
 
-    c.set("adminId", result.value.adminId);
-    c.set("isMaster", result.value.isMaster);
+    c.set("admin", result.value);
     await next();
   });
 
@@ -71,7 +69,7 @@ export class AdminController {
       loginInputSchema,
       body.value,
       ADMIN_FIELD_ERROR_MAP,
-      AdminErrors.InvalidInput
+      AdminFieldErrors.InvalidInput
     );
     if (!parsed.isSuccess) {
       return handleResult(c, parsed);
@@ -98,7 +96,7 @@ export class AdminController {
       loginInputSchema,
       body.value,
       ADMIN_FIELD_ERROR_MAP,
-      AdminErrors.InvalidInput
+      AdminFieldErrors.InvalidInput
     );
     if (!parsed.isSuccess) {
       return handleResult(c, parsed);
@@ -126,8 +124,10 @@ export class AdminController {
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
   static async getProfile(c: Context<AdminEnv>): Promise<Response> {
-    const scope = c.get("isMaster") ? null : (c.req.param("clientSlug") ?? "");
-    const result = await AdminService.getProfile(scope, c.get("adminId"));
+    const result = await AdminService.getProfile(
+      c.get("admin"),
+      c.req.param("clientSlug") ?? ""
+    );
     return handleResult(c, result);
   }
 
@@ -148,16 +148,15 @@ export class AdminController {
       updateAdminInputSchema,
       body.value,
       ADMIN_FIELD_ERROR_MAP,
-      AdminErrors.InvalidInput
+      AdminFieldErrors.InvalidInput
     );
     if (!parsed.isSuccess) {
       return handleResult(c, parsed);
     }
 
-    const scope = c.get("isMaster") ? null : (c.req.param("clientSlug") ?? "");
     const result = await AdminService.updateProfile(
-      scope,
-      c.get("adminId"),
+      c.get("admin"),
+      c.req.param("clientSlug") ?? "",
       parsed.value
     );
     return handleResult(c, result);
@@ -168,7 +167,7 @@ export class AdminController {
       const body: unknown = await c.req.json();
       return ok(body);
     } catch (err) {
-      return fail(AdminErrors.InvalidInput, err);
+      return fail(AdminFieldErrors.InvalidInput, err);
     }
   }
 }

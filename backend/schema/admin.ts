@@ -11,6 +11,12 @@ import { CLIENT_LIMITS, clients } from "./clients.ts";
 
 export const LANGUAGES = ["en", "ar"] as const;
 
+export const ADMIN_ROLE = {
+  MASTER: 0,
+  CLIENT_ADMIN: 1,
+} as const;
+export type AdminRole = (typeof ADMIN_ROLE)[keyof typeof ADMIN_ROLE];
+
 export const ADMIN_LIMITS = {
   username: { min: 3, max: 50, pattern: /^[a-zA-Z0-9._-]{3,50}$/ },
   password: { min: 10, max: 128 },
@@ -23,9 +29,9 @@ export const adminUsers = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    clientSlug: varchar("client_slug", {
-      length: CLIENT_LIMITS.slug.max,
-    }).references(() => clients.slug, {
+    clientId: varchar("client_id", {
+      length: CLIENT_LIMITS.id.max,
+    }).references(() => clients.id, {
       onDelete: "cascade",
       onUpdate: "cascade",
     }),
@@ -42,18 +48,23 @@ export const adminUsers = pgTable(
       .notNull()
       .default(LANGUAGES[0]),
 
+    roleLevel: integer("role_level")
+      .$type<AdminRole>()
+      .notNull()
+      .default(ADMIN_ROLE.CLIENT_ADMIN),
+
     deletedAt: timestamp("deleted_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("ix_admin_users_username_active")
-      .on(t.clientSlug, t.username)
-      .where(sql`${t.deletedAt} IS NULL AND ${t.clientSlug} IS NOT NULL`),
+      .on(t.clientId, t.username)
+      .where(sql`${t.deletedAt} IS NULL AND ${t.clientId} IS NOT NULL`),
 
     uniqueIndex("ix_admin_users_single_master_active")
       .on(sql`(1)`)
-      .where(sql`${t.deletedAt} IS NULL AND ${t.clientSlug} IS NULL`),
+      .where(sql`${t.deletedAt} IS NULL AND ${t.clientId} IS NULL`),
 
     check(
       "ck_admin_users_language",
@@ -61,6 +72,11 @@ export const adminUsers = pgTable(
         LANGUAGES.map((lang) => sql.raw(`'${lang}'`)),
         sql`, `
       )})`
+    ),
+
+    check(
+      "ck_admin_users_role_client",
+      sql`(${t.roleLevel} = ${sql.raw(String(ADMIN_ROLE.MASTER))} AND ${t.clientId} IS NULL) OR (${t.roleLevel} = ${sql.raw(String(ADMIN_ROLE.CLIENT_ADMIN))} AND ${t.clientId} IS NOT NULL)`
     ),
   ]
 );
