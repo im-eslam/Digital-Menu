@@ -1,8 +1,12 @@
-import { parseArgs } from "node:util";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db.ts";
 import { CLIENT_LIMITS, clients } from "../schema/_index.ts";
+import {
+  finishCli,
+  parseCliCommand,
+  type CommandSpec,
+} from "./util/cli-runner.ts";
 import { ScriptError } from "./util/error-shape.ts";
 
 const USAGE = `Usage: npm run clients -- <command> [arguments] [options]
@@ -10,19 +14,48 @@ const USAGE = `Usage: npm run clients -- <command> [arguments] [options]
 Commands:
   help
   list                   Show every client and whether it is active
-  create <slug> <name>   Create an active client
-  edit <slug> [options]  Change a client. At least one option is required
-  delete <slug> --yes    Permanently delete a client and all its admins and reviews
+  create <id> <name>     Create an active client
+  edit <id> [options]    Change a client. At least one option is required
+  delete <id> --yes      Permanently delete a client and all its admins and reviews
 
 Options for edit:
   --name <name>          New display name
-  --slug <new-slug>      New slug, the identifier used in URLs
-  --active <true|false>  true enables the client, false disables it. Data is kept either way
+  --new-id <new-id>      New ID, the identifier used in URLs
+  --is-active <true|false>  true enables the client, false disables it. Data is kept either way
 
 Options for delete:
   --yes                  Required. Confirms the permanent delete, which cannot be undone
 
 Quote values that contain spaces.`;
+
+const COMMANDS = {
+  help: {
+    args: 0,
+    options: {},
+  },
+  list: {
+    args: 0,
+    options: {},
+  },
+  create: {
+    args: 2,
+    options: {},
+  },
+  edit: {
+    args: 1,
+    options: {
+      name: { type: "string" },
+      "new-id": { type: "string" },
+      "is-active": { type: "string" },
+    },
+  },
+  delete: {
+    args: 1,
+    options: {
+      yes: { type: "boolean" },
+    },
+  },
+} satisfies Record<string, CommandSpec>;
 
 const EXIT_CODE = {
   success: 0,
@@ -32,75 +65,58 @@ const EXIT_CODE = {
   wrongArguments: 4,
   editWithoutOptions: 5,
   deleteWithoutConfirmation: 6,
-  invalidSlug: 7,
+  invalidId: 7,
   invalidName: 8,
   invalidActive: 9,
   clientNotFound: 10,
-  duplicateSlug: 11,
+  duplicateId: 11,
   unexpectedError: 12,
 } as const;
 
-const Command = {
-  help: "help",
-  list: "list",
-  create: "create",
-  edit: "edit",
-  delete: "delete",
-} as const;
+const idSchema = z
+  .string()
+  .min(CLIENT_LIMITS.id.min)
+  .max(CLIENT_LIMITS.id.max)
+  .regex(CLIENT_LIMITS.id.pattern);
 
-type Command = (typeof Command)[keyof typeof Command];
+const nameSchema = z
+  .string()
+  .trim()
+  .min(CLIENT_LIMITS.name.min)
+  .max(CLIENT_LIMITS.name.max);
 
 class Validate {
-  static slugSchema = z
-    .string()
-    .min(CLIENT_LIMITS.slug.min)
-    .max(CLIENT_LIMITS.slug.max)
-    .regex(CLIENT_LIMITS.slug.pattern)
-    .refine(
-      (slug) =>
-        !(CLIENT_LIMITS.slug.reserved as readonly string[]).includes(slug)
-    );
-
-  static nameSchema = z
-    .string()
-    .trim()
-    .min(CLIENT_LIMITS.name.min)
-    .max(CLIENT_LIMITS.name.max);
-
-  static slug(raw: string): string {
-    if ((CLIENT_LIMITS.slug.reserved as readonly string[]).includes(raw)) {
-      throw new ScriptError(
-        `Slug "${raw}" is reserved and cannot be used for a client.`,
-        EXIT_CODE.invalidSlug
-      );
-    }
-    const result = Validate.slugSchema.safeParse(raw);
+  static id(raw: string): string {
+    const result = idSchema.safeParse(raw);
     if (!result.success) {
       throw new ScriptError(
-        `Invalid slug "${raw}". Use ${CLIENT_LIMITS.slug.min}–${CLIENT_LIMITS.slug.max} lowercase letters or digits, separated by single hyphens.`,
-        EXIT_CODE.invalidSlug
+        `Invalid ID "${raw}". Use ${CLIENT_LIMITS.id.min}–${CLIENT_LIMITS.id.max} lowercase letters or digits, separated by single hyphens.`,
+        EXIT_CODE.invalidId,
+        { value: raw, error: result.error }
       );
     }
     return result.data;
   }
 
   static name(raw: string): string {
-    const result = Validate.nameSchema.safeParse(raw);
+    const result = nameSchema.safeParse(raw);
     if (!result.success) {
       throw new ScriptError(
         `Invalid name "${raw}". Use ${CLIENT_LIMITS.name.min}–${CLIENT_LIMITS.name.max} characters.`,
-        EXIT_CODE.invalidName
+        EXIT_CODE.invalidName,
+        { value: raw, error: result.error }
       );
     }
     return result.data;
   }
 
-  static active(raw: string): boolean {
+  static isActive(raw: string): boolean {
     if (raw === "true") return true;
     if (raw === "false") return false;
     throw new ScriptError(
-      `Invalid --active "${raw}". Use true or false.`,
-      EXIT_CODE.invalidActive
+      `Invalid --is-active "${raw}". Use true or false.`,
+      EXIT_CODE.invalidActive,
+      { value: raw, expected: ["true", "false"] }
     );
   }
 }
@@ -108,189 +124,166 @@ class Validate {
 async function list(): Promise<void> {
   const rows = await db
     .select({
-      slug: clients.slug,
+      id: clients.id,
       name: clients.name,
       isActive: clients.isActive,
     })
     .from(clients)
-    .orderBy(asc(clients.slug));
+    .orderBy(asc(clients.id));
 
   if (rows.length === 0) {
-    console.log("No clients yet. Create one with: create <slug> <name>");
+    console.log("No clients yet. Create one with: create <id> <name>");
     return;
   }
 
   console.table(rows);
 }
 
-async function create(rawSlug: string, rawName: string): Promise<void> {
-  const slug = Validate.slug(rawSlug);
+async function create(rawId: string, rawName: string): Promise<void> {
+  const id = Validate.id(rawId);
   const name = Validate.name(rawName);
 
   const [taken] = await db
-    .select({ slug: clients.slug })
+    .select({ id: clients.id })
     .from(clients)
-    .where(eq(clients.slug, slug))
+    .where(eq(clients.id, id))
     .limit(1);
 
   if (taken) {
     throw new ScriptError(
-      `Slug "${slug}" is already taken`,
-      EXIT_CODE.duplicateSlug
+      `ID "${id}" is already taken`,
+      EXIT_CODE.duplicateId,
+      { id }
     );
   }
 
-  await db.insert(clients).values({ slug, name });
-  console.log(`Created "${slug}"`);
+  await db.insert(clients).values({ id, name });
+  console.log(`Created "${id}"`);
 }
 
 async function edit(
-  rawSlug: string,
-  options: { name?: string; slug?: string; active?: string }
+  rawId: string,
+  options: { name?: string; newId?: string; isActive?: string }
 ): Promise<void> {
   const name =
     options.name !== undefined ? Validate.name(options.name) : undefined;
-  const slug =
-    options.slug !== undefined ? Validate.slug(options.slug) : undefined;
+  const id =
+    options.newId !== undefined ? Validate.id(options.newId) : undefined;
   const isActive =
-    options.active !== undefined ? Validate.active(options.active) : undefined;
+    options.isActive !== undefined
+      ? Validate.isActive(options.isActive)
+      : undefined;
 
   const [current] = await db
     .select()
     .from(clients)
-    .where(eq(clients.slug, rawSlug))
+    .where(eq(clients.id, rawId))
     .limit(1);
 
   if (!current) {
-    throw new ScriptError(`No client "${rawSlug}"`, EXIT_CODE.clientNotFound);
+    throw new ScriptError(`No client "${rawId}"`, EXIT_CODE.clientNotFound, {
+      id: rawId,
+    });
   }
 
-  if (slug !== undefined && slug !== current.slug) {
+  if (id !== undefined && id !== current.id) {
     const [taken] = await db
-      .select({ slug: clients.slug })
+      .select({ id: clients.id })
       .from(clients)
-      .where(eq(clients.slug, slug))
+      .where(eq(clients.id, id))
       .limit(1);
 
     if (taken) {
       throw new ScriptError(
-        `Slug "${slug}" is already taken`,
-        EXIT_CODE.duplicateSlug
+        `ID "${id}" is already taken`,
+        EXIT_CODE.duplicateId,
+        { id }
       );
     }
   }
 
   await db
     .update(clients)
-    .set({ name, slug, isActive, updatedAt: new Date() })
-    .where(eq(clients.slug, current.slug));
+    .set({ name, id, isActive, updatedAt: new Date() })
+    .where(eq(clients.id, current.id));
 
-  console.log(`Updated "${slug ?? current.slug}"`);
+  console.log(`Updated "${id ?? current.id}"`);
 }
 
-async function remove(rawSlug: string): Promise<void> {
+async function remove(rawId: string): Promise<void> {
   const [current] = await db
     .select()
     .from(clients)
-    .where(eq(clients.slug, rawSlug))
+    .where(eq(clients.id, rawId))
     .limit(1);
 
   if (!current) {
-    throw new ScriptError(`No client "${rawSlug}"`, EXIT_CODE.clientNotFound);
+    throw new ScriptError(`No client "${rawId}"`, EXIT_CODE.clientNotFound, {
+      id: rawId,
+    });
   }
 
-  await db.delete(clients).where(eq(clients.slug, current.slug));
-  console.log(`Deleted "${current.slug}" and all of its data`);
+  await db.delete(clients).where(eq(clients.id, current.id));
+  console.log(`Deleted "${current.id}" and all of its data`);
 }
 
 async function main(): Promise<number> {
-  let parsed;
-  try {
-    parsed = parseArgs({
-      allowPositionals: true,
-      options: {
-        name: { type: "string" },
-        slug: { type: "string" },
-        active: { type: "string" },
-        yes: { type: "boolean" },
-      },
-    });
-  } catch (error) {
-    console.error(
-      `${error instanceof Error ? error.message : error}\n\n${USAGE}`
-    );
-    return EXIT_CODE.invalidOptions;
+  const parsed = parseCliCommand(COMMANDS, USAGE, EXIT_CODE);
+  if (!parsed.ok) {
+    return parsed.exitCode;
   }
 
-  const { values, positionals } = parsed;
-  const [command, ...args] = positionals;
+  const { command, positionals, values } = parsed;
 
-  if (command === Command.help && args.length === 0) {
-    console.log(USAGE);
-    return EXIT_CODE.success;
-  }
-
-  if (command === Command.list && args.length === 0) {
-    await list();
-    return EXIT_CODE.success;
-  }
-
-  if (command === Command.create && args.length === 2) {
-    await create(args[0], args[1]);
-    return EXIT_CODE.success;
-  }
-
-  if (command === Command.edit && args.length === 1) {
-    if (
-      values.name === undefined &&
-      values.slug === undefined &&
-      values.active === undefined
-    ) {
-      console.error(
-        `edit needs at least one option: --name, --slug, or --active\n\n${USAGE}`
-      );
-      return EXIT_CODE.editWithoutOptions;
+  switch (command) {
+    case "help": {
+      console.log(USAGE);
+      return EXIT_CODE.success;
     }
-    await edit(args[0], values);
-    return EXIT_CODE.success;
-  }
 
-  if (command === Command.delete && args.length === 1) {
-    if (!values.yes) {
-      console.error(`delete is permanent. Add --yes to confirm.\n\n${USAGE}`);
-      return EXIT_CODE.deleteWithoutConfirmation;
+    case "list": {
+      await list();
+      return EXIT_CODE.success;
     }
-    await remove(args[0]);
-    return EXIT_CODE.success;
-  }
 
-  if (!command) {
-    console.error(`No command given\n\n${USAGE}`);
-    return EXIT_CODE.noCommand;
-  }
+    case "create": {
+      const [id, name] = positionals;
+      await create(id, name);
+      return EXIT_CODE.success;
+    }
 
-  if (
-    command !== Command.help &&
-    command !== Command.list &&
-    command !== Command.create &&
-    command !== Command.edit &&
-    command !== Command.delete
-  ) {
-    console.error(`Unknown command "${command}"\n\n${USAGE}`);
-    return EXIT_CODE.unknownCommand;
-  }
+    case "edit": {
+      const [id] = positionals;
+      const name = values["name"] as string | undefined;
+      const newId = values["new-id"] as string | undefined;
+      const isActive = values["is-active"] as string | undefined;
 
-  console.error(`Wrong number of arguments for "${command}"\n\n${USAGE}`);
-  return EXIT_CODE.wrongArguments;
+      if (name === undefined && newId === undefined && isActive === undefined) {
+        throw new ScriptError(
+          "edit needs at least one option: --name, --new-id, or --is-active",
+          EXIT_CODE.editWithoutOptions,
+          { id }
+        );
+      }
+
+      await edit(id, { name, newId, isActive });
+      return EXIT_CODE.success;
+    }
+
+    case "delete": {
+      const [id] = positionals;
+      if (!values.yes) {
+        throw new ScriptError(
+          "delete is permanent. Add --yes to confirm.",
+          EXIT_CODE.deleteWithoutConfirmation,
+          { id }
+        );
+      }
+
+      await remove(id);
+      return EXIT_CODE.success;
+    }
+  }
 }
 
-main()
-  .then((code) => {
-    process.exitCode = code;
-  })
-  .catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode =
-      error instanceof ScriptError ? error.exitCode : EXIT_CODE.unexpectedError;
-  })
-  .finally(() => db.$client.end());
+finishCli(main(), USAGE, EXIT_CODE).finally(() => db.$client.end());

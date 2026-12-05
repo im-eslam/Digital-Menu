@@ -25,6 +25,7 @@ export type AdminEnv = {
 export class AdminController {
   static routes(): Hono<AdminEnv> {
     const router = new Hono<AdminEnv>();
+    router.post("/admin/master/login", AdminController.masterLogin);
     router.post("/:clientSlug/admin/login", AdminController.login);
     router.post("/:clientSlug/admin/logout", AdminController.logout);
     router.get(
@@ -53,6 +54,32 @@ export class AdminController {
     c.set("isMaster", result.value.isMaster);
     await next();
   });
+
+  /**
+   * @name POST /api/admin/master/login
+   * @returns {Response} 200 - AdminLoginResponse
+   * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "INVALID_INPUT" }
+   * @returns {Response} 401 - { errorCode: "INVALID_CREDENTIALS" }
+   */
+  static async masterLogin(c: Context<AdminEnv>): Promise<Response> {
+    const body = await AdminController.readJsonBody(c);
+    if (!body.isSuccess) {
+      return handleResult(c, body);
+    }
+
+    const parsed = Validation.parse(
+      loginInputSchema,
+      body.value,
+      ADMIN_FIELD_ERROR_MAP,
+      AdminErrors.InvalidInput
+    );
+    if (!parsed.isSuccess) {
+      return handleResult(c, parsed);
+    }
+
+    const result = await AdminService.masterLogin(parsed.value);
+    return handleResult(c, result);
+  }
 
   /**
    * @name POST /api/:clientSlug/admin/login

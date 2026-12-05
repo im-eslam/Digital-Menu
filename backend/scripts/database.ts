@@ -1,7 +1,11 @@
-import { parseArgs } from "node:util";
 import { spawnSync } from "node:child_process";
 import pg from "pg";
 import { env } from "../util/env.ts";
+import {
+  finishCli,
+  parseCliCommand,
+  type CommandSpec,
+} from "./util/cli-runner.ts";
 import { ScriptError } from "./util/error-shape.ts";
 
 const USAGE = `Usage: npm run db -- <command> [options]
@@ -15,6 +19,27 @@ Commands:
 Options for reset:
   --yes      Required. Confirms the permanent reset, which cannot be undone`;
 
+const COMMANDS = {
+  help: {
+    args: 0,
+    options: {},
+  },
+  generate: {
+    args: 0,
+    options: {},
+  },
+  migrate: {
+    args: 0,
+    options: {},
+  },
+  reset: {
+    args: 0,
+    options: {
+      yes: { type: "boolean" },
+    },
+  },
+} satisfies Record<string, CommandSpec>;
+
 const EXIT_CODE = {
   success: 0,
   invalidOptions: 1,
@@ -25,17 +50,7 @@ const EXIT_CODE = {
   unexpectedError: 6,
 } as const;
 
-const Command = {
-  help: "help",
-  generate: "generate",
-  migrate: "migrate",
-  reset: "reset",
-} as const;
-type Command = (typeof Command)[keyof typeof Command];
-
-function runDrizzleKit(
-  command: typeof Command.generate | typeof Command.migrate
-): void {
+function runDrizzleKit(command: "generate" | "migrate"): void {
   const result = spawnSync("npx", ["drizzle-kit", command], {
     stdio: "inherit",
     shell: true,
@@ -69,73 +84,41 @@ async function reset(): Promise<void> {
 }
 
 async function main(): Promise<number> {
-  let parsed;
-  try {
-    parsed = parseArgs({
-      allowPositionals: true,
-      options: {
-        yes: { type: "boolean" },
-      },
-    });
-  } catch (error) {
-    console.error(
-      `${error instanceof Error ? error.message : error}\n\n${USAGE}`
-    );
-    return EXIT_CODE.invalidOptions;
+  const parsed = parseCliCommand(COMMANDS, USAGE, EXIT_CODE);
+  if (!parsed.ok) {
+    return parsed.exitCode;
   }
 
-  const { values, positionals } = parsed;
-  const [command, ...args] = positionals;
+  const { command, values } = parsed;
 
-  if (command === Command.generate && args.length === 0) {
-    runDrizzleKit(Command.generate);
-    return EXIT_CODE.success;
-  }
-
-  if (command === Command.migrate && args.length === 0) {
-    runDrizzleKit(Command.migrate);
-    return EXIT_CODE.success;
-  }
-
-  if (command === Command.reset && args.length === 0) {
-    if (!values.yes) {
-      console.error(`reset is permanent. Add --yes to confirm.\n\n${USAGE}`);
-      return EXIT_CODE.resetWithoutConfirmation;
+  switch (command) {
+    case "help": {
+      console.log(USAGE);
+      return EXIT_CODE.success;
     }
-    await reset();
-    return EXIT_CODE.success;
-  }
 
-  if (command === Command.help && args.length === 0) {
-    console.log(USAGE);
-    return EXIT_CODE.success;
-  }
+    case "generate": {
+      runDrizzleKit("generate");
+      return EXIT_CODE.success;
+    }
 
-  if (!command) {
-    console.error(`No command given\n\n${USAGE}`);
-    return EXIT_CODE.noCommand;
-  }
+    case "migrate": {
+      runDrizzleKit("migrate");
+      return EXIT_CODE.success;
+    }
 
-  if (
-    command !== Command.generate &&
-    command !== Command.migrate &&
-    command !== Command.reset &&
-    command !== Command.help
-  ) {
-    console.error(`Unknown command "${command}"\n\n${USAGE}`);
-    return EXIT_CODE.unknownCommand;
-  }
+    case "reset": {
+      if (!values.yes) {
+        throw new ScriptError(
+          "reset is permanent. Add --yes to confirm.",
+          EXIT_CODE.resetWithoutConfirmation
+        );
+      }
 
-  console.error(`Wrong number of arguments for "${command}"\n\n${USAGE}`);
-  return EXIT_CODE.wrongArguments;
+      await reset();
+      return EXIT_CODE.success;
+    }
+  }
 }
 
-main()
-  .then((code) => {
-    process.exitCode = code;
-  })
-  .catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode =
-      error instanceof ScriptError ? error.exitCode : EXIT_CODE.unexpectedError;
-  });
+finishCli(main(), USAGE, EXIT_CODE);

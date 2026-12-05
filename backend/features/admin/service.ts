@@ -5,12 +5,7 @@ import { JwtTokenExpired } from "hono/utils/jwt/types";
 import { z } from "zod";
 import { fail, ok, type Result } from "../../common/results.ts";
 import { db } from "../../db.ts";
-import {
-  adminUsers,
-  CLIENT_LIMITS,
-  clients,
-  MASTER_CLIENT_SLUG,
-} from "../../schema/_index.ts";
+import { adminUsers, CLIENT_LIMITS, clients } from "../../schema/_index.ts";
 import { env } from "../../util/env.ts";
 import type {
   AdminLoginResponse,
@@ -26,7 +21,7 @@ class AdminRepository {
     const [row] = await db
       .select({ isActive: clients.isActive })
       .from(clients)
-      .where(eq(clients.slug, slug))
+      .where(eq(clients.id, slug))
       .limit(1);
 
     return row?.isActive ?? false;
@@ -121,7 +116,7 @@ class AdminTokenService {
   private static readonly TOKEN_TTL_SECONDS = 2 * 60 * 60;
   private static readonly payloadSchema = z.object({
     adminId: z.number().int().min(1),
-    clientSlug: z.string().max(CLIENT_LIMITS.slug.max).nullable(),
+    clientSlug: z.string().max(CLIENT_LIMITS.id.max).nullable(),
     isMaster: z.boolean(),
   });
 
@@ -289,17 +284,38 @@ export class AdminService {
     return ok({ adminId, isMaster });
   }
 
+  static async masterLogin(
+    input: LoginInput
+  ): Promise<Result<AdminLoginResponse>> {
+    const admin = await AdminRepository.findActiveMasterByUsername(
+      input.username
+    );
+
+    const passwordMatches = await PasswordHasher.verify(
+      input.password,
+      admin?.passwordHash ?? null
+    );
+    if (!admin || !passwordMatches) {
+      return fail(
+        AdminErrors.InvalidCredentials,
+        `master login failed for username=${input.username} (${
+          admin ? "password mismatch" : "no matching admin"
+        })`
+      );
+    }
+
+    const token = await AdminTokenService.issue(null, admin.id);
+    return ok({ token, admin: AdminService.toProfile(admin) });
+  }
+
   static async login(
     clientSlug: string,
     input: LoginInput
   ): Promise<Result<AdminLoginResponse>> {
-    const isMasterLogin = clientSlug === MASTER_CLIENT_SLUG;
-    const admin = isMasterLogin
-      ? await AdminRepository.findActiveMasterByUsername(input.username)
-      : await AdminRepository.findActiveTenantByUsername(
-          clientSlug,
-          input.username
-        );
+    const admin = await AdminRepository.findActiveTenantByUsername(
+      clientSlug,
+      input.username
+    );
 
     const passwordMatches = await PasswordHasher.verify(
       input.password,
@@ -314,17 +330,14 @@ export class AdminService {
       );
     }
 
-    if (!isMasterLogin && !(await AdminRepository.isClientActive(clientSlug))) {
+    if (!(await AdminRepository.isClientActive(clientSlug))) {
       return fail(
         AdminErrors.ClientInactive,
         `client ${clientSlug} inactive (admin ${admin.id})`
       );
     }
 
-    const token = await AdminTokenService.issue(
-      isMasterLogin ? null : admin.clientSlug,
-      admin.id
-    );
+    const token = await AdminTokenService.issue(clientSlug, admin.id);
     return ok({ token, admin: AdminService.toProfile(admin) });
   }
 

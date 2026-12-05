@@ -1,11 +1,9 @@
-import { parseArgs } from "node:util";
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db.ts";
 import {
   ADMIN_LIMITS,
   adminUsers,
-  CLIENT_LIMITS,
   clients,
   LANGUAGES,
 } from "../schema/_index.ts";
@@ -14,6 +12,11 @@ import {
   adminUsernameSchema,
 } from "../features/admin/dtos/admin-write-dto.ts";
 import { PasswordHasher } from "../features/admin/service.ts";
+import {
+  finishCli,
+  parseCliCommand,
+  type CommandSpec,
+} from "./util/cli-runner.ts";
 import { ScriptError } from "./util/error-shape.ts";
 
 const USAGE = `Usage: npm run admins -- <command> [arguments] [options]
@@ -41,6 +44,46 @@ Options for delete:
 
 Quote values that contain spaces or special characters.`;
 
+const COMMANDS = {
+  help: {
+    args: 0,
+    options: {},
+  },
+  list: {
+    args: 0,
+    options: {
+      client: { type: "string" },
+      master: { type: "boolean" },
+    },
+  },
+  create: {
+    args: 2,
+    options: {
+      client: { type: "string" },
+      master: { type: "boolean" },
+      language: { type: "string" },
+    },
+  },
+  edit: {
+    args: 1,
+    options: {
+      client: { type: "string" },
+      master: { type: "boolean" },
+      username: { type: "string" },
+      password: { type: "string" },
+      language: { type: "string" },
+    },
+  },
+  delete: {
+    args: 1,
+    options: {
+      client: { type: "string" },
+      master: { type: "boolean" },
+      yes: { type: "boolean" },
+    },
+  },
+} satisfies Record<string, CommandSpec>;
+
 const EXIT_CODE = {
   success: 0,
   invalidOptions: 1,
@@ -61,15 +104,6 @@ const EXIT_CODE = {
   unexpectedError: 16,
 } as const;
 
-const Command = {
-  help: "help",
-  list: "list",
-  create: "create",
-  edit: "edit",
-  delete: "delete",
-} as const;
-
-type Command = (typeof Command)[keyof typeof Command];
 type TargetScope = string | null; // null = master admin
 
 class Validate {
@@ -126,19 +160,7 @@ function parseTargetScope(options: {
     );
   }
   if (options.master) return null;
-  if (options.client !== undefined) {
-    if (
-      (CLIENT_LIMITS.slug.reserved as readonly string[]).includes(
-        options.client
-      )
-    ) {
-      throw new ScriptError(
-        `Slug "${options.client}" is reserved. Use --master to target the master admin.`,
-        EXIT_CODE.invalidScope
-      );
-    }
-    return options.client;
-  }
+  if (options.client !== undefined) return options.client;
 
   throw new ScriptError(
     "Specify --client <slug> or --master.",
@@ -160,9 +182,9 @@ function formatTarget(scope: TargetScope, username: string): string {
 
 async function assertClientExists(slug: string): Promise<void> {
   const [client] = await db
-    .select({ slug: clients.slug })
+    .select({ id: clients.id })
     .from(clients)
-    .where(eq(clients.slug, slug))
+    .where(eq(clients.id, slug))
     .limit(1);
 
   if (!client) {
@@ -215,16 +237,6 @@ async function list(options: {
   if (options.master) {
     scopeFilter = isNull(adminUsers.clientSlug);
   } else if (options.client !== undefined) {
-    if (
-      (CLIENT_LIMITS.slug.reserved as readonly string[]).includes(
-        options.client
-      )
-    ) {
-      throw new ScriptError(
-        `Slug "${options.client}" is reserved. Use --master to target the master admin.`,
-        EXIT_CODE.invalidScope
-      );
-    }
     await assertClientExists(options.client);
     scopeFilter = eq(adminUsers.clientSlug, options.client);
   }
@@ -423,97 +435,82 @@ async function remove(
 }
 
 async function main(): Promise<number> {
-  let parsed;
-  try {
-    parsed = parseArgs({
-      allowPositionals: true,
-      options: {
-        client: { type: "string" },
-        master: { type: "boolean" },
-        username: { type: "string" },
-        password: { type: "string" },
-        language: { type: "string" },
-        yes: { type: "boolean" },
-      },
-    });
-  } catch (error) {
-    console.error(
-      `${error instanceof Error ? error.message : error}\n\n${USAGE}`
-    );
-    return EXIT_CODE.invalidOptions;
+  const parsed = parseCliCommand(COMMANDS, USAGE, EXIT_CODE);
+  if (!parsed.ok) {
+    return parsed.exitCode;
   }
 
-  const { values, positionals } = parsed;
-  const [command, ...args] = positionals;
+  const { command, positionals, values } = parsed;
 
-  if (command === Command.help && args.length === 0) {
-    console.log(USAGE);
-    return EXIT_CODE.success;
-  }
-
-  if (command === Command.list && args.length === 0) {
-    await list(values);
-    return EXIT_CODE.success;
-  }
-
-  if (command === Command.create && args.length === 2) {
-    await create(args[0], args[1], values);
-    return EXIT_CODE.success;
-  }
-
-  if (command === Command.edit && args.length === 1) {
-    if (
-      values.username === undefined &&
-      values.password === undefined &&
-      values.language === undefined
-    ) {
-      console.error(
-        `edit needs at least one option: --username, --password, or --language\n\n${USAGE}`
-      );
-      return EXIT_CODE.editWithoutOptions;
+  switch (command) {
+    case "help": {
+      console.log(USAGE);
+      return EXIT_CODE.success;
     }
-    await edit(args[0], values);
-    return EXIT_CODE.success;
-  }
 
-  if (command === Command.delete && args.length === 1) {
-    if (!values.yes) {
-      console.error(
-        `delete requires confirmation. Add --yes to confirm.\n\n${USAGE}`
-      );
-      return EXIT_CODE.deleteWithoutConfirmation;
+    case "list": {
+      await list({
+        client: values.client as string | undefined,
+        master: values.master as boolean | undefined,
+      });
+      return EXIT_CODE.success;
     }
-    await remove(args[0], values);
-    return EXIT_CODE.success;
-  }
 
-  if (!command) {
-    console.error(`No command given\n\n${USAGE}`);
-    return EXIT_CODE.noCommand;
-  }
+    case "create": {
+      const [username, password] = positionals;
+      await create(username, password, {
+        client: values.client as string | undefined,
+        master: values.master as boolean | undefined,
+        language: values.language as string | undefined,
+      });
+      return EXIT_CODE.success;
+    }
 
-  if (
-    command !== Command.help &&
-    command !== Command.list &&
-    command !== Command.create &&
-    command !== Command.edit &&
-    command !== Command.delete
-  ) {
-    console.error(`Unknown command "${command}"\n\n${USAGE}`);
-    return EXIT_CODE.unknownCommand;
-  }
+    case "edit": {
+      const [targetUsername] = positionals;
+      const client = values.client as string | undefined;
+      const master = values.master as boolean | undefined;
+      const username = values.username as string | undefined;
+      const password = values.password as string | undefined;
+      const language = values.language as string | undefined;
 
-  console.error(`Wrong number of arguments for "${command}"\n\n${USAGE}`);
-  return EXIT_CODE.wrongArguments;
+      if (
+        username === undefined &&
+        password === undefined &&
+        language === undefined
+      ) {
+        throw new ScriptError(
+          "edit needs at least one option: --username, --password, or --language",
+          EXIT_CODE.editWithoutOptions
+        );
+      }
+
+      await edit(targetUsername, {
+        client,
+        master,
+        username,
+        password,
+        language,
+      });
+      return EXIT_CODE.success;
+    }
+
+    case "delete": {
+      const [username] = positionals;
+      if (!values.yes) {
+        throw new ScriptError(
+          "delete requires confirmation. Add --yes to confirm.",
+          EXIT_CODE.deleteWithoutConfirmation
+        );
+      }
+
+      await remove(username, {
+        client: values.client as string | undefined,
+        master: values.master as boolean | undefined,
+      });
+      return EXIT_CODE.success;
+    }
+  }
 }
 
-main()
-  .then((code) => {
-    process.exitCode = code;
-  })
-  .catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode =
-      error instanceof ScriptError ? error.exitCode : EXIT_CODE.unexpectedError;
-  })
-  .finally(() => db.$client.end());
+finishCli(main(), USAGE, EXIT_CODE).finally(() => db.$client.end());
