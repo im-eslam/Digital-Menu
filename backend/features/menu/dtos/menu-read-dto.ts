@@ -63,8 +63,8 @@ export interface MenuPopupDto {
 export interface MenuDto {
   readonly updatedAt: string;
   readonly currency: string;
-  readonly products: Readonly<Record<number, MenuProductDto>>;
   readonly categories: readonly MenuCategoryDto[];
+  readonly products: Readonly<Record<number, MenuProductDto>>;
   readonly signatures: readonly number[];
   readonly pairings: readonly MenuPairingDto[];
   readonly popup: MenuPopupDto;

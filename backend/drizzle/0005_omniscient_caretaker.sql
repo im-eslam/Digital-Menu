@@ -1,0 +1,2 @@
+CREATE INDEX "ix_menu_addons_client" ON "menu_addons" USING btree ("client_slug");--> statement-breakpoint
+CREATE INDEX "ix_menu_products_client" ON "menu_products" USING btree ("client_slug","sort_order");

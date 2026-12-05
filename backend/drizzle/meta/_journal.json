@@ -29,6 +29,20 @@
       "when": 1796380347069,
       "tag": "0003_living_gladiator",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796431985420,
+      "tag": "0004_dazzling_harpoon",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796433109147,
+      "tag": "0005_omniscient_caretaker",
+      "breakpoints": true
     }
   ]
 }

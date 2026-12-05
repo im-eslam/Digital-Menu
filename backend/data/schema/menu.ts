@@ -103,19 +103,20 @@ export const menuProducts = pgTable(
 
     image: varchar("image", { length: MENU_LIMITS.image.max }).notNull(),
 
-    availability: varchar("availability", { length: 20 })
+    availability: varchar("availability", { length: 20, enum: AVAILABILITY })
       .notNull()
       .default(AVAILABILITY[0]),
 
-    badge: varchar("badge", { length: 20 }),
+    badge: varchar("badge", { length: 20, enum: BADGES }),
 
-    pricingType: varchar("pricing_type", { length: 20 })
+    pricingType: varchar("pricing_type", { length: 20, enum: PRICING_TYPE })
       .notNull()
       .default(PRICING_TYPE[0]),
 
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
+    index("ix_menu_products_client").on(t.clientSlug, t.sortOrder),
     index("ix_menu_products_category").on(t.categoryId, t.sortOrder),
     enumCheck("ck_menu_products_availability", t.availability, AVAILABILITY),
     enumCheck("ck_menu_products_pricing_type", t.pricingType, PRICING_TYPE),
@@ -123,21 +124,25 @@ export const menuProducts = pgTable(
   ]
 );
 
-export const menuAddons = pgTable("menu_addons", {
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+export const menuAddons = pgTable(
+  "menu_addons",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-  clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.slug.max })
-    .notNull()
-    .references(() => clients.slug, {
-      onDelete: "cascade",
-      onUpdate: "cascade",
-    }),
+    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.slug.max })
+      .notNull()
+      .references(() => clients.slug, {
+        onDelete: "cascade",
+        onUpdate: "cascade",
+      }),
 
-  nameEn: varchar("name_en", { length: MENU_LIMITS.name.max }).notNull(),
-  nameAr: varchar("name_ar", { length: MENU_LIMITS.name.max }).notNull(),
+    nameEn: varchar("name_en", { length: MENU_LIMITS.name.max }).notNull(),
+    nameAr: varchar("name_ar", { length: MENU_LIMITS.name.max }).notNull(),
 
-  price: integer("price").notNull(),
-});
+    price: integer("price").notNull(),
+  },
+  (t) => [index("ix_menu_addons_client").on(t.clientSlug)]
+);
 
 export const menuSignatures = pgTable(
   "menu_signatures",
@@ -175,7 +180,9 @@ export const menuPairings = pgTable(
 
     price: integer("price").notNull(),
     discount: integer("discount").notNull().default(0),
-    final: integer("final").generatedAlwaysAs(sql`price - discount`),
+    final: integer("final")
+      .notNull()
+      .generatedAlwaysAs(sql`price - discount`),
 
     sortOrder: integer("sort_order").notNull().default(0),
   },
@@ -202,7 +209,9 @@ export const priceOptions = pgTable(
 
     price: integer("price").notNull(),
     discount: integer("discount").notNull().default(0),
-    final: integer("final").generatedAlwaysAs(sql`price - discount`),
+    final: integer("final")
+      .notNull()
+      .generatedAlwaysAs(sql`price - discount`),
 
     sortOrder: integer("sort_order").notNull().default(0),
   },
