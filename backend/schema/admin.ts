@@ -12,7 +12,7 @@ import { CLIENT_LIMITS, clients } from "./clients.ts";
 export const LANGUAGES = ["en", "ar"] as const;
 
 export const ADMIN_LIMITS = {
-  username: { min: 3, max: 50, pattern: /^[a-zA-Z0-9._-]{3,50}$/ },
+  username: { min: 3, max: 50, pattern: /^[a-zA-Z0-9][a-zA-Z0-9._-]{2,49}$/ },
   password: { min: 10, max: 128 },
   language: { max: 2 },
   passwordHash: { max: 255 },

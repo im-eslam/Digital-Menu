@@ -117,7 +117,7 @@ class Validate {
     const result = adminUsernameSchema.safeParse(raw);
     if (!result.success) {
       throw new ScriptError(
-        `Invalid username "${raw}". Use ${ADMIN_LIMITS.username.min}–${ADMIN_LIMITS.username.max} letters, digits, ".", "_", or "-".`,
+        `Invalid username "${raw}". Start with a letter or digit, and use ${ADMIN_LIMITS.username.min}–${ADMIN_LIMITS.username.max} letters, digits, ".", "_", or "-".`,
         EXIT_CODE.invalidUsername,
         { value: raw, error: result.error }
       );
@@ -498,6 +498,18 @@ async function main(): Promise<number> {
           : undefined;
       const language =
         rawLanguage !== undefined ? Validate.language(rawLanguage) : undefined;
+
+      if (
+        rawPassword === undefined &&
+        nextUsername !== current.username &&
+        (await PasswordHasher.verify(nextUsername, current.passwordHash))
+      ) {
+        throw new ScriptError(
+          "Password cannot be the same as the username.",
+          EXIT_CODE.invalidPassword,
+          { username: nextUsername }
+        );
+      }
 
       if (scope !== null && nextUsername !== current.username) {
         await assertUsernameAvailable(scope, nextUsername);

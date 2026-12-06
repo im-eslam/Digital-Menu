@@ -116,9 +116,8 @@ export class AdminController {
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
-  static async getProfile(c: Context<AdminContextEnv>): Promise<Response> {
-    const result = await AdminService.getProfile(c.get("admin").id);
-    return handleResult(c, result);
+  static getProfile(c: Context<AdminContextEnv>): Response {
+    return handleResult(c, AdminService.getProfile(c.get("admin")));
   }
 
   /**

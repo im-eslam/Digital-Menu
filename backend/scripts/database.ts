@@ -1,8 +1,12 @@
 import { spawnSync } from "node:child_process";
+import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
+import path from "node:path";
 import pg from "pg";
 import { env } from "../util/env.ts";
 import { parseCliCommand, type CommandSpec } from "./util/cli-args.ts";
 import { ScriptError } from "./util/error-shape.ts";
+
+setDefaultAutoSelectFamilyAttemptTimeout(2_000);
 
 const USAGE = `npm run db -- <command>
 
@@ -47,9 +51,15 @@ const EXIT_CODE = {
 } as const;
 
 function runDrizzleKit(command: "generate" | "migrate"): void {
-  const result = spawnSync("npx", ["drizzle-kit", command], {
+  const drizzleKitBin = path.resolve("node_modules/drizzle-kit/bin.cjs");
+  const timeoutFlag = "--network-family-autoselection-attempt-timeout=2000";
+  const nodeOptions = process.env.NODE_OPTIONS?.includes(timeoutFlag)
+    ? process.env.NODE_OPTIONS
+    : [process.env.NODE_OPTIONS, timeoutFlag].filter(Boolean).join(" ");
+
+  const result = spawnSync(process.execPath, [drizzleKitBin, command], {
     stdio: "inherit",
-    shell: true,
+    env: { ...process.env, NODE_OPTIONS: nodeOptions },
   });
 
   if (result.status !== 0) {

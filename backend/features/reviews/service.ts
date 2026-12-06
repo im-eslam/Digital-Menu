@@ -32,10 +32,7 @@ export class ReviewService {
       .limit(1);
 
     if (!client) {
-      return fail(
-        ReviewErrors.ClientNotFound,
-        `client ${clientId} not found`
-      );
+      return fail(ReviewErrors.ClientNotFound, `client ${clientId} not found`);
     }
     if (!client.isActive) {
       return fail(ReviewErrors.ClientInactive, `client ${clientId} inactive`);

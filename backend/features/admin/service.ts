@@ -1,7 +1,8 @@
 import { compare, hash, hashSync } from "bcryptjs";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, DrizzleQueryError, eq, isNull, or } from "drizzle-orm";
 import { sign, verify } from "hono/jwt";
 import { JwtTokenExpired } from "hono/utils/jwt/types";
+import pg from "pg";
 import { z } from "zod";
 import { fail, ok, type Result } from "../../common/results.ts";
 import { db } from "../../db.ts";
@@ -15,6 +16,8 @@ import type { LoginInput, UpdateAdminInput } from "./dtos/admin-write-dto.ts";
 import { AdminErrors } from "./errors.ts";
 
 export type AdminRow = typeof adminUsers.$inferSelect;
+
+const PG_UNIQUE_VIOLATION = "23505";
 
 class AdminRepository {
   static async isClientActive(clientId: string): Promise<boolean> {
@@ -37,33 +40,21 @@ class AdminRepository {
     return row ?? null;
   }
 
-  static async getActiveByClientIdAndUsername(
+  static async findActiveForLogin(
     clientId: string,
     username: string
-  ): Promise<AdminRow | null> {
-    const [row] = await db
+  ): Promise<AdminRow[]> {
+    return db
       .select()
       .from(adminUsers)
       .where(
         and(
-          eq(adminUsers.clientId, clientId),
           eq(adminUsers.username, username),
-          isNull(adminUsers.deletedAt)
+          isNull(adminUsers.deletedAt),
+          or(eq(adminUsers.clientId, clientId), isNull(adminUsers.clientId))
         )
       )
-      .limit(1);
-
-    return row ?? null;
-  }
-
-  static async getActiveMaster(): Promise<AdminRow | null> {
-    const [row] = await db
-      .select()
-      .from(adminUsers)
-      .where(and(isNull(adminUsers.clientId), isNull(adminUsers.deletedAt)))
-      .limit(1);
-
-    return row ?? null;
+      .limit(2);
   }
 
   static async updateById(
@@ -229,26 +220,29 @@ export class AdminService {
     clientId: string,
     input: LoginInput
   ): Promise<Result<AdminLoginResponse>> {
-    let admin = await AdminRepository.getActiveByClientIdAndUsername(
+    const candidates = await AdminRepository.findActiveForLogin(
       clientId,
       input.username
     );
-    if (!admin) {
-      const master = await AdminRepository.getActiveMaster();
-      if (master?.username === input.username) {
-        admin = master;
-      }
-    }
+    const tenant =
+      candidates.find((row) => !AdminService.isMaster(row)) ?? null;
+    const master = candidates.find((row) => AdminService.isMaster(row)) ?? null;
 
-    const passwordMatches = await PasswordHasher.verify(
+    const tenantMatches = await PasswordHasher.verify(
       input.password,
-      admin?.passwordHash ?? null
+      tenant?.passwordHash ?? null
     );
-    if (!admin || !passwordMatches) {
+    const masterMatches = await PasswordHasher.verify(
+      input.password,
+      master?.passwordHash ?? null
+    );
+    const admin = tenantMatches ? tenant : masterMatches ? master : null;
+
+    if (!admin) {
       return fail(
         AdminErrors.InvalidCredentials,
         `login failed for username=${input.username} clientId=${clientId} (${
-          admin ? "password mismatch" : "no matching admin"
+          candidates.length > 0 ? "password mismatch" : "no matching admin"
         })`
       );
     }
@@ -264,14 +258,7 @@ export class AdminService {
     return ok({ token, admin: AdminService.toProfile(admin) });
   }
 
-  static async getProfile(adminId: number): Promise<Result<AdminProfile>> {
-    const admin = await AdminRepository.getActiveById(adminId);
-    if (!admin) {
-      return fail(
-        AdminErrors.Unauthorized,
-        `admin ${adminId} not found or deleted at getProfile`
-      );
-    }
+  static getProfile(admin: AdminRow): Result<AdminProfile> {
     return ok(AdminService.toProfile(admin));
   }
 
@@ -288,6 +275,8 @@ export class AdminService {
       return ok(AdminService.toProfile(current));
     }
 
+    const nextUsername = input.username ?? current.username;
+
     if (passwordChanged) {
       const currentPasswordMatches = await PasswordHasher.verify(
         input.currentPassword ?? "",
@@ -300,35 +289,40 @@ export class AdminService {
         );
       }
 
-      const nextUsername = input.username ?? current.username;
       if (input.newPassword!.toLowerCase() === nextUsername.toLowerCase()) {
         return fail(
           AdminErrors.PasswordSameAsUsername,
           `newPassword matches username for admin ${current.id}`
         );
       }
+    } else if (
+      usernameChanged &&
+      (await PasswordHasher.verify(nextUsername, current.passwordHash))
+    ) {
+      return fail(
+        AdminErrors.PasswordSameAsUsername,
+        `username matches current password for admin ${current.id}`
+      );
     }
 
-    if (usernameChanged && !AdminService.isMaster(current)) {
-      const existing = await AdminRepository.getActiveByClientIdAndUsername(
-        current.clientId!,
-        input.username!
-      );
-      if (existing) {
+    let updated: AdminRow | null;
+    try {
+      updated = await AdminRepository.updateById(current.id, {
+        username: usernameChanged ? input.username : undefined,
+        language: languageChanged ? input.language : undefined,
+        passwordHash: passwordChanged
+          ? await PasswordHasher.hash(input.newPassword!)
+          : undefined,
+      });
+    } catch (error) {
+      if (AdminService.isUniqueViolation(error)) {
         return fail(
           AdminErrors.UsernameTaken,
           `username "${input.username}" already taken in client "${current.clientId}"`
         );
       }
+      throw error;
     }
-
-    const updated = await AdminRepository.updateById(current.id, {
-      username: usernameChanged ? input.username : undefined,
-      language: languageChanged ? input.language : undefined,
-      passwordHash: passwordChanged
-        ? await PasswordHasher.hash(input.newPassword!)
-        : undefined,
-    });
     if (!updated) {
       return fail(
         AdminErrors.Unauthorized,
@@ -337,6 +331,14 @@ export class AdminService {
     }
 
     return ok(AdminService.toProfile(updated));
+  }
+
+  private static isUniqueViolation(error: unknown): boolean {
+    const pgError = error instanceof DrizzleQueryError ? error.cause : error;
+    return (
+      pgError instanceof pg.DatabaseError &&
+      pgError.code === PG_UNIQUE_VIOLATION
+    );
   }
 
   private static async verifyClient(clientId: string): Promise<Result<void>> {
