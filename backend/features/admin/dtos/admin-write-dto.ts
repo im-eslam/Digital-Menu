@@ -21,6 +21,7 @@ export const loginInputSchema = z.object({
 
 export const updateAdminInputSchema = z
   .object({
+    username: adminUsernameSchema.optional(),
     currentPassword: z
       .string()
       .min(1)
@@ -30,7 +31,10 @@ export const updateAdminInputSchema = z
     language: z.enum(LANGUAGES).optional(),
   })
   .refine(
-    (input) => input.newPassword !== undefined || input.language !== undefined
+    (input) =>
+      input.username !== undefined ||
+      input.newPassword !== undefined ||
+      input.language !== undefined
   )
   .refine(
     (input) =>

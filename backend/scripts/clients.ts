@@ -69,21 +69,21 @@ const EXIT_CODE = {
   unexpectedError: 301,
 } as const;
 
-const idSchema = z
-  .string()
-  .min(CLIENT_LIMITS.id.min)
-  .max(CLIENT_LIMITS.id.max)
-  .regex(CLIENT_LIMITS.id.pattern);
-
-const nameSchema = z
-  .string()
-  .trim()
-  .min(CLIENT_LIMITS.name.min)
-  .max(CLIENT_LIMITS.name.max);
-
 class Validate {
+  static idSchema = z
+    .string()
+    .min(CLIENT_LIMITS.id.min)
+    .max(CLIENT_LIMITS.id.max)
+    .regex(CLIENT_LIMITS.id.pattern);
+
+  static nameSchema = z
+    .string()
+    .trim()
+    .min(CLIENT_LIMITS.name.min)
+    .max(CLIENT_LIMITS.name.max);
+
   static id(raw: string): string {
-    const result = idSchema.safeParse(raw);
+    const result = Validate.idSchema.safeParse(raw);
     if (!result.success) {
       throw new ScriptError(
         `Invalid ID "${raw}". Use ${CLIENT_LIMITS.id.min}–${CLIENT_LIMITS.id.max} lowercase letters or digits, separated by single hyphens.`,
@@ -95,7 +95,7 @@ class Validate {
   }
 
   static name(raw: string): string {
-    const result = nameSchema.safeParse(raw);
+    const result = Validate.nameSchema.safeParse(raw);
     if (!result.success) {
       throw new ScriptError(
         `Invalid name "${raw}". Use ${CLIENT_LIMITS.name.min}–${CLIENT_LIMITS.name.max} characters.`,

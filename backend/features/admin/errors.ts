@@ -16,6 +16,8 @@ export const AdminErrors = {
   TokenExpired: { type: "Unauthorized", code: "TOKEN_EXPIRED" },
 
   ClientInactive: { type: "Forbidden", code: "CLIENT_INACTIVE" },
+
+  UsernameTaken: { type: "Conflict", code: "USERNAME_TAKEN" },
 } as const satisfies Record<string, AppError>;
 
 export const AdminFieldErrors = {

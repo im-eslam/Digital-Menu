@@ -3,7 +3,7 @@ import { z } from "zod";
 import { handleResult } from "../../common/controller.ts";
 import { fail, ok, type Result } from "../../common/results.ts";
 import { Validation } from "../../common/validation.ts";
-import { AdminController, type AdminEnv } from "../admin/controller.ts";
+import { AdminController } from "../admin/controller.ts";
 import {
   createReviewInputSchema,
   deleteReviewsInputSchema,
@@ -18,8 +18,8 @@ import { ReviewService } from "./service.ts";
  * @returns {Response} 500 - { errorCode: "SERVER_ERROR" }
  */
 export class ReviewsController {
-  static routes(): Hono<AdminEnv> {
-    const router = new Hono<AdminEnv>();
+  static routes(): Hono {
+    const router = new Hono();
     router.post("/:clientSlug/review", ReviewsController.create);
     router.get(
       "/:clientSlug/admin/reviews",
@@ -51,7 +51,7 @@ export class ReviewsController {
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
-  static async create(c: Context<AdminEnv>): Promise<Response> {
+  static async create(c: Context): Promise<Response> {
     const body = await ReviewsController.readJsonBody(c);
     if (!body.isSuccess) {
       return handleResult(c, body);
@@ -84,7 +84,7 @@ export class ReviewsController {
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
-  static async list(c: Context<AdminEnv>): Promise<Response> {
+  static async list(c: Context): Promise<Response> {
     const parsed = Validation.parse(
       listReviewsQuerySchema,
       c.req.query(),
@@ -108,7 +108,7 @@ export class ReviewsController {
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    * @returns {Response} 404 - { errorCode: "REVIEW_NOT_FOUND" }
    */
-  static async getById(c: Context<AdminEnv>): Promise<Response> {
+  static async getById(c: Context): Promise<Response> {
     const parsed = Validation.parse(
       z.object({ id: z.coerce.number().int().min(1).max(2_147_483_647) }),
       { id: c.req.param("id") },
@@ -131,7 +131,7 @@ export class ReviewsController {
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
-  static async deleteByIds(c: Context<AdminEnv>): Promise<Response> {
+  static async deleteByIds(c: Context): Promise<Response> {
     const body = await ReviewsController.readJsonBody(c);
     if (!body.isSuccess) {
       return handleResult(c, body);
@@ -161,7 +161,7 @@ export class ReviewsController {
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
-  static async deleteAll(c: Context<AdminEnv>): Promise<Response> {
+  static async deleteAll(c: Context): Promise<Response> {
     const clientSlug = c.req.param("clientSlug") ?? "";
     const result = await ReviewService.deleteAll(clientSlug);
     return handleResult(c, result);
