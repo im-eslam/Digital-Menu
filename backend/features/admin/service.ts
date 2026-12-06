@@ -17,19 +17,17 @@ import { AdminErrors } from "./errors.ts";
 export type AdminRow = typeof adminUsers.$inferSelect;
 
 class AdminRepository {
-  static async findClientById(
-    clientId: string
-  ): Promise<{ isActive: boolean } | null> {
+  static async isClientActive(clientId: string): Promise<boolean> {
     const [row] = await db
       .select({ isActive: clients.isActive })
       .from(clients)
       .where(eq(clients.id, clientId))
       .limit(1);
 
-    return row ?? null;
+    return row?.isActive ?? false;
   }
 
-  static async findActiveById(id: number): Promise<AdminRow | null> {
+  static async getActiveById(id: number): Promise<AdminRow | null> {
     const [row] = await db
       .select()
       .from(adminUsers)
@@ -39,7 +37,7 @@ class AdminRepository {
     return row ?? null;
   }
 
-  static async findActiveByClientIdAndUsername(
+  static async getActiveByClientIdAndUsername(
     clientId: string,
     username: string
   ): Promise<AdminRow | null> {
@@ -82,6 +80,18 @@ class AdminRepository {
   }
 }
 
+type TokenOutcome =
+  | {
+      readonly ok: true;
+      readonly adminId: number;
+      readonly clientId: string | null;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: "missing_token" | "expired" | "invalid";
+      readonly cause?: unknown;
+    };
+
 class AdminToken {
   private static readonly TOKEN_TTL_SECONDS = 2 * 60 * 60;
   private static readonly tokenPayloadSchema = z.object({
@@ -108,42 +118,48 @@ class AdminToken {
   static async authenticate(
     authorizationHeader: string | undefined,
     requestedClientId: string
-  ): Promise<Result<{ adminId: number; clientId: string | null }>> {
+  ): Promise<TokenOutcome> {
     const token = AdminToken.extractBearerToken(authorizationHeader);
     if (!token) {
-      return fail(
-        AdminErrors.Unauthorized,
-        "missing or malformed bearer token"
-      );
+      return {
+        ok: false,
+        reason: "missing_token",
+        cause: "missing or malformed bearer token",
+      };
     }
 
     let rawPayload: unknown;
     try {
       rawPayload = await verify(token, env.jwtSecret, "HS256");
     } catch (err) {
-      return fail(
-        err instanceof JwtTokenExpired
-          ? AdminErrors.TokenExpired
-          : AdminErrors.Unauthorized,
-        err
-      );
+      return {
+        ok: false,
+        reason: err instanceof JwtTokenExpired ? "expired" : "invalid",
+        cause: err,
+      };
     }
 
     const parsed = AdminToken.tokenPayloadSchema.safeParse(rawPayload);
-    if (
-      !parsed.success ||
-      (parsed.data.clientId !== null &&
-        parsed.data.clientId !== requestedClientId)
-    ) {
-      return fail(
-        AdminErrors.Unauthorized,
-        parsed.success
-          ? `scope mismatch: token clientId=${parsed.data.clientId} requested=${requestedClientId}`
-          : parsed.error
-      );
+    if (!parsed.success) {
+      return { ok: false, reason: "invalid", cause: parsed.error };
     }
 
-    return ok(parsed.data);
+    if (
+      parsed.data.clientId !== null &&
+      parsed.data.clientId !== requestedClientId
+    ) {
+      return {
+        ok: false,
+        reason: "invalid",
+        cause: `scope mismatch: token clientId=${parsed.data.clientId} requested=${requestedClientId}`,
+      };
+    }
+
+    return {
+      ok: true,
+      adminId: parsed.data.adminId,
+      clientId: parsed.data.clientId,
+    };
   }
 
   private static extractBearerToken(
@@ -181,16 +197,21 @@ export class AdminService {
     authorizationHeader: string | undefined,
     clientId: string
   ): Promise<Result<AdminRow>> {
-    const claims = await AdminToken.authenticate(authorizationHeader, clientId);
-    if (!claims.isSuccess) {
-      return claims;
+    const token = await AdminToken.authenticate(authorizationHeader, clientId);
+    if (!token.ok) {
+      return fail(
+        token.reason === "expired"
+          ? AdminErrors.TokenExpired
+          : AdminErrors.Unauthorized,
+        token.cause
+      );
     }
 
-    const admin = await AdminRepository.findActiveById(claims.value.adminId);
-    if (!admin || admin.clientId !== claims.value.clientId) {
+    const admin = await AdminRepository.getActiveById(token.adminId);
+    if (!admin || admin.clientId !== token.clientId) {
       return fail(
         AdminErrors.Unauthorized,
-        `admin ${claims.value.adminId} (clientId=${claims.value.clientId ?? "null"}) not found or deleted`
+        `admin ${token.adminId} (clientId=${token.clientId ?? "null"}) not found or deleted`
       );
     }
 
@@ -208,7 +229,16 @@ export class AdminService {
     clientId: string,
     input: LoginInput
   ): Promise<Result<AdminLoginResponse>> {
-    const admin = await AdminService.findForLogin(clientId, input.username);
+    let admin = await AdminRepository.getActiveByClientIdAndUsername(
+      clientId,
+      input.username
+    );
+    if (!admin) {
+      const master = await AdminRepository.getActiveMaster();
+      if (master?.username === input.username) {
+        admin = master;
+      }
+    }
 
     const passwordMatches = await PasswordHasher.verify(
       input.password,
@@ -234,7 +264,14 @@ export class AdminService {
     return ok({ token, admin: AdminService.toProfile(admin) });
   }
 
-  static getProfile(admin: AdminRow): Result<AdminProfile> {
+  static async getProfile(adminId: number): Promise<Result<AdminProfile>> {
+    const admin = await AdminRepository.getActiveById(adminId);
+    if (!admin) {
+      return fail(
+        AdminErrors.Unauthorized,
+        `admin ${adminId} not found or deleted at getProfile`
+      );
+    }
     return ok(AdminService.toProfile(admin));
   }
 
@@ -252,25 +289,36 @@ export class AdminService {
     }
 
     if (passwordChanged) {
-      const nextUsername = input.username ?? current.username;
-      const passwordCheck = await AdminService.checkPasswordChange(
-        current,
+      const currentPasswordMatches = await PasswordHasher.verify(
         input.currentPassword ?? "",
-        input.newPassword!,
-        nextUsername
+        current.passwordHash
       );
-      if (!passwordCheck.isSuccess) {
-        return passwordCheck;
+      if (!currentPasswordMatches) {
+        return fail(
+          AdminErrors.InvalidCurrentPassword,
+          `invalid currentPassword for admin ${current.id} (clientId=${current.clientId ?? "null"})`
+        );
+      }
+
+      const nextUsername = input.username ?? current.username;
+      if (input.newPassword!.toLowerCase() === nextUsername.toLowerCase()) {
+        return fail(
+          AdminErrors.PasswordSameAsUsername,
+          `newPassword matches username for admin ${current.id}`
+        );
       }
     }
 
     if (usernameChanged && !AdminService.isMaster(current)) {
-      const usernameCheck = await AdminService.checkUsernameAvailable(
+      const existing = await AdminRepository.getActiveByClientIdAndUsername(
         current.clientId!,
         input.username!
       );
-      if (!usernameCheck.isSuccess) {
-        return usernameCheck;
+      if (existing) {
+        return fail(
+          AdminErrors.UsernameTaken,
+          `username "${input.username}" already taken in client "${current.clientId}"`
+        );
       }
     }
 
@@ -292,74 +340,9 @@ export class AdminService {
   }
 
   private static async verifyClient(clientId: string): Promise<Result<void>> {
-    const client = await AdminRepository.findClientById(clientId);
-    if (!client) {
-      return fail(AdminErrors.ClientNotFound, `client ${clientId} not found`);
-    }
-    if (!client.isActive) {
+    if (!(await AdminRepository.isClientActive(clientId))) {
       return fail(AdminErrors.ClientInactive, `client ${clientId} inactive`);
     }
-    return ok();
-  }
-
-  private static async findForLogin(
-    clientId: string,
-    username: string
-  ): Promise<AdminRow | null> {
-    const tenant = await AdminRepository.findActiveByClientIdAndUsername(
-      clientId,
-      username
-    );
-    if (tenant) {
-      return tenant;
-    }
-
-    const master = await AdminRepository.getActiveMaster();
-    return master?.username === username ? master : null;
-  }
-
-  private static async checkPasswordChange(
-    current: AdminRow,
-    currentPassword: string,
-    newPassword: string,
-    nextUsername: string
-  ): Promise<Result> {
-    const currentMatches = await PasswordHasher.verify(
-      currentPassword,
-      current.passwordHash
-    );
-    if (!currentMatches) {
-      return fail(
-        AdminErrors.InvalidCurrentPassword,
-        `invalid currentPassword for admin ${current.id} (clientId=${current.clientId ?? "null"})`
-      );
-    }
-
-    if (newPassword.toLowerCase() === nextUsername.toLowerCase()) {
-      return fail(
-        AdminErrors.PasswordSameAsUsername,
-        `newPassword matches username for admin ${current.id}`
-      );
-    }
-
-    return ok();
-  }
-
-  private static async checkUsernameAvailable(
-    clientId: string,
-    username: string
-  ): Promise<Result> {
-    const existing = await AdminRepository.findActiveByClientIdAndUsername(
-      clientId,
-      username
-    );
-    if (existing) {
-      return fail(
-        AdminErrors.UsernameTaken,
-        `username "${username}" already taken in client "${clientId}"`
-      );
-    }
-
     return ok();
   }
 

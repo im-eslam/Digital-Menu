@@ -22,8 +22,9 @@ type AdminContextEnv = {
 
 /**
  * @module AdminController
- * @returns {Response} 404 - { errorCode: "NOT_FOUND" }
- * @returns {Response} 500 - { errorCode: "SERVER_ERROR" }
+ * @returns {Response} 404 - { errorCode: "GLOBAL_NOT_FOUND" }
+ * @returns {Response} 413 - { errorCode: "GLOBAL_PAYLOAD_TOO_LARGE" }
+ * @returns {Response} 500 - { errorCode: "GLOBAL_SERVER_ERROR" }
  */
 export class AdminController {
   static routes(): Hono<AdminContextEnv> {
@@ -72,7 +73,6 @@ export class AdminController {
    * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "INVALID_CREDENTIALS" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
-   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
   static async login(c: Context<AdminContextEnv>): Promise<Response> {
     const clientId = c.req.param("clientId");
@@ -115,10 +115,9 @@ export class AdminController {
    * @returns {Response} 200 - AdminProfile
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
-   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
-  static getProfile(c: Context<AdminContextEnv>): Response {
-    const result = AdminService.getProfile(c.get("admin"));
+  static async getProfile(c: Context<AdminContextEnv>): Promise<Response> {
+    const result = await AdminService.getProfile(c.get("admin").id);
     return handleResult(c, result);
   }
 
@@ -128,7 +127,6 @@ export class AdminController {
    * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "CURRENT_PASSWORD_REQUIRED" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "INVALID_INPUT" | "PASSWORD_SAME_AS_USERNAME" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" | "INVALID_CURRENT_PASSWORD" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
-   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    * @returns {Response} 409 - { errorCode: "USERNAME_TAKEN" }
    */
   static async updateProfile(c: Context<AdminContextEnv>): Promise<Response> {

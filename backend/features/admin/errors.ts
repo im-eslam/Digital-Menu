@@ -17,8 +17,6 @@ export const AdminErrors = {
 
   ClientInactive: { type: "Forbidden", code: "CLIENT_INACTIVE" },
 
-  ClientNotFound: { type: "NotFound", code: "CLIENT_NOT_FOUND" },
-
   UsernameTaken: { type: "Conflict", code: "USERNAME_TAKEN" },
 } as const satisfies Record<string, AppError>;
 
