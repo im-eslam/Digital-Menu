@@ -12,11 +12,11 @@ import {
   AdminErrors,
   AdminFieldErrors,
 } from "./errors.ts";
-import { AdminService } from "./service.ts";
+import { AdminService, type AdminRow } from "./service.ts";
 
 type AdminContextEnv = {
   Variables: {
-    admin: { adminId: number; clientId: string | null };
+    admin: AdminRow;
   };
 };
 
@@ -28,15 +28,15 @@ type AdminContextEnv = {
 export class AdminController {
   static routes(): Hono<AdminContextEnv> {
     const router = new Hono<AdminContextEnv>();
-    router.post("/:clientSlug/admin/login", AdminController.login);
-    router.post("/:clientSlug/admin/logout", AdminController.logout);
+    router.post("/:clientId/admin/login", AdminController.login);
+    router.post("/:clientId/admin/logout", AdminController.logout);
     router.get(
-      "/:clientSlug/admin/me",
+      "/:clientId/admin/me",
       AdminController.requireAdmin,
       AdminController.getProfile
     );
     router.patch(
-      "/:clientSlug/admin/me",
+      "/:clientId/admin/me",
       AdminController.requireAdmin,
       AdminController.updateProfile
     );
@@ -45,17 +45,17 @@ export class AdminController {
 
   static readonly requireAdmin = createMiddleware<AdminContextEnv>(
     async (c, next) => {
-      const clientSlug = c.req.param("clientSlug");
-      if (!clientSlug) {
+      const clientId = c.req.param("clientId");
+      if (!clientId) {
         return handleResult(
           c,
-          fail(AdminErrors.Unauthorized, "missing clientSlug route parameter")
+          fail(AdminErrors.Unauthorized, "missing clientId route parameter")
         );
       }
 
       const result = await AdminService.authenticate(
         c.req.header("Authorization"),
-        clientSlug
+        clientId
       );
       if (!result.isSuccess) {
         return handleResult(c, result);
@@ -67,21 +67,19 @@ export class AdminController {
   );
 
   /**
-   * @name POST /api/:clientSlug/admin/login
+   * @name POST /api/:clientId/admin/login
    * @returns {Response} 200 - AdminLoginResponse
    * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "INVALID_CREDENTIALS" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
   static async login(c: Context<AdminContextEnv>): Promise<Response> {
-    const clientSlug = c.req.param("clientSlug");
-    if (!clientSlug) {
+    const clientId = c.req.param("clientId");
+    if (!clientId) {
       return handleResult(
         c,
-        fail(
-          AdminFieldErrors.InvalidInput,
-          "missing clientSlug route parameter"
-        )
+        fail(AdminFieldErrors.InvalidInput, "missing clientId route parameter")
       );
     }
 
@@ -100,12 +98,12 @@ export class AdminController {
       return handleResult(c, parsed);
     }
 
-    const result = await AdminService.login(clientSlug, parsed.value);
+    const result = await AdminService.login(clientId, parsed.value);
     return handleResult(c, result);
   }
 
   /**
-   * @name POST /api/:clientSlug/admin/logout
+   * @name POST /api/:clientId/admin/logout
    * @returns {Response} 204 - No Content
    */
   static logout(c: Context<AdminContextEnv>): Response {
@@ -113,22 +111,24 @@ export class AdminController {
   }
 
   /**
-   * @name GET /api/:clientSlug/admin/me
+   * @name GET /api/:clientId/admin/me
    * @returns {Response} 200 - AdminProfile
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
-  static async getProfile(c: Context<AdminContextEnv>): Promise<Response> {
-    const result = await AdminService.getProfile(c.get("admin"));
+  static getProfile(c: Context<AdminContextEnv>): Response {
+    const result = AdminService.getProfile(c.get("admin"));
     return handleResult(c, result);
   }
 
   /**
-   * @name PATCH /api/:clientSlug/admin/me
+   * @name PATCH /api/:clientId/admin/me
    * @returns {Response} 200 - AdminProfile
    * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "CURRENT_PASSWORD_REQUIRED" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "INVALID_INPUT" | "PASSWORD_SAME_AS_USERNAME" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" | "INVALID_CURRENT_PASSWORD" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    * @returns {Response} 409 - { errorCode: "USERNAME_TAKEN" }
    */
   static async updateProfile(c: Context<AdminContextEnv>): Promise<Response> {

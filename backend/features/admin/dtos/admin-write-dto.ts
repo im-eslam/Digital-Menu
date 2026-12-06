@@ -22,13 +22,13 @@ export const loginInputSchema = z.object({
 export const updateAdminInputSchema = z
   .object({
     username: adminUsernameSchema.optional(),
+    newPassword: adminPasswordSchema.optional(),
+    language: z.enum(LANGUAGES).optional(),
     currentPassword: z
       .string()
       .min(1)
       .max(ADMIN_LIMITS.password.max)
       .optional(),
-    newPassword: adminPasswordSchema.optional(),
-    language: z.enum(LANGUAGES).optional(),
   })
   .refine(
     (input) =>

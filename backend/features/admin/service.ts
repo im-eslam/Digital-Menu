@@ -14,17 +14,19 @@ import type {
 import type { LoginInput, UpdateAdminInput } from "./dtos/admin-write-dto.ts";
 import { AdminErrors } from "./errors.ts";
 
-type AdminRow = typeof adminUsers.$inferSelect;
+export type AdminRow = typeof adminUsers.$inferSelect;
 
 class AdminRepository {
-  static async isClientActive(clientId: string): Promise<boolean> {
+  static async findClientById(
+    clientId: string
+  ): Promise<{ isActive: boolean } | null> {
     const [row] = await db
       .select({ isActive: clients.isActive })
       .from(clients)
       .where(eq(clients.id, clientId))
       .limit(1);
 
-    return row?.isActive ?? false;
+    return row ?? null;
   }
 
   static async findActiveById(id: number): Promise<AdminRow | null> {
@@ -37,7 +39,7 @@ class AdminRepository {
     return row ?? null;
   }
 
-  static async findActiveByClientAndUsername(
+  static async findActiveByClientIdAndUsername(
     clientId: string,
     username: string
   ): Promise<AdminRow | null> {
@@ -66,7 +68,7 @@ class AdminRepository {
     return row ?? null;
   }
 
-  static async updateActiveById(
+  static async updateById(
     id: number,
     patch: Partial<Pick<AdminRow, "username" | "language" | "passwordHash">>
   ): Promise<AdminRow | null> {
@@ -177,52 +179,36 @@ export class PasswordHasher {
 export class AdminService {
   static async authenticate(
     authorizationHeader: string | undefined,
-    clientSlug: string
-  ): Promise<Result<{ adminId: number; clientId: string | null }>> {
-    const claims = await AdminToken.authenticate(
-      authorizationHeader,
-      clientSlug
-    );
+    clientId: string
+  ): Promise<Result<AdminRow>> {
+    const claims = await AdminToken.authenticate(authorizationHeader, clientId);
     if (!claims.isSuccess) {
       return claims;
     }
 
-    const { adminId, clientId } = claims.value;
-    const admin = await AdminRepository.findActiveById(adminId);
-    if (!admin || admin.clientId !== clientId) {
+    const admin = await AdminRepository.findActiveById(claims.value.adminId);
+    if (!admin || admin.clientId !== claims.value.clientId) {
       return fail(
         AdminErrors.Unauthorized,
-        `admin ${adminId} (clientId=${clientId ?? "null"}) not found or deleted`
+        `admin ${claims.value.adminId} (clientId=${claims.value.clientId ?? "null"}) not found or deleted`
       );
     }
 
-    if (
-      admin.clientId !== null &&
-      !(await AdminRepository.isClientActive(admin.clientId))
-    ) {
-      return fail(
-        AdminErrors.ClientInactive,
-        `client ${admin.clientId} inactive`
-      );
+    if (!AdminService.isMaster(admin)) {
+      const clientCheck = await AdminService.verifyClient(admin.clientId!);
+      if (!clientCheck.isSuccess) {
+        return clientCheck;
+      }
     }
 
-    return ok({ adminId: admin.id, clientId: admin.clientId });
+    return ok(admin);
   }
 
   static async login(
-    clientSlug: string,
+    clientId: string,
     input: LoginInput
   ): Promise<Result<AdminLoginResponse>> {
-    let admin = await AdminRepository.findActiveByClientAndUsername(
-      clientSlug,
-      input.username
-    );
-    if (!admin) {
-      const master = await AdminRepository.getActiveMaster();
-      if (master?.username === input.username) {
-        admin = master;
-      }
-    }
+    const admin = await AdminService.findForLogin(clientId, input.username);
 
     const passwordMatches = await PasswordHasher.verify(
       input.password,
@@ -231,116 +217,154 @@ export class AdminService {
     if (!admin || !passwordMatches) {
       return fail(
         AdminErrors.InvalidCredentials,
-        `login failed for username=${input.username} clientSlug=${clientSlug} (${
+        `login failed for username=${input.username} clientId=${clientId} (${
           admin ? "password mismatch" : "no matching admin"
         })`
       );
     }
 
-    if (
-      admin.clientId !== null &&
-      !(await AdminRepository.isClientActive(admin.clientId))
-    ) {
-      return fail(
-        AdminErrors.ClientInactive,
-        `client ${admin.clientId} inactive (admin ${admin.id})`
-      );
+    if (!AdminService.isMaster(admin)) {
+      const clientCheck = await AdminService.verifyClient(admin.clientId!);
+      if (!clientCheck.isSuccess) {
+        return clientCheck;
+      }
     }
 
     const token = await AdminToken.issue(admin.id, admin.clientId);
     return ok({ token, admin: AdminService.toProfile(admin) });
   }
 
-  static async getProfile(auth: {
-    adminId: number;
-    clientId: string | null;
-  }): Promise<Result<AdminProfile>> {
-    const admin = await AdminRepository.findActiveById(auth.adminId);
-    if (!admin || admin.clientId !== auth.clientId) {
-      return fail(
-        AdminErrors.Unauthorized,
-        `admin ${auth.adminId} (clientId=${auth.clientId ?? "null"}) not found at getProfile`
-      );
-    }
+  static getProfile(admin: AdminRow): Result<AdminProfile> {
     return ok(AdminService.toProfile(admin));
   }
 
   static async updateProfile(
-    auth: { adminId: number; clientId: string | null },
+    current: AdminRow,
     input: UpdateAdminInput
   ): Promise<Result<AdminProfile>> {
-    const current = await AdminRepository.findActiveById(auth.adminId);
-    if (!current || current.clientId !== auth.clientId) {
-      return fail(
-        AdminErrors.Unauthorized,
-        `admin ${auth.adminId} (clientId=${auth.clientId ?? "null"}) not found at updateProfile read`
-      );
-    }
-
-    const nextUsername = input.username ?? current.username;
-
-    if (input.newPassword !== undefined) {
-      const currentMatches = await PasswordHasher.verify(
-        input.currentPassword ?? "",
-        current.passwordHash
-      );
-      if (!currentMatches) {
-        return fail(
-          AdminErrors.InvalidCurrentPassword,
-          `invalid currentPassword for admin ${auth.adminId} (clientId=${auth.clientId ?? "null"})`
-        );
-      }
-
-      if (input.newPassword.toLowerCase() === nextUsername.toLowerCase()) {
-        return fail(
-          AdminErrors.PasswordSameAsUsername,
-          `newPassword matches username for admin ${auth.adminId}`
-        );
-      }
-    }
-
-    if (
-      input.username !== undefined &&
-      input.username !== current.username &&
-      current.clientId !== null
-    ) {
-      const existing = await AdminRepository.findActiveByClientAndUsername(
-        current.clientId,
-        input.username
-      );
-      if (existing) {
-        return fail(
-          AdminErrors.UsernameTaken,
-          `username "${input.username}" already taken in client "${current.clientId}"`
-        );
-      }
-    }
-
-    const patch: Partial<
-      Pick<AdminRow, "username" | "language" | "passwordHash">
-    > = {};
-    if (input.username !== undefined && input.username !== current.username) {
-      patch.username = input.username;
-    }
-    if (input.language !== undefined && input.language !== current.language) {
-      patch.language = input.language;
-    }
-    if (input.newPassword !== undefined) {
-      patch.passwordHash = await PasswordHasher.hash(input.newPassword);
-    }
-
-    if (Object.keys(patch).length === 0) {
+    const usernameChanged =
+      input.username !== undefined && input.username !== current.username;
+    const languageChanged =
+      input.language !== undefined && input.language !== current.language;
+    const passwordChanged = input.newPassword !== undefined;
+    if (!usernameChanged && !languageChanged && !passwordChanged) {
       return ok(AdminService.toProfile(current));
     }
 
-    const updated = await AdminRepository.updateActiveById(current.id, patch);
+    if (passwordChanged) {
+      const nextUsername = input.username ?? current.username;
+      const passwordCheck = await AdminService.checkPasswordChange(
+        current,
+        input.currentPassword ?? "",
+        input.newPassword!,
+        nextUsername
+      );
+      if (!passwordCheck.isSuccess) {
+        return passwordCheck;
+      }
+    }
+
+    if (usernameChanged && !AdminService.isMaster(current)) {
+      const usernameCheck = await AdminService.checkUsernameAvailable(
+        current.clientId!,
+        input.username!
+      );
+      if (!usernameCheck.isSuccess) {
+        return usernameCheck;
+      }
+    }
+
+    const updated = await AdminRepository.updateById(current.id, {
+      username: usernameChanged ? input.username : undefined,
+      language: languageChanged ? input.language : undefined,
+      passwordHash: passwordChanged
+        ? await PasswordHasher.hash(input.newPassword!)
+        : undefined,
+    });
     if (!updated) {
       return fail(
         AdminErrors.Unauthorized,
-        `admin ${auth.adminId} (clientId=${auth.clientId ?? "null"}) vanished between read and update in updateProfile`
+        `admin ${current.id} (clientId=${current.clientId ?? "null"}) vanished before update`
       );
     }
+
     return ok(AdminService.toProfile(updated));
+  }
+
+  private static async verifyClient(clientId: string): Promise<Result<void>> {
+    const client = await AdminRepository.findClientById(clientId);
+    if (!client) {
+      return fail(AdminErrors.ClientNotFound, `client ${clientId} not found`);
+    }
+    if (!client.isActive) {
+      return fail(AdminErrors.ClientInactive, `client ${clientId} inactive`);
+    }
+    return ok();
+  }
+
+  private static async findForLogin(
+    clientId: string,
+    username: string
+  ): Promise<AdminRow | null> {
+    const tenant = await AdminRepository.findActiveByClientIdAndUsername(
+      clientId,
+      username
+    );
+    if (tenant) {
+      return tenant;
+    }
+
+    const master = await AdminRepository.getActiveMaster();
+    return master?.username === username ? master : null;
+  }
+
+  private static async checkPasswordChange(
+    current: AdminRow,
+    currentPassword: string,
+    newPassword: string,
+    nextUsername: string
+  ): Promise<Result> {
+    const currentMatches = await PasswordHasher.verify(
+      currentPassword,
+      current.passwordHash
+    );
+    if (!currentMatches) {
+      return fail(
+        AdminErrors.InvalidCurrentPassword,
+        `invalid currentPassword for admin ${current.id} (clientId=${current.clientId ?? "null"})`
+      );
+    }
+
+    if (newPassword.toLowerCase() === nextUsername.toLowerCase()) {
+      return fail(
+        AdminErrors.PasswordSameAsUsername,
+        `newPassword matches username for admin ${current.id}`
+      );
+    }
+
+    return ok();
+  }
+
+  private static async checkUsernameAvailable(
+    clientId: string,
+    username: string
+  ): Promise<Result> {
+    const existing = await AdminRepository.findActiveByClientIdAndUsername(
+      clientId,
+      username
+    );
+    if (existing) {
+      return fail(
+        AdminErrors.UsernameTaken,
+        `username "${username}" already taken in client "${clientId}"`
+      );
+    }
+
+    return ok();
+  }
+
+  private static isMaster(admin: AdminRow): boolean {
+    return admin.clientId === null;
   }
 
   private static toProfile(row: AdminRow): AdminProfile {
