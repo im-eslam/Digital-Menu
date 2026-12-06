@@ -22,10 +22,10 @@ export const reviews = pgTable(
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
     clientSlug: varchar("client_slug", {
-      length: CLIENT_LIMITS.slug.max,
+      length: CLIENT_LIMITS.id.max,
     })
       .notNull()
-      .references(() => clients.slug, {
+      .references(() => clients.id, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),

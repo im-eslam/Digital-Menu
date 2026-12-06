@@ -43,6 +43,13 @@
       "when": 1796433109147,
       "tag": "0005_omniscient_caretaker",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796585748443,
+      "tag": "0006_abandoned_power_man",
+      "breakpoints": true
     }
   ]
 }

@@ -22,27 +22,27 @@ type ReviewRow = typeof reviews.$inferSelect;
 
 export class ReviewService {
   static async create(
-    clientSlug: string,
+    clientId: string,
     input: CreateReviewInput
   ): Promise<Result> {
     const [client] = await db
       .select({ isActive: clients.isActive })
       .from(clients)
-      .where(eq(clients.slug, clientSlug))
+      .where(eq(clients.id, clientId))
       .limit(1);
 
     if (!client) {
       return fail(
         ReviewErrors.ClientNotFound,
-        `client ${clientSlug} not found`
+        `client ${clientId} not found`
       );
     }
     if (!client.isActive) {
-      return fail(ReviewErrors.ClientInactive, `client ${clientSlug} inactive`);
+      return fail(ReviewErrors.ClientInactive, `client ${clientId} inactive`);
     }
 
     await db.insert(reviews).values({
-      clientSlug,
+      clientSlug: clientId,
       name: input.name,
       contact: input.contact,
       message: input.message,

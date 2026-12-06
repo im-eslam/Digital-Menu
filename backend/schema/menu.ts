@@ -40,9 +40,9 @@ function enumCheck(
 }
 
 export const menuConfig = pgTable("menu_config", {
-  clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.slug.max })
+  clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.id.max })
     .primaryKey()
-    .references(() => clients.slug, {
+    .references(() => clients.id, {
       onDelete: "cascade",
       onUpdate: "cascade",
     }),
@@ -61,9 +61,9 @@ export const menuCategories = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.slug.max })
+    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.id.max })
       .notNull()
-      .references(() => clients.slug, {
+      .references(() => clients.id, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),
@@ -81,9 +81,9 @@ export const menuProducts = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.slug.max })
+    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.id.max })
       .notNull()
-      .references(() => clients.slug, {
+      .references(() => clients.id, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),
@@ -129,9 +129,9 @@ export const menuAddons = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.slug.max })
+    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.id.max })
       .notNull()
-      .references(() => clients.slug, {
+      .references(() => clients.id, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),
@@ -147,9 +147,9 @@ export const menuAddons = pgTable(
 export const menuSignatures = pgTable(
   "menu_signatures",
   {
-    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.slug.max })
+    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.id.max })
       .notNull()
-      .references(() => clients.slug, {
+      .references(() => clients.id, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),
@@ -171,9 +171,9 @@ export const menuPairings = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.slug.max })
+    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.id.max })
       .notNull()
-      .references(() => clients.slug, {
+      .references(() => clients.id, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),

@@ -36,14 +36,14 @@ function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
 }
 
 class MenuReader {
-  static async readVerifiedConfig(clientSlug: string): Promise<
+  static async readVerifiedConfig(clientId: string): Promise<
     Result<{
       updatedAt: string;
       currency: string;
       popup: MenuPopupDto;
     }>
   > {
-    if (!clientSlug || clientSlug.includes("\0")) {
+    if (!clientId || clientId.includes("\0")) {
       return fail(MenuErrors.ClientNotFound, "invalid client slug");
     }
 
@@ -53,20 +53,20 @@ class MenuReader {
         config: menuConfig,
       })
       .from(clients)
-      .leftJoin(menuConfig, eq(menuConfig.clientSlug, clients.slug))
-      .where(eq(clients.slug, clientSlug))
+      .leftJoin(menuConfig, eq(menuConfig.clientSlug, clients.id))
+      .where(eq(clients.id, clientId))
       .limit(1);
 
     if (!row) {
-      return fail(MenuErrors.ClientNotFound, `client ${clientSlug} not found`);
+      return fail(MenuErrors.ClientNotFound, `client ${clientId} not found`);
     }
     if (!row.isActive) {
-      return fail(MenuErrors.ClientInactive, `client ${clientSlug} inactive`);
+      return fail(MenuErrors.ClientInactive, `client ${clientId} inactive`);
     }
     if (!row.config) {
       return fail(
         MenuErrors.MenuNotFound,
-        `menu config not found for client ${clientSlug}`
+        `menu config not found for client ${clientId}`
       );
     }
 
