@@ -8,11 +8,10 @@ const HTTP_ERROR_STATUS: Record<AppErrorType, ContentfulStatusCode> = {
   Validation: 400,
   Unauthorized: 401,
   Forbidden: 403,
-  NotFound: 404,
   Conflict: 409,
+  NotFound: 404,
   TooLarge: 413,
   ServerError: 500,
-  Unavailable: 503,
 };
 
 function logError(

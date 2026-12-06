@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
@@ -19,12 +21,24 @@ app.use("*", secureHeaders());
 app.use(
   "/api/*",
   cors({
-    origin: (origin) => (env.corsOrigins.includes(origin) ? origin : null),
+    origin: env.corsOrigins,
     credentials: true,
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization"],
+    maxAge: 600,
   })
 );
+
+app.use(
+  "/api/*",
+  bodyLimit({
+    maxSize: 1 * 1024 * 1024,
+    onError: (c) => handleResult(c, fail(GLOBAL_ERRORS.PayloadTooLarge)),
+  })
+);
+
+app.use("/api/:clientSlug/menu", compress());
+app.use("/api/:clientSlug/admin/reviews", compress());
 
 app.route("/api", HealthController.routes());
 app.route("/api", AdminController.routes());
