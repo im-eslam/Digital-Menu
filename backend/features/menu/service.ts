@@ -3,6 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { fail, ok, type Result } from "../../common/results.ts";
 import { db } from "../../db.ts";
 import {
+  CLIENT_LIMITS,
   clients,
   menuAddons,
   menuCategories,
@@ -211,7 +212,7 @@ class MenuAssembler {
   static fillPrices(menu: MenuDto, rows: PriceOptionRow[]): void {
     for (const row of rows) {
       const hasName = row.nameEn !== null || row.nameAr !== null;
-      menu.products[row.productId].prices.push({
+      menu.products[row.productId]?.prices.push({
         id: row.id,
         name: hasName ? { en: row.nameEn ?? "", ar: row.nameAr ?? "" } : null,
         price: row.price,
@@ -233,7 +234,7 @@ class MenuAssembler {
 
   static fillProductAddOns(menu: MenuDto, rows: ProductAddOnRow[]): void {
     for (const row of rows) {
-      menu.products[row.productId].addOns.push({
+      menu.products[row.productId]?.addOns.push({
         id: row.addonId,
         isBaristaWay: row.isBaristaWay,
       });
@@ -242,7 +243,7 @@ class MenuAssembler {
 
   static fillProductRelated(menu: MenuDto, rows: ProductRelatedRow[]): void {
     for (const row of rows) {
-      menu.products[row.productId].oftenOrderedWith.push(row.relatedProductId);
+      menu.products[row.productId]?.oftenOrderedWith.push(row.relatedProductId);
     }
   }
 
@@ -277,6 +278,10 @@ class MenuAssembler {
 
 export class MenuService {
   static async getMenu(clientId: string): Promise<Result<MenuDto>> {
+    if (!MenuService.isValidClientId(clientId)) {
+      return fail(MenuErrors.ClientNotFound, `client ${clientId} not found`);
+    }
+
     const menu: MenuDto = {
       updatedAt: "",
       currency: "",
@@ -337,5 +342,13 @@ export class MenuService {
     MenuAssembler.fillPairings(menu, pairings, pairingItems);
 
     return ok(menu);
+  }
+
+  private static isValidClientId(id: string): boolean {
+    return (
+      id.length >= CLIENT_LIMITS.id.min &&
+      id.length <= CLIENT_LIMITS.id.max &&
+      CLIENT_LIMITS.id.pattern.test(id)
+    );
   }
 }
