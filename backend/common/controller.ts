@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { logger } from "../util/logger.ts";
-import { GLOBAL_ERRORS, type AppErrorType } from "./error.ts";
+import { GLOBAL_ERRORS, type AppErrorType } from "./errors.ts";
 import type { Result } from "./results.ts";
 
 const HTTP_ERROR_STATUS: Record<AppErrorType, ContentfulStatusCode> = {
@@ -11,6 +11,7 @@ const HTTP_ERROR_STATUS: Record<AppErrorType, ContentfulStatusCode> = {
   Conflict: 409,
   NotFound: 404,
   TooLarge: 413,
+  TooManyRequests: 429,
   ServerError: 500,
 };
 

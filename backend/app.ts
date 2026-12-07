@@ -5,7 +5,7 @@ import { cors } from "hono/cors";
 import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import { handleException, handleResult } from "./common/controller.ts";
-import { GLOBAL_ERRORS } from "./common/error.ts";
+import { GLOBAL_ERRORS } from "./common/errors.ts";
 import { fail } from "./common/results.ts";
 import { AdminController } from "./features/admin/controller.ts";
 import { HealthController } from "./features/health/controller.ts";
@@ -25,6 +25,7 @@ app.use(
     credentials: true,
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization"],
+    exposeHeaders: ["Retry-After"],
     maxAge: 600,
   })
 );
@@ -38,7 +39,7 @@ app.use(
 );
 
 app.use("/api/:clientSlug/menu", compress());
-app.use("/api/:clientSlug/admin/reviews", compress());
+app.use("/api/:clientId/admin/reviews", compress());
 
 app.route("/api", HealthController.routes());
 app.route("/api", AdminController.routes());

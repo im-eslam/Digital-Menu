@@ -167,9 +167,7 @@ class AdminRepository {
     return row !== undefined;
   }
 
-  static async list(
-    scope?: TargetScope
-  ): Promise<
+  static async list(scope?: TargetScope): Promise<
     {
       id: number;
       username: string;

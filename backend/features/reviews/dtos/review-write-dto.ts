@@ -1,14 +1,15 @@
 import { z } from "zod";
 import { REVIEW_LIMITS } from "../../../schema/_index.ts";
 
+const PG_INT_MAX = 2_147_483_647;
+
 const hasNoNullBytes = (value: string): boolean => !value.includes("\0");
 
+const positiveInt = (max: number) =>
+  z.number().refine((n) => Number.isInteger(n) && n >= 1 && n <= max);
+
 const numericParam = (max: number) =>
-  z
-    .string()
-    .regex(/^\d+$/)
-    .transform(Number)
-    .pipe(z.number().int().min(1).max(max));
+  z.string().regex(/^\d+$/).transform(Number).pipe(positiveInt(max));
 
 export const reviewMessageSchema = z
   .string()
@@ -35,12 +36,6 @@ export const reviewSearchSchema = z
   .max(REVIEW_LIMITS.search.max)
   .refine(hasNoNullBytes);
 
-export const reviewPageSchema = numericParam(REVIEW_LIMITS.paging.maxPage);
-
-export const reviewPerPageSchema = numericParam(
-  REVIEW_LIMITS.paging.maxPerPage
-);
-
 export const createReviewInputSchema = z.object({
   message: reviewMessageSchema,
   name: reviewNameSchema.optional().default(""),
@@ -48,25 +43,30 @@ export const createReviewInputSchema = z.object({
   website: z.string().trim().optional().default(""),
 });
 
+export const reviewIdParamSchema = z.object({ id: numericParam(PG_INT_MAX) });
+
 export const listReviewsQuerySchema = z.object({
   q: reviewSearchSchema
     .optional()
-    .transform((value) => (value && value.length > 0 ? value : undefined)),
-  page: reviewPageSchema.optional().default(1),
-  perPage: reviewPerPageSchema
+    .transform((value) => (value ? value : undefined)),
+  page: numericParam(REVIEW_LIMITS.paging.maxPage).optional().default(1),
+  perPage: numericParam(REVIEW_LIMITS.paging.maxPerPage)
     .optional()
     .default(REVIEW_LIMITS.paging.defaultPerPage),
 });
 
 export const deleteReviewsInputSchema = z.object({
   ids: z
-    .array(z.number().int().min(1).max(2_147_483_647))
+    .array(positiveInt(PG_INT_MAX))
     .min(1)
     .max(REVIEW_LIMITS.bulkDelete.maxIds)
     .transform((ids) => [...new Set(ids)]),
 });
 
-export type CreateReviewBody = z.infer<typeof createReviewInputSchema>;
-export type CreateReviewInput = Omit<CreateReviewBody, "website">;
+export type CreateReviewInput = Omit<
+  z.infer<typeof createReviewInputSchema>,
+  "website"
+>;
+export type ReviewIdParam = z.infer<typeof reviewIdParamSchema>;
 export type ListReviewsQuery = z.infer<typeof listReviewsQuerySchema>;
 export type DeleteReviewsInput = z.infer<typeof deleteReviewsInputSchema>;

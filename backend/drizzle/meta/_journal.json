@@ -50,6 +50,13 @@
       "when": 1796585748443,
       "tag": "0006_abandoned_power_man",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796590531641,
+      "tag": "0007_nosy_gladiator",
+      "breakpoints": true
     }
   ]
 }

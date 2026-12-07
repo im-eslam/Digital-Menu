@@ -21,7 +21,7 @@ export const reviews = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    clientSlug: varchar("client_slug", {
+    clientId: varchar("client_id", {
       length: CLIENT_LIMITS.id.max,
     })
       .notNull()
@@ -46,7 +46,7 @@ export const reviews = pgTable(
   },
   (t) => [
     index("ix_reviews_client_created").on(
-      t.clientSlug,
+      t.clientId,
       t.createdAt.desc(),
       t.id.desc()
     ),
