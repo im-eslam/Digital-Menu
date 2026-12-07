@@ -7,11 +7,7 @@ import {
   loginInputSchema,
   updateAdminInputSchema,
 } from "./dtos/admin-write-dto.ts";
-import {
-  ADMIN_FIELD_ERROR_MAP,
-  AdminErrors,
-  AdminFieldErrors,
-} from "./errors.ts";
+import { ADMIN_FIELD_ERROR_MAP, AdminFieldErrors } from "./errors.ts";
 import { AdminService, type AdminRow } from "./service.ts";
 
 type AdminContextEnv = {
@@ -19,6 +15,8 @@ type AdminContextEnv = {
     admin: AdminRow;
   };
 };
+
+type AdminContext = Context<AdminContextEnv, "/:clientId/*">;
 
 /**
  * @module AdminController
@@ -44,28 +42,21 @@ export class AdminController {
     return router;
   }
 
-  static readonly requireAdmin = createMiddleware<AdminContextEnv>(
-    async (c, next) => {
-      const clientId = c.req.param("clientId");
-      if (!clientId) {
-        return handleResult(
-          c,
-          fail(AdminErrors.Unauthorized, "missing clientId route parameter")
-        );
-      }
-
-      const result = await AdminService.authenticate(
-        c.req.header("Authorization"),
-        clientId
-      );
-      if (!result.isSuccess) {
-        return handleResult(c, result);
-      }
-
-      c.set("admin", result.value);
-      await next();
+  static readonly requireAdmin = createMiddleware<
+    AdminContextEnv,
+    "/:clientId/*"
+  >(async (c, next) => {
+    const result = await AdminService.authenticate(
+      c.req.header("Authorization"),
+      c.req.param("clientId")
+    );
+    if (!result.isSuccess) {
+      return handleResult(c, result);
     }
-  );
+
+    c.set("admin", result.value);
+    await next();
+  });
 
   /**
    * @name POST /api/:clientId/admin/login
@@ -74,15 +65,7 @@ export class AdminController {
    * @returns {Response} 401 - { errorCode: "INVALID_CREDENTIALS" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
-  static async login(c: Context<AdminContextEnv>): Promise<Response> {
-    const clientId = c.req.param("clientId");
-    if (!clientId) {
-      return handleResult(
-        c,
-        fail(AdminFieldErrors.InvalidInput, "missing clientId route parameter")
-      );
-    }
-
+  static async login(c: AdminContext): Promise<Response> {
     const body = await AdminController.readJsonBody(c);
     if (!body.isSuccess) {
       return handleResult(c, body);
@@ -98,7 +81,10 @@ export class AdminController {
       return handleResult(c, parsed);
     }
 
-    const result = await AdminService.login(clientId, parsed.value);
+    const result = await AdminService.login(
+      c.req.param("clientId"),
+      parsed.value
+    );
     return handleResult(c, result);
   }
 
@@ -106,7 +92,7 @@ export class AdminController {
    * @name POST /api/:clientId/admin/logout
    * @returns {Response} 204 - No Content
    */
-  static logout(c: Context<AdminContextEnv>): Response {
+  static logout(c: AdminContext): Response {
     return handleResult(c, ok());
   }
 
@@ -116,7 +102,7 @@ export class AdminController {
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
-  static getProfile(c: Context<AdminContextEnv>): Response {
+  static getProfile(c: AdminContext): Response {
     return handleResult(c, AdminService.getProfile(c.get("admin")));
   }
 
@@ -128,7 +114,7 @@ export class AdminController {
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    * @returns {Response} 409 - { errorCode: "USERNAME_TAKEN" }
    */
-  static async updateProfile(c: Context<AdminContextEnv>): Promise<Response> {
+  static async updateProfile(c: AdminContext): Promise<Response> {
     const body = await AdminController.readJsonBody(c);
     if (!body.isSuccess) {
       return handleResult(c, body);

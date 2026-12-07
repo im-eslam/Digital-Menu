@@ -16,16 +16,10 @@ import { ReviewService } from "./service.ts";
 type ClientContext = Context<Env, "/:clientId/*">;
 type ReviewContext = Context<Env, "/:clientId/admin/reviews/:id">;
 
-// Customers on a venue's shared Wi-Fi share one public IP, so this has to
-// stay generous enough for a busy venue while still capping a spam script.
 const SUBMIT_RATE_LIMIT = { windowMs: 10 * 60 * 1000, limit: 10 };
 
 /**
  * @module ReviewsController
- * @description Public review submission plus client-scoped admin management.
- *   Admin routes use `AdminController.requireAdmin`: a tenant admin only reaches
- *   their own `:clientId`, while the master admin can reach any `:clientId`
- *   (and is not blocked by an inactive client).
  * @returns {Response} 404 - { errorCode: "GLOBAL_NOT_FOUND" }
  * @returns {Response} 413 - { errorCode: "GLOBAL_PAYLOAD_TOO_LARGE" }
  * @returns {Response} 500 - { errorCode: "GLOBAL_SERVER_ERROR" }
@@ -63,14 +57,11 @@ export class ReviewsController {
 
   /**
    * @name POST /api/:clientId/review
-   * @description Public. Limited to 10 requests per IP per 10 minutes (every
-   *   request counts, valid or not). A filled `website` field is treated as a
-   *   bot: it is answered with 204 and nothing is stored.
    * @returns {Response} 204 - No Content
    * @returns {Response} 400 - { errorCode: "MESSAGE_REQUIRED" | "MESSAGE_TOO_SHORT" | "MESSAGE_TOO_LONG" | "NAME_TOO_LONG" | "CONTACT_TOO_LONG" | "INVALID_INPUT" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
-   * @returns {Response} 429 - { errorCode: "GLOBAL_TOO_MANY_REQUESTS" } (with `Retry-After`)
+   * @returns {Response} 429 - { errorCode: "GLOBAL_TOO_MANY_REQUESTS" }
    */
   static async create(c: ClientContext): Promise<Response> {
     const body = await ReviewsController.readJsonBody(c);
@@ -99,9 +90,6 @@ export class ReviewsController {
 
   /**
    * @name GET /api/:clientId/admin/reviews
-   * @description Newest first. Query: `q` (substring of name/contact/message),
-   *   `page` (default 1), `perPage` (default 20, max 100). A page past the end
-   *   returns an empty `items` array, not an error.
    * @returns {Response} 200 - ReviewPageDto
    * @returns {Response} 400 - { errorCode: "SEARCH_TOO_LONG" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
@@ -153,9 +141,6 @@ export class ReviewsController {
 
   /**
    * @name POST /api/:clientId/admin/reviews/delete
-   * @description Body `{ ids: number[] }` (1-100 ids, duplicates ignored).
-   *   Ids that don't exist or belong to another client are skipped; `deleted`
-   *   is the number actually removed.
    * @returns {Response} 200 - { deleted: number }
    * @returns {Response} 400 - { errorCode: "NO_IDS_PROVIDED" | "TOO_MANY_IDS" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
@@ -186,8 +171,6 @@ export class ReviewsController {
 
   /**
    * @name POST /api/:clientId/admin/reviews/delete-all
-   * @description Permanently deletes every review of `:clientId`. A separate
-   *   route (rather than an empty `ids`) so it can never happen by accident.
    * @returns {Response} 200 - { deleted: number }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }

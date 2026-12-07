@@ -22,20 +22,12 @@ import { ReviewErrors } from "./errors.ts";
 
 type ReviewRow = typeof reviews.$inferSelect;
 
-function isValidClientId(id: string): boolean {
-  return (
-    id.length >= CLIENT_LIMITS.id.min &&
-    id.length <= CLIENT_LIMITS.id.max &&
-    CLIENT_LIMITS.id.pattern.test(id)
-  );
-}
-
 export class ReviewService {
   static async create(
     clientId: string,
     input: CreateReviewInput
   ): Promise<Result> {
-    if (!isValidClientId(clientId)) {
+    if (!ReviewService.isValidClientId(clientId)) {
       return fail(ReviewErrors.ClientNotFound, `client ${clientId} not found`);
     }
 
@@ -60,7 +52,7 @@ export class ReviewService {
     clientId: string,
     query: ListReviewsQuery
   ): Promise<Result<ReviewPageDto>> {
-    if (!isValidClientId(clientId)) {
+    if (!ReviewService.isValidClientId(clientId)) {
       return ok({
         items: [],
         page: query.page,
@@ -72,7 +64,6 @@ export class ReviewService {
 
     const where = ReviewService.buildFilter(clientId, query.q);
 
-    // Out-of-range pages simply return no rows, so both queries can run together.
     const [[{ total }], rows] = await Promise.all([
       db.select({ total: count() }).from(reviews).where(where),
       db
@@ -97,7 +88,7 @@ export class ReviewService {
     clientId: string,
     id: ReviewIdParam["id"]
   ): Promise<Result<ReviewDto>> {
-    if (!isValidClientId(clientId)) {
+    if (!ReviewService.isValidClientId(clientId)) {
       return fail(
         ReviewErrors.ReviewNotFound,
         `review ${id} not found for client ${clientId}`
@@ -119,13 +110,11 @@ export class ReviewService {
     return ok(ReviewService.toReview(row));
   }
 
-  // Reviews are hard-deleted (unlike admins, there is nothing to audit or
-  // revoke). Unknown ids are not an error: the result is just a smaller count.
   static async deleteByIds(
     clientId: string,
     ids: DeleteReviewsInput["ids"]
   ): Promise<Result<{ deleted: number }>> {
-    if (!isValidClientId(clientId)) {
+    if (!ReviewService.isValidClientId(clientId)) {
       return ok({ deleted: 0 });
     }
 
@@ -140,7 +129,7 @@ export class ReviewService {
   static async deleteAll(
     clientId: string
   ): Promise<Result<{ deleted: number }>> {
-    if (!isValidClientId(clientId)) {
+    if (!ReviewService.isValidClientId(clientId)) {
       return ok({ deleted: 0 });
     }
 
@@ -152,6 +141,14 @@ export class ReviewService {
     return ok({ deleted: deleted.length });
   }
 
+  private static isValidClientId(id: string): boolean {
+    return (
+      id.length >= CLIENT_LIMITS.id.min &&
+      id.length <= CLIENT_LIMITS.id.max &&
+      CLIENT_LIMITS.id.pattern.test(id)
+    );
+  }
+
   private static buildFilter(
     clientId: string,
     search?: string
@@ -159,7 +156,6 @@ export class ReviewService {
     const inClient = eq(reviews.clientId, clientId);
     if (!search) return inClient;
 
-    // Escape LIKE wildcards so the search is a literal substring match.
     const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
     return and(
       inClient,
