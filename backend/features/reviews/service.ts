@@ -27,10 +27,6 @@ export class ReviewService {
     clientId: string,
     input: CreateReviewInput
   ): Promise<Result> {
-    if (!ReviewService.isValidClientId(clientId)) {
-      return fail(ReviewErrors.ClientNotFound, `client ${clientId} not found`);
-    }
-
     const [client] = await db
       .select({ isActive: clients.isActive })
       .from(clients)
@@ -52,16 +48,6 @@ export class ReviewService {
     clientId: string,
     query: ListReviewsQuery
   ): Promise<Result<ReviewPageDto>> {
-    if (!ReviewService.isValidClientId(clientId)) {
-      return ok({
-        items: [],
-        page: query.page,
-        perPage: query.perPage,
-        total: 0,
-        totalPages: 0,
-      });
-    }
-
     const where = ReviewService.buildFilter(clientId, query.q);
 
     const [[{ total }], rows] = await Promise.all([
@@ -88,13 +74,6 @@ export class ReviewService {
     clientId: string,
     id: ReviewIdParam["id"]
   ): Promise<Result<ReviewDto>> {
-    if (!ReviewService.isValidClientId(clientId)) {
-      return fail(
-        ReviewErrors.ReviewNotFound,
-        `review ${id} not found for client ${clientId}`
-      );
-    }
-
     const [row] = await db
       .select()
       .from(reviews)
@@ -114,10 +93,6 @@ export class ReviewService {
     clientId: string,
     ids: DeleteReviewsInput["ids"]
   ): Promise<Result<{ deleted: number }>> {
-    if (!ReviewService.isValidClientId(clientId)) {
-      return ok({ deleted: 0 });
-    }
-
     const deleted = await db
       .delete(reviews)
       .where(and(eq(reviews.clientId, clientId), inArray(reviews.id, ids)))
@@ -129,24 +104,12 @@ export class ReviewService {
   static async deleteAll(
     clientId: string
   ): Promise<Result<{ deleted: number }>> {
-    if (!ReviewService.isValidClientId(clientId)) {
-      return ok({ deleted: 0 });
-    }
-
     const deleted = await db
       .delete(reviews)
       .where(eq(reviews.clientId, clientId))
       .returning({ id: reviews.id });
 
     return ok({ deleted: deleted.length });
-  }
-
-  private static isValidClientId(id: string): boolean {
-    return (
-      id.length >= CLIENT_LIMITS.id.min &&
-      id.length <= CLIENT_LIMITS.id.max &&
-      CLIENT_LIMITS.id.pattern.test(id)
-    );
   }
 
   private static buildFilter(

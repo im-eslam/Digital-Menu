@@ -160,10 +160,6 @@ class MenuRepository {
   }
 }
 
-/**
- * Fills an empty `MenuDto` one section at a time. Each method maps one
- * table's rows into the DTO and does nothing else.
- */
 class MenuAssembler {
   static fillConfig(menu: MenuDto, config: ConfigRow): void {
     menu.updatedAt = config.updatedAt.toISOString();
@@ -275,8 +271,12 @@ class MenuAssembler {
 
 export class MenuService {
   static async getMenu(clientId: string): Promise<Result<MenuDto>> {
-    if (!MenuService.isValidClientId(clientId)) {
+    const client = await MenuRepository.findClient(clientId);
+    if (!client) {
       return fail(MenuErrors.ClientNotFound, `client ${clientId} not found`);
+    }
+    if (!client.isActive) {
+      return fail(MenuErrors.ClientInactive, `client ${clientId} inactive`);
     }
 
     const menu: MenuDto = {
@@ -290,14 +290,6 @@ export class MenuService {
       pairings: [],
     };
 
-    const client = await MenuRepository.findClient(clientId);
-    if (!client) {
-      return fail(MenuErrors.ClientNotFound, `client ${clientId} not found`);
-    }
-    if (!client.isActive) {
-      return fail(MenuErrors.ClientInactive, `client ${clientId} inactive`);
-    }
-
     const config = await MenuRepository.findConfig(clientId);
     if (!config) {
       return fail(
@@ -305,7 +297,6 @@ export class MenuService {
         `menu config not found for client ${clientId}`
       );
     }
-
     const [
       categories,
       products,
@@ -339,13 +330,5 @@ export class MenuService {
     MenuAssembler.fillPairings(menu, pairings, pairingItems);
 
     return ok(menu);
-  }
-
-  private static isValidClientId(id: string): boolean {
-    return (
-      id.length >= CLIENT_LIMITS.id.min &&
-      id.length <= CLIENT_LIMITS.id.max &&
-      CLIENT_LIMITS.id.pattern.test(id)
-    );
   }
 }
