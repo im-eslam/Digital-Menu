@@ -64,6 +64,20 @@
       "when": 1796614979203,
       "tag": "0008_menu_client_id",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796615963137,
+      "tag": "0009_menu_fk_to_config",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796616324002,
+      "tag": "0010_menu_product_is_single_price",
+      "breakpoints": true
     }
   ]
 }

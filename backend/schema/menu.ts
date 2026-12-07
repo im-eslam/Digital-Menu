@@ -14,7 +14,6 @@ import {
 import { CLIENT_LIMITS, clients } from "./clients.ts";
 
 export const AVAILABILITY = ["in_stock", "out_of_stock"] as const;
-export const PRICING_TYPE = ["single", "multiple"] as const;
 export const BADGES = ["new", "top"] as const;
 
 export const MENU_LIMITS = {
@@ -63,7 +62,7 @@ export const menuCategories = pgTable(
 
     clientId: varchar("client_id", { length: CLIENT_LIMITS.id.max })
       .notNull()
-      .references(() => clients.id, {
+      .references(() => menuConfig.clientId, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),
@@ -83,7 +82,7 @@ export const menuProducts = pgTable(
 
     clientId: varchar("client_id", { length: CLIENT_LIMITS.id.max })
       .notNull()
-      .references(() => clients.id, {
+      .references(() => menuConfig.clientId, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),
@@ -109,9 +108,7 @@ export const menuProducts = pgTable(
 
     badge: varchar("badge", { length: 20, enum: BADGES }),
 
-    pricingType: varchar("pricing_type", { length: 20, enum: PRICING_TYPE })
-      .notNull()
-      .default(PRICING_TYPE[0]),
+    isSinglePrice: boolean("is_single_price").notNull().default(true),
 
     sortOrder: integer("sort_order").notNull().default(0),
   },
@@ -119,7 +116,6 @@ export const menuProducts = pgTable(
     index("ix_menu_products_client").on(t.clientId, t.sortOrder),
     index("ix_menu_products_category").on(t.categoryId, t.sortOrder),
     enumCheck("ck_menu_products_availability", t.availability, AVAILABILITY),
-    enumCheck("ck_menu_products_pricing_type", t.pricingType, PRICING_TYPE),
     enumCheck("ck_menu_products_badge", t.badge, BADGES),
   ]
 );
@@ -131,7 +127,7 @@ export const menuAddons = pgTable(
 
     clientId: varchar("client_id", { length: CLIENT_LIMITS.id.max })
       .notNull()
-      .references(() => clients.id, {
+      .references(() => menuConfig.clientId, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),
@@ -149,7 +145,7 @@ export const menuSignatures = pgTable(
   {
     clientId: varchar("client_id", { length: CLIENT_LIMITS.id.max })
       .notNull()
-      .references(() => clients.id, {
+      .references(() => menuConfig.clientId, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),
@@ -173,7 +169,7 @@ export const menuPairings = pgTable(
 
     clientId: varchar("client_id", { length: CLIENT_LIMITS.id.max })
       .notNull()
-      .references(() => clients.id, {
+      .references(() => menuConfig.clientId, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),

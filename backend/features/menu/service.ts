@@ -31,10 +31,6 @@ type SignatureRow = typeof menuSignatures.$inferSelect;
 type PairingRow = typeof menuPairings.$inferSelect;
 type PairingItemRow = typeof pairingItems.$inferSelect;
 
-/**
- * Pure data access: one method per table, each returning that table's plain
- * rows for one client, already in display order.
- */
 class MenuRepository {
   static async findClient(clientId: string): Promise<ClientRow | null> {
     const [row] = await db
@@ -199,6 +195,7 @@ class MenuAssembler {
         image: row.image,
         availability: row.availability,
         badge: row.badge,
+        isSinglePrice: row.isSinglePrice,
         prices: [],
         addOns: [],
         oftenOrderedWith: [],
