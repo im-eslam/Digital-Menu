@@ -3,7 +3,6 @@ import { alias } from "drizzle-orm/pg-core";
 import { fail, ok, type Result } from "../../common/results.ts";
 import { db } from "../../db.ts";
 import {
-  CLIENT_LIMITS,
   clients,
   menuAddons,
   menuCategories,
