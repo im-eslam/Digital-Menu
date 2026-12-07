@@ -162,12 +162,8 @@
           "name": "admin_users_client_id_clients_id_fk",
           "tableFrom": "admin_users",
           "tableTo": "clients",
-          "columnsFrom": [
-            "client_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["client_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -272,12 +268,8 @@
           "name": "reviews_client_slug_clients_id_fk",
           "tableFrom": "reviews",
           "tableTo": "clients",
-          "columnsFrom": [
-            "client_slug"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["client_slug"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -356,12 +348,8 @@
           "name": "menu_addons_client_slug_clients_id_fk",
           "tableFrom": "menu_addons",
           "tableTo": "clients",
-          "columnsFrom": [
-            "client_slug"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["client_slug"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -447,12 +435,8 @@
           "name": "menu_categories_client_slug_clients_id_fk",
           "tableFrom": "menu_categories",
           "tableTo": "clients",
-          "columnsFrom": [
-            "client_slug"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["client_slug"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -513,12 +497,8 @@
           "name": "menu_config_client_slug_clients_id_fk",
           "tableFrom": "menu_config",
           "tableTo": "clients",
-          "columnsFrom": [
-            "client_slug"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["client_slug"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -615,12 +595,8 @@
           "name": "menu_pairings_client_slug_clients_id_fk",
           "tableFrom": "menu_pairings",
           "tableTo": "clients",
-          "columnsFrom": [
-            "client_slug"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["client_slug"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -778,12 +754,8 @@
           "name": "menu_products_client_slug_clients_id_fk",
           "tableFrom": "menu_products",
           "tableTo": "clients",
-          "columnsFrom": [
-            "client_slug"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["client_slug"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         },
@@ -791,12 +763,8 @@
           "name": "menu_products_category_id_menu_categories_id_fk",
           "tableFrom": "menu_products",
           "tableTo": "menu_categories",
-          "columnsFrom": [
-            "category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["category_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -872,12 +840,8 @@
           "name": "menu_signatures_client_slug_clients_id_fk",
           "tableFrom": "menu_signatures",
           "tableTo": "clients",
-          "columnsFrom": [
-            "client_slug"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["client_slug"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         },
@@ -885,12 +849,8 @@
           "name": "menu_signatures_product_id_menu_products_id_fk",
           "tableFrom": "menu_signatures",
           "tableTo": "menu_products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -931,12 +891,8 @@
           "name": "pairing_items_pairing_id_menu_pairings_id_fk",
           "tableFrom": "pairing_items",
           "tableTo": "menu_pairings",
-          "columnsFrom": [
-            "pairing_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["pairing_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         },
@@ -944,12 +900,8 @@
           "name": "pairing_items_product_id_menu_products_id_fk",
           "tableFrom": "pairing_items",
           "tableTo": "menu_products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -957,10 +909,7 @@
       "compositePrimaryKeys": {
         "pairing_items_pairing_id_product_id_pk": {
           "name": "pairing_items_pairing_id_product_id_pk",
-          "columns": [
-            "pairing_id",
-            "product_id"
-          ]
+          "columns": ["pairing_id", "product_id"]
         }
       },
       "uniqueConstraints": {},
@@ -1066,12 +1015,8 @@
           "name": "price_options_product_id_menu_products_id_fk",
           "tableFrom": "price_options",
           "tableTo": "menu_products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -1124,12 +1069,8 @@
           "name": "product_addons_product_id_menu_products_id_fk",
           "tableFrom": "product_addons",
           "tableTo": "menu_products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         },
@@ -1137,12 +1078,8 @@
           "name": "product_addons_addon_id_menu_addons_id_fk",
           "tableFrom": "product_addons",
           "tableTo": "menu_addons",
-          "columnsFrom": [
-            "addon_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["addon_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -1150,10 +1087,7 @@
       "compositePrimaryKeys": {
         "product_addons_product_id_addon_id_pk": {
           "name": "product_addons_product_id_addon_id_pk",
-          "columns": [
-            "product_id",
-            "addon_id"
-          ]
+          "columns": ["product_id", "addon_id"]
         }
       },
       "uniqueConstraints": {},
@@ -1191,12 +1125,8 @@
           "name": "product_related_product_id_menu_products_id_fk",
           "tableFrom": "product_related",
           "tableTo": "menu_products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         },
@@ -1204,12 +1134,8 @@
           "name": "product_related_related_product_id_menu_products_id_fk",
           "tableFrom": "product_related",
           "tableTo": "menu_products",
-          "columnsFrom": [
-            "related_product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["related_product_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -1217,10 +1143,7 @@
       "compositePrimaryKeys": {
         "product_related_product_id_related_product_id_pk": {
           "name": "product_related_product_id_related_product_id_pk",
-          "columns": [
-            "product_id",
-            "related_product_id"
-          ]
+          "columns": ["product_id", "related_product_id"]
         }
       },
       "uniqueConstraints": {},

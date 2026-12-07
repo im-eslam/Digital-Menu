@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { except } from "hono/combine";
 import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { requestId } from "hono/request-id";
@@ -32,10 +33,16 @@ app.use(
 
 app.use(
   "/api/*",
-  bodyLimit({
-    maxSize: 1 * 1024 * 1024,
-    onError: (c) => handleResult(c, fail(GLOBAL_ERRORS.PayloadTooLarge)),
-  })
+  except(
+    [
+      "/api/:clientId/admin/menu/config/image",
+      "/api/:clientId/admin/menu/products/:id/image",
+    ],
+    bodyLimit({
+      maxSize: 1 * 1024 * 1024,
+      onError: (c) => handleResult(c, fail(GLOBAL_ERRORS.PayloadTooLarge)),
+    })
+  )
 );
 
 app.use("/api/:clientId/menu", compress());

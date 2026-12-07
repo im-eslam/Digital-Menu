@@ -71,3 +71,11 @@ export interface MenuDto {
   signatures: number[];
   pairings: MenuPairingDto[];
 }
+
+export interface MenuConfigDto {
+  currency: string;
+  popupEnabled: boolean;
+  popupImage: string | null;
+  popupDelaySeconds: number;
+  updatedAt: string;
+}
