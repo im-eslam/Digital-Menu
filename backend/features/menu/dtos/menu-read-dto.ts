@@ -3,70 +3,77 @@ import type { AVAILABILITY, BADGES } from "../../../schema/menu.ts";
 export type Availability = (typeof AVAILABILITY)[number];
 export type Badge = (typeof BADGES)[number];
 
-export interface LocalizedText {
-  readonly en: string;
-  readonly ar: string;
-}
-export interface NullableLocalizedText {
-  readonly en: string | null;
-  readonly ar: string | null;
+export interface MenuTextDto {
+  en: string;
+  ar: string;
 }
 
+/** One row of `price_options`. `name` is null for a single-price product. */
 export interface MenuPriceDto {
-  readonly price: number;
-  readonly discount: number;
-  readonly final: number;
-}
-export interface MenuPriceOptionDto {
-  readonly id: number;
-  readonly name: NullableLocalizedText | null;
-  readonly pricing: MenuPriceDto;
+  id: number;
+  name: MenuTextDto | null;
+  price: number;
+  discount: number;
+  final: number;
 }
 
+/** One row of `menu_addons`, shared by every product that offers it. */
+export interface MenuAddOnDto {
+  id: number;
+  name: MenuTextDto;
+  price: number;
+}
+
+/** One row of `product_addons`: an add-on id plus the per-product flag. */
 export interface MenuProductAddOnDto {
-  readonly id: number;
-  readonly name: LocalizedText;
-  readonly price: number;
-  readonly isBaristaWay: boolean;
+  id: number;
+  isBaristaWay: boolean;
 }
 
 export interface MenuProductDto {
-  readonly id: number;
-  readonly categoryId: number;
-  readonly name: LocalizedText;
-  readonly description: LocalizedText;
-  readonly image: string;
-  readonly availability: Availability;
-  readonly badge: Badge | null;
-  readonly pricing: readonly MenuPriceOptionDto[];
-  readonly addOns: readonly MenuProductAddOnDto[];
-  readonly oftenOrderedWith: readonly number[];
+  id: number;
+  categoryId: number;
+  name: MenuTextDto;
+  description: MenuTextDto;
+  image: string;
+  availability: Availability;
+  badge: Badge | null;
+  prices: MenuPriceDto[];
+  addOns: MenuProductAddOnDto[];
+  oftenOrderedWith: number[];
 }
 
 export interface MenuCategoryDto {
-  readonly id: number;
-  readonly name: LocalizedText;
-  readonly products: readonly number[];
+  id: number;
+  name: MenuTextDto;
+  products: number[];
 }
 
 export interface MenuPairingDto {
-  readonly id: number;
-  readonly items: readonly number[];
-  readonly pricing: MenuPriceDto;
+  id: number;
+  items: number[];
+  price: number;
+  discount: number;
+  final: number;
 }
 
 export interface MenuPopupDto {
-  readonly enabled: boolean;
-  readonly image: string | null;
-  readonly delaySeconds: number;
+  enabled: boolean;
+  image: string | null;
+  delaySeconds: number;
 }
 
+/**
+ * Every cross-reference is a plain id; resolve it by indexing
+ * `products[id]` or `addOns[id]`.
+ */
 export interface MenuDto {
-  readonly updatedAt: string;
-  readonly currency: string;
-  readonly categories: readonly MenuCategoryDto[];
-  readonly products: Readonly<Record<number, MenuProductDto>>;
-  readonly signatures: readonly number[];
-  readonly pairings: readonly MenuPairingDto[];
-  readonly popup: MenuPopupDto;
+  updatedAt: string;
+  currency: string;
+  popup: MenuPopupDto;
+  categories: MenuCategoryDto[];
+  products: Record<number, MenuProductDto>;
+  addOns: Record<number, MenuAddOnDto>;
+  signatures: number[];
+  pairings: MenuPairingDto[];
 }
