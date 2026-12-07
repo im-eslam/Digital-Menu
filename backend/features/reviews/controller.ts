@@ -119,7 +119,7 @@ export class ReviewsController {
    * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
-   * @returns {Response} 404 - { errorCode: "REVIEW_NOT_FOUND" } (also when the review belongs to another client)
+   * @returns {Response} 404 - { errorCode: "REVIEW_NOT_FOUND" }
    */
   static async getById(c: ReviewContext): Promise<Response> {
     const parsed = Validation.parse(

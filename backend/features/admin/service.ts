@@ -19,6 +19,18 @@ export type AdminRow = typeof adminUsers.$inferSelect;
 
 const PG_UNIQUE_VIOLATION = "23505";
 
+type TokenOutcome =
+  | {
+      readonly ok: true;
+      readonly adminId: number;
+      readonly clientId: string | null;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: "missing_token" | "expired" | "invalid";
+      readonly cause?: unknown;
+    };
+
 class AdminRepository {
   static async isClientActive(clientId: string): Promise<boolean> {
     const [row] = await db
@@ -70,18 +82,6 @@ class AdminRepository {
     return row ?? null;
   }
 }
-
-type TokenOutcome =
-  | {
-      readonly ok: true;
-      readonly adminId: number;
-      readonly clientId: string | null;
-    }
-  | {
-      readonly ok: false;
-      readonly reason: "missing_token" | "expired" | "invalid";
-      readonly cause?: unknown;
-    };
 
 class AdminToken {
   private static readonly TOKEN_TTL_SECONDS = 2 * 60 * 60;
