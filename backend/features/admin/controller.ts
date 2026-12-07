@@ -3,6 +3,7 @@ import { createMiddleware } from "hono/factory";
 import { handleResult } from "../../common/controller.ts";
 import { fail, ok, type Result } from "../../common/results.ts";
 import { Validation } from "../../common/validation.ts";
+import { rateLimit } from "../../middleware/limiter.ts";
 import {
   loginInputSchema,
   updateAdminInputSchema,
@@ -18,6 +19,8 @@ type AdminContextEnv = {
 
 type AdminContext = Context<AdminContextEnv, "/:clientId/*">;
 
+const LOGIN_RATE_LIMIT = { windowMs: 15 * 60 * 1000, limit: 10 };
+
 /**
  * @module AdminController
  * @returns {Response} 404 - { errorCode: "GLOBAL_NOT_FOUND" }
@@ -27,7 +30,11 @@ type AdminContext = Context<AdminContextEnv, "/:clientId/*">;
 export class AdminController {
   static routes(): Hono<AdminContextEnv> {
     const router = new Hono<AdminContextEnv>();
-    router.post("/:clientId/admin/login", AdminController.login);
+    router.post(
+      "/:clientId/admin/login",
+      rateLimit(LOGIN_RATE_LIMIT),
+      AdminController.login
+    );
     router.post("/:clientId/admin/logout", AdminController.logout);
     router.get(
       "/:clientId/admin/me",
@@ -64,6 +71,7 @@ export class AdminController {
    * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "INVALID_CREDENTIALS" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   * @returns {Response} 429 - { errorCode: "GLOBAL_TOO_MANY_REQUESTS" }
    */
   static async login(c: AdminContext): Promise<Response> {
     const body = await AdminController.readJsonBody(c);
