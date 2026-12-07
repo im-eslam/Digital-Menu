@@ -19,12 +19,44 @@ import type {
   MenuCategoryDto,
   MenuDto,
   MenuPairingDto,
-  MenuPopupDto,
   MenuPriceOptionDto,
   MenuProductAddOnDto,
   MenuProductDto,
 } from "./dtos/menu-read-dto.ts";
 import { MenuErrors } from "./errors.ts";
+
+export type MenuConfigRow = typeof menuConfig.$inferSelect;
+
+export interface ClientConfigRow {
+  readonly isActive: boolean;
+  readonly config: MenuConfigRow | null;
+}
+
+type ProductRow = Awaited<
+  ReturnType<typeof MenuRepository.listProducts>
+>[number];
+type PriceOptionRow = Awaited<
+  ReturnType<typeof MenuRepository.listPriceOptions>
+>[number];
+type AddOnRow = Awaited<ReturnType<typeof MenuRepository.listAddOns>>[number];
+type RelatedRow = Awaited<
+  ReturnType<typeof MenuRepository.listRelated>
+>[number];
+type PairingRow = Awaited<
+  ReturnType<typeof MenuRepository.listPairings>
+>[number];
+type CategoryRow = Awaited<
+  ReturnType<typeof MenuRepository.listCategories>
+>[number];
+
+interface MenuRows {
+  readonly categories: CategoryRow[];
+  readonly products: ProductRow[];
+  readonly priceOptions: PriceOptionRow[];
+  readonly addOns: AddOnRow[];
+  readonly related: RelatedRow[];
+  readonly pairings: PairingRow[];
+}
 
 function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const items = map.get(key);
@@ -35,230 +67,87 @@ function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   }
 }
 
-class MenuReader {
-  static async readVerifiedConfig(clientId: string): Promise<
-    Result<{
-      updatedAt: string;
-      currency: string;
-      popup: MenuPopupDto;
-    }>
-  > {
-    if (!clientId || clientId.includes("\0")) {
-      return fail(MenuErrors.ClientNotFound, "invalid client slug");
-    }
-
+/**
+ * Pure data access. Every list is already restricted to `clientId` on every
+ * table it touches, so nothing from another client can leak into the result.
+ */
+class MenuRepository {
+  static async findClientWithConfig(
+    clientId: string
+  ): Promise<ClientConfigRow | null> {
     const [row] = await db
-      .select({
-        isActive: clients.isActive,
-        config: menuConfig,
-      })
+      .select({ isActive: clients.isActive, config: menuConfig })
       .from(clients)
-      .leftJoin(menuConfig, eq(menuConfig.clientSlug, clients.id))
+      .leftJoin(menuConfig, eq(menuConfig.clientId, clients.id))
       .where(eq(clients.id, clientId))
       .limit(1);
 
-    if (!row) {
-      return fail(MenuErrors.ClientNotFound, `client ${clientId} not found`);
-    }
-    if (!row.isActive) {
-      return fail(MenuErrors.ClientInactive, `client ${clientId} inactive`);
-    }
-    if (!row.config) {
-      return fail(
-        MenuErrors.MenuNotFound,
-        `menu config not found for client ${clientId}`
-      );
-    }
-
-    return ok({
-      updatedAt: row.config.updatedAt.toISOString(),
-      currency: row.config.currency,
-      popup: {
-        enabled: row.config.popupEnabled,
-        image: row.config.popupImage,
-        delaySeconds: row.config.popupDelaySeconds,
-      },
-    });
+    return row ?? null;
   }
 
-  static async readCatalog(clientSlug: string): Promise<{
-    products: Record<number, MenuProductDto>;
-    categories: MenuCategoryDto[];
-  }> {
-    const [
-      categoryRows,
-      productRows,
-      pricingByProduct,
-      addOnsByProduct,
-      relatedByProduct,
-    ] = await Promise.all([
-      db
-        .select({
-          id: menuCategories.id,
-          name: {
-            en: menuCategories.nameEn,
-            ar: menuCategories.nameAr,
-          },
-        })
-        .from(menuCategories)
-        .where(eq(menuCategories.clientSlug, clientSlug))
-        .orderBy(asc(menuCategories.sortOrder), asc(menuCategories.id)),
-      db
-        .select({
-          id: menuProducts.id,
-          categoryId: menuProducts.categoryId,
-          name: {
-            en: menuProducts.nameEn,
-            ar: menuProducts.nameAr,
-          },
-          description: {
-            en: menuProducts.descriptionEn,
-            ar: menuProducts.descriptionAr,
-          },
-          image: menuProducts.image,
-          availability: menuProducts.availability,
-          badge: menuProducts.badge,
-        })
-        .from(menuProducts)
-        .where(eq(menuProducts.clientSlug, clientSlug))
-        .orderBy(asc(menuProducts.sortOrder), asc(menuProducts.id)),
-      MenuReader.readPricingByProduct(clientSlug),
-      MenuReader.readAddOnsByProduct(clientSlug),
-      MenuReader.readRelatedByProduct(clientSlug),
-    ]);
-
-    const validProductIds = new Set(productRows.map((row) => row.id));
-    const productIdsByCategory = new Map<number, number[]>();
-    const products: Record<number, MenuProductDto> = {};
-
-    for (const { categoryId, ...product } of productRows) {
-      products[product.id] = {
-        ...product,
-        pricing: pricingByProduct.get(product.id) ?? [],
-        addOns: addOnsByProduct.get(product.id) ?? [],
-        oftenOrderedWith: (relatedByProduct.get(product.id) ?? []).filter(
-          (id) => validProductIds.has(id)
-        ),
-      };
-      pushTo(productIdsByCategory, categoryId, product.id);
-    }
-
-    const categories: MenuCategoryDto[] = categoryRows.map((row) => ({
-      ...row,
-      products: productIdsByCategory.get(row.id) ?? [],
-    }));
-
-    return { products, categories };
-  }
-
-  static async readPairings(clientSlug: string): Promise<MenuPairingDto[]> {
-    const rows = await db
+  static async listCategories(clientId: string) {
+    return db
       .select({
-        id: menuPairings.id,
-        pricing: {
-          price: menuPairings.price,
-          discount: menuPairings.discount,
-          final: menuPairings.final,
-        },
-        productId: menuProducts.id,
+        id: menuCategories.id,
+        nameEn: menuCategories.nameEn,
+        nameAr: menuCategories.nameAr,
       })
-      .from(menuPairings)
-      .leftJoin(pairingItems, eq(pairingItems.pairingId, menuPairings.id))
+      .from(menuCategories)
+      .where(eq(menuCategories.clientId, clientId))
+      .orderBy(asc(menuCategories.sortOrder), asc(menuCategories.id));
+  }
+
+  /** Products plus their signature rank (null when not a signature). */
+  static async listProducts(clientId: string) {
+    return db
+      .select({
+        id: menuProducts.id,
+        categoryId: menuProducts.categoryId,
+        nameEn: menuProducts.nameEn,
+        nameAr: menuProducts.nameAr,
+        descriptionEn: menuProducts.descriptionEn,
+        descriptionAr: menuProducts.descriptionAr,
+        image: menuProducts.image,
+        availability: menuProducts.availability,
+        badge: menuProducts.badge,
+        signatureSortOrder: menuSignatures.sortOrder,
+      })
+      .from(menuProducts)
       .leftJoin(
-        menuProducts,
+        menuSignatures,
         and(
-          eq(pairingItems.productId, menuProducts.id),
-          eq(menuProducts.clientSlug, clientSlug)
+          eq(menuSignatures.productId, menuProducts.id),
+          eq(menuSignatures.clientId, clientId)
         )
       )
-      .where(eq(menuPairings.clientSlug, clientSlug))
-      .orderBy(
-        asc(menuPairings.sortOrder),
-        asc(menuPairings.id),
-        asc(pairingItems.sortOrder),
-        asc(pairingItems.productId)
-      );
-
-    const pairingsById = new Map<
-      number,
-      { id: number; items: number[]; pricing: MenuPairingDto["pricing"] }
-    >();
-
-    for (const row of rows) {
-      let pairing = pairingsById.get(row.id);
-      if (!pairing) {
-        pairing = { id: row.id, items: [], pricing: row.pricing };
-        pairingsById.set(row.id, pairing);
-      }
-      if (row.productId !== null) {
-        pairing.items.push(row.productId);
-      }
-    }
-
-    return [...pairingsById.values()];
+      .where(eq(menuProducts.clientId, clientId))
+      .orderBy(asc(menuProducts.sortOrder), asc(menuProducts.id));
   }
 
-  static async readSignatures(clientSlug: string): Promise<number[]> {
-    const rows = await db
-      .select({ productId: menuSignatures.productId })
-      .from(menuSignatures)
-      .innerJoin(menuProducts, eq(menuSignatures.productId, menuProducts.id))
-      .where(
-        and(
-          eq(menuSignatures.clientSlug, clientSlug),
-          eq(menuProducts.clientSlug, clientSlug)
-        )
-      )
-      .orderBy(asc(menuSignatures.sortOrder), asc(menuSignatures.productId));
-
-    return rows.map((row) => row.productId);
-  }
-
-  private static async readPricingByProduct(
-    clientSlug: string
-  ): Promise<Map<number, MenuPriceOptionDto[]>> {
-    const rows = await db
+  static async listPriceOptions(clientId: string) {
+    return db
       .select({
         productId: priceOptions.productId,
         id: priceOptions.id,
         nameEn: priceOptions.nameEn,
         nameAr: priceOptions.nameAr,
-        pricing: {
-          price: priceOptions.price,
-          discount: priceOptions.discount,
-          final: priceOptions.final,
-        },
+        price: priceOptions.price,
+        discount: priceOptions.discount,
+        final: priceOptions.final,
       })
       .from(priceOptions)
       .innerJoin(menuProducts, eq(priceOptions.productId, menuProducts.id))
-      .where(eq(menuProducts.clientSlug, clientSlug))
+      .where(eq(menuProducts.clientId, clientId))
       .orderBy(asc(priceOptions.sortOrder), asc(priceOptions.id));
-
-    const pricingByProduct = new Map<number, MenuPriceOptionDto[]>();
-    for (const row of rows) {
-      pushTo(pricingByProduct, row.productId, {
-        id: row.id,
-        name:
-          row.nameEn === null && row.nameAr === null
-            ? null
-            : { en: row.nameEn, ar: row.nameAr },
-        pricing: row.pricing,
-      });
-    }
-    return pricingByProduct;
   }
 
-  private static async readAddOnsByProduct(
-    clientSlug: string
-  ): Promise<Map<number, MenuProductAddOnDto[]>> {
-    const rows = await db
+  static async listAddOns(clientId: string) {
+    return db
       .select({
         productId: productAddons.productId,
         id: menuAddons.id,
-        name: {
-          en: menuAddons.nameEn,
-          ar: menuAddons.nameAr,
-        },
+        nameEn: menuAddons.nameEn,
+        nameAr: menuAddons.nameAr,
         price: menuAddons.price,
         isBaristaWay: productAddons.isBaristaWay,
       })
@@ -267,25 +156,17 @@ class MenuReader {
       .innerJoin(menuAddons, eq(productAddons.addonId, menuAddons.id))
       .where(
         and(
-          eq(menuProducts.clientSlug, clientSlug),
-          eq(menuAddons.clientSlug, clientSlug)
+          eq(menuProducts.clientId, clientId),
+          eq(menuAddons.clientId, clientId)
         )
       )
       .orderBy(asc(productAddons.sortOrder), asc(menuAddons.id));
-
-    const addOnsByProduct = new Map<number, MenuProductAddOnDto[]>();
-    for (const { productId, ...addon } of rows) {
-      pushTo(addOnsByProduct, productId, addon);
-    }
-    return addOnsByProduct;
   }
 
-  private static async readRelatedByProduct(
-    clientSlug: string
-  ): Promise<Map<number, number[]>> {
+  static async listRelated(clientId: string) {
     const relatedProducts = alias(menuProducts, "related_products");
 
-    const rows = await db
+    return db
       .select({
         productId: productRelated.productId,
         relatedProductId: productRelated.relatedProductId,
@@ -298,55 +179,191 @@ class MenuReader {
       )
       .where(
         and(
-          eq(menuProducts.clientSlug, clientSlug),
-          eq(relatedProducts.clientSlug, clientSlug)
+          eq(menuProducts.clientId, clientId),
+          eq(relatedProducts.clientId, clientId)
         )
       )
       .orderBy(
         asc(productRelated.sortOrder),
         asc(productRelated.relatedProductId)
       );
+  }
+
+  /** One row per pairing item; `productId` is null for a pairing with no valid items. */
+  static async listPairings(clientId: string) {
+    return db
+      .select({
+        id: menuPairings.id,
+        price: menuPairings.price,
+        discount: menuPairings.discount,
+        final: menuPairings.final,
+        productId: menuProducts.id,
+      })
+      .from(menuPairings)
+      .leftJoin(pairingItems, eq(pairingItems.pairingId, menuPairings.id))
+      .leftJoin(
+        menuProducts,
+        and(
+          eq(pairingItems.productId, menuProducts.id),
+          eq(menuProducts.clientId, clientId)
+        )
+      )
+      .where(eq(menuPairings.clientId, clientId))
+      .orderBy(
+        asc(menuPairings.sortOrder),
+        asc(menuPairings.id),
+        asc(pairingItems.sortOrder),
+        asc(pairingItems.productId)
+      );
+  }
+}
+
+/** Pure row -> DTO assembly: no I/O, no decisions about the client. */
+class MenuAssembler {
+  static assemble(config: MenuConfigRow, rows: MenuRows): MenuDto {
+    const pricingByProduct = new Map<number, MenuPriceOptionDto[]>();
+    for (const row of rows.priceOptions) {
+      pushTo(pricingByProduct, row.productId, {
+        id: row.id,
+        name:
+          row.nameEn === null && row.nameAr === null
+            ? null
+            : { en: row.nameEn, ar: row.nameAr },
+        pricing: {
+          price: row.price,
+          discount: row.discount,
+          final: row.final,
+        },
+      });
+    }
+
+    const addOnsByProduct = new Map<number, MenuProductAddOnDto[]>();
+    for (const row of rows.addOns) {
+      pushTo(addOnsByProduct, row.productId, {
+        id: row.id,
+        name: { en: row.nameEn, ar: row.nameAr },
+        price: row.price,
+        isBaristaWay: row.isBaristaWay,
+      });
+    }
 
     const relatedByProduct = new Map<number, number[]>();
-    for (const row of rows) {
+    for (const row of rows.related) {
       pushTo(relatedByProduct, row.productId, row.relatedProductId);
     }
-    return relatedByProduct;
+
+    const products: Record<number, MenuProductDto> = {};
+    const productIdsByCategory = new Map<number, number[]>();
+    const signatures: { id: number; order: number }[] = [];
+
+    for (const row of rows.products) {
+      products[row.id] = {
+        id: row.id,
+        categoryId: row.categoryId,
+        name: { en: row.nameEn, ar: row.nameAr },
+        description: { en: row.descriptionEn, ar: row.descriptionAr },
+        image: row.image,
+        availability: row.availability,
+        badge: row.badge,
+        pricing: pricingByProduct.get(row.id) ?? [],
+        addOns: addOnsByProduct.get(row.id) ?? [],
+        oftenOrderedWith: relatedByProduct.get(row.id) ?? [],
+      };
+      pushTo(productIdsByCategory, row.categoryId, row.id);
+      if (row.signatureSortOrder !== null) {
+        signatures.push({ id: row.id, order: row.signatureSortOrder });
+      }
+    }
+
+    const categories: MenuCategoryDto[] = rows.categories.map((row) => ({
+      id: row.id,
+      name: { en: row.nameEn, ar: row.nameAr },
+      products: productIdsByCategory.get(row.id) ?? [],
+    }));
+
+    const pairingsById = new Map<
+      number,
+      { dto: MenuPairingDto; items: number[] }
+    >();
+    for (const row of rows.pairings) {
+      let entry = pairingsById.get(row.id);
+      if (!entry) {
+        const items: number[] = [];
+        entry = {
+          items,
+          dto: {
+            id: row.id,
+            items,
+            pricing: {
+              price: row.price,
+              discount: row.discount,
+              final: row.final,
+            },
+          },
+        };
+        pairingsById.set(row.id, entry);
+      }
+      if (row.productId !== null) {
+        entry.items.push(row.productId);
+      }
+    }
+    const pairings = [...pairingsById.values()]
+      .filter((entry) => entry.items.length > 0)
+      .map((entry) => entry.dto);
+
+    return {
+      updatedAt: config.updatedAt.toISOString(),
+      currency: config.currency,
+      categories,
+      products,
+      signatures: signatures
+        .sort((a, b) => a.order - b.order || a.id - b.id)
+        .map((s) => s.id),
+      pairings,
+      popup: {
+        enabled: config.popupEnabled,
+        image: config.popupImage,
+        delaySeconds: config.popupDelaySeconds,
+      },
+    };
   }
 }
 
 export class MenuService {
-  static async getMenu(clientSlug: string): Promise<Result<MenuDto>> {
-    const configResult = await MenuReader.readVerifiedConfig(clientSlug);
-    if (!configResult.isSuccess) {
-      return configResult;
+  static async getMenu(clientId: string): Promise<Result<MenuDto>> {
+    const client = await MenuRepository.findClientWithConfig(clientId);
+    if (!client) {
+      return fail(MenuErrors.ClientNotFound, `client ${clientId} not found`);
+    }
+    if (!client.isActive) {
+      return fail(MenuErrors.ClientInactive, `client ${clientId} inactive`);
+    }
+    if (!client.config) {
+      return fail(
+        MenuErrors.MenuNotFound,
+        `menu config not found for client ${clientId}`
+      );
     }
 
-    const [catalog, rawPairings, rawSignatures] = await Promise.all([
-      MenuReader.readCatalog(clientSlug),
-      MenuReader.readPairings(clientSlug),
-      MenuReader.readSignatures(clientSlug),
-    ]);
+    const [categories, products, priceOptionRows, addOns, related, pairings] =
+      await Promise.all([
+        MenuRepository.listCategories(clientId),
+        MenuRepository.listProducts(clientId),
+        MenuRepository.listPriceOptions(clientId),
+        MenuRepository.listAddOns(clientId),
+        MenuRepository.listRelated(clientId),
+        MenuRepository.listPairings(clientId),
+      ]);
 
-    const hasProduct = (id: number): boolean =>
-      Object.hasOwn(catalog.products, id);
-
-    const pairings: MenuPairingDto[] = rawPairings.map((pairing) => ({
-      ...pairing,
-      items: pairing.items.filter(hasProduct),
-    }));
-    const signatures = rawSignatures.filter(hasProduct);
-
-    const { updatedAt, currency, popup } = configResult.value;
-
-    return ok({
-      updatedAt,
-      currency,
-      products: catalog.products,
-      categories: catalog.categories,
-      signatures,
-      pairings,
-      popup,
-    });
+    return ok(
+      MenuAssembler.assemble(client.config, {
+        categories,
+        products,
+        priceOptions: priceOptionRows,
+        addOns,
+        related,
+        pairings,
+      })
+    );
   }
 }

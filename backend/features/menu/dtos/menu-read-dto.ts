@@ -32,6 +32,7 @@ export interface MenuProductAddOnDto {
 
 export interface MenuProductDto {
   readonly id: number;
+  readonly categoryId: number;
   readonly name: LocalizedText;
   readonly description: LocalizedText;
   readonly image: string;

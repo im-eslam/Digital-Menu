@@ -40,7 +40,7 @@ function enumCheck(
 }
 
 export const menuConfig = pgTable("menu_config", {
-  clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.id.max })
+  clientId: varchar("client_id", { length: CLIENT_LIMITS.id.max })
     .primaryKey()
     .references(() => clients.id, {
       onDelete: "cascade",
@@ -61,7 +61,7 @@ export const menuCategories = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.id.max })
+    clientId: varchar("client_id", { length: CLIENT_LIMITS.id.max })
       .notNull()
       .references(() => clients.id, {
         onDelete: "cascade",
@@ -73,7 +73,7 @@ export const menuCategories = pgTable(
 
     sortOrder: integer("sort_order").notNull().default(0),
   },
-  (t) => [index("ix_menu_categories_client").on(t.clientSlug, t.sortOrder)]
+  (t) => [index("ix_menu_categories_client").on(t.clientId, t.sortOrder)]
 );
 
 export const menuProducts = pgTable(
@@ -81,7 +81,7 @@ export const menuProducts = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.id.max })
+    clientId: varchar("client_id", { length: CLIENT_LIMITS.id.max })
       .notNull()
       .references(() => clients.id, {
         onDelete: "cascade",
@@ -116,7 +116,7 @@ export const menuProducts = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
-    index("ix_menu_products_client").on(t.clientSlug, t.sortOrder),
+    index("ix_menu_products_client").on(t.clientId, t.sortOrder),
     index("ix_menu_products_category").on(t.categoryId, t.sortOrder),
     enumCheck("ck_menu_products_availability", t.availability, AVAILABILITY),
     enumCheck("ck_menu_products_pricing_type", t.pricingType, PRICING_TYPE),
@@ -129,7 +129,7 @@ export const menuAddons = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.id.max })
+    clientId: varchar("client_id", { length: CLIENT_LIMITS.id.max })
       .notNull()
       .references(() => clients.id, {
         onDelete: "cascade",
@@ -141,13 +141,13 @@ export const menuAddons = pgTable(
 
     price: integer("price").notNull(),
   },
-  (t) => [index("ix_menu_addons_client").on(t.clientSlug)]
+  (t) => [index("ix_menu_addons_client").on(t.clientId)]
 );
 
 export const menuSignatures = pgTable(
   "menu_signatures",
   {
-    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.id.max })
+    clientId: varchar("client_id", { length: CLIENT_LIMITS.id.max })
       .notNull()
       .references(() => clients.id, {
         onDelete: "cascade",
@@ -163,7 +163,7 @@ export const menuSignatures = pgTable(
 
     sortOrder: integer("sort_order").notNull().default(0),
   },
-  (t) => [index("ix_menu_signatures_client").on(t.clientSlug, t.sortOrder)]
+  (t) => [index("ix_menu_signatures_client").on(t.clientId, t.sortOrder)]
 );
 
 export const menuPairings = pgTable(
@@ -171,7 +171,7 @@ export const menuPairings = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    clientSlug: varchar("client_slug", { length: CLIENT_LIMITS.id.max })
+    clientId: varchar("client_id", { length: CLIENT_LIMITS.id.max })
       .notNull()
       .references(() => clients.id, {
         onDelete: "cascade",
@@ -187,7 +187,7 @@ export const menuPairings = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
-    index("ix_menu_pairings_client").on(t.clientSlug, t.sortOrder),
+    index("ix_menu_pairings_client").on(t.clientId, t.sortOrder),
     check("ck_menu_pairings_discount_valid", sql`${t.discount} <= ${t.price}`),
   ]
 );
