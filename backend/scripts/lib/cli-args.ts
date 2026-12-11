@@ -6,17 +6,17 @@ export interface CommandSpec {
   readonly options: ParseArgsOptionsConfig;
 }
 
-export interface ParsedCommand {
-  readonly command: string;
-  readonly positionals: string[];
-  readonly values: Record<string, string | boolean | undefined>;
-}
-
 export interface CliParseExitCodes {
   readonly noCommand: number;
   readonly invalidOptions: number;
   readonly unknownCommand: number;
   readonly wrongArguments: number;
+}
+
+export interface ParsedCommand {
+  readonly command: string;
+  readonly positionals: string[];
+  readonly values: Record<string, string | boolean | undefined>;
 }
 
 export function parseCliCommand(

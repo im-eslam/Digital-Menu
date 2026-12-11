@@ -3,17 +3,18 @@ import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import path from "node:path";
 import pg from "pg";
 import { env } from "../lib/env.ts";
-import { parseCliCommand, type CommandSpec } from "./util/cli-args.ts";
-import { ScriptError } from "./util/error-shape.ts";
+import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
+import { ScriptError } from "./lib/error-shape.ts";
 
 setDefaultAutoSelectFamilyAttemptTimeout(2_000);
 
-const USAGE = `npm run db -- <command>
+const USAGE = `npm run script:database -- <command>
 
 Commands:
   help
   generate         Generate a new migration from schema changes (Drizzle Kit)
   migrate          Apply all pending migrations (Drizzle Kit)
+  studio           Open Drizzle Studio in the browser (Drizzle Kit)
   reset [options]  Drop all tables and recreate an empty schema
 
 Options for reset:
@@ -29,6 +30,10 @@ const COMMANDS = {
     options: {},
   },
   migrate: {
+    args: 0,
+    options: {},
+  },
+  studio: {
     args: 0,
     options: {},
   },
@@ -50,7 +55,7 @@ const EXIT_CODE = {
   unexpectedError: 301,
 } as const;
 
-function runDrizzleKit(command: "generate" | "migrate"): void {
+function runDrizzleKit(command: "generate" | "migrate" | "studio"): void {
   const drizzleKitBin = path.resolve("node_modules/drizzle-kit/bin.cjs");
   const timeoutFlag = "--network-family-autoselection-attempt-timeout=2000";
   const nodeOptions = process.env.NODE_OPTIONS?.includes(timeoutFlag)
@@ -61,6 +66,10 @@ function runDrizzleKit(command: "generate" | "migrate"): void {
     stdio: "inherit",
     env: { ...process.env, NODE_OPTIONS: nodeOptions },
   });
+
+  if (result.signal === "SIGINT") {
+    return;
+  }
 
   if (result.status !== 0) {
     throw new ScriptError(
@@ -83,7 +92,9 @@ async function reset(): Promise<void> {
       DROP SCHEMA IF EXISTS public CASCADE;
       CREATE SCHEMA public;
     `);
-    console.log("Done. Run npm run db -- migrate to rebuild the tables.");
+    console.log(
+      "Done. Run npm run script:database -- migrate to rebuild the tables."
+    );
   } finally {
     await client.end();
   }
@@ -105,6 +116,11 @@ async function main(): Promise<number> {
 
     case "migrate": {
       runDrizzleKit("migrate");
+      return EXIT_CODE.success;
+    }
+
+    case "studio": {
+      runDrizzleKit("studio");
       return EXIT_CODE.success;
     }
 
