@@ -5,7 +5,7 @@ import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
-import { handleException, handleResult } from "./common/controller.ts";
+import { handleResult } from "./common/controller.ts";
 import { GLOBAL_ERRORS } from "./common/errors.ts";
 import { fail } from "./common/result.ts";
 import { AdminController } from "./features/admin/controller.ts";
@@ -54,4 +54,6 @@ app.route("/api", ReviewsController.routes());
 app.route("/api", MenuController.routes());
 
 app.notFound((c) => handleResult(c, fail(GLOBAL_ERRORS.NotFound)));
-app.onError((error, c) => handleException(c, error));
+app.onError((error, c) =>
+  handleResult(c, fail(GLOBAL_ERRORS.InternalServerError, error))
+);

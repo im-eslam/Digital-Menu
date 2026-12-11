@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "../db.ts";
+import { db } from "../lib/db.ts";
 import { CLIENT_LIMITS, clients } from "../schema/_index.ts";
 import { parseCliCommand, type CommandSpec } from "./util/cli-args.ts";
 import { ScriptError } from "./util/error-shape.ts";

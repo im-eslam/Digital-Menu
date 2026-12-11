@@ -1,7 +1,7 @@
 import { and, asc, DrizzleQueryError, eq, isNull, sql } from "drizzle-orm";
 import pg from "pg";
 import { z } from "zod";
-import { db } from "../db.ts";
+import { db } from "../lib/db.ts";
 import {
   adminPasswordSchema,
   adminUsernameSchema,

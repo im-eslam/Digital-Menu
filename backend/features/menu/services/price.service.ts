@@ -1,5 +1,5 @@
 import { fail, ok, type Result } from "../../../common/result.ts";
-import { db } from "../../../db.ts";
+import { db } from "../../../lib/db.ts";
 import type { MenuPriceDto } from "../dtos/menu-read-dto.ts";
 import type {
   CreatePriceOptionInput,

@@ -5,7 +5,7 @@ import { JwtTokenExpired } from "hono/utils/jwt/types";
 import pg from "pg";
 import { z } from "zod";
 import { fail, ok, type Result } from "../../common/result.ts";
-import { db } from "../../db.ts";
+import { db } from "../../lib/db.ts";
 import { adminUsers, CLIENT_LIMITS, clients } from "../../schema/_index.ts";
 import { env } from "../../lib/env.ts";
 import type {

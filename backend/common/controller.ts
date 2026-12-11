@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { logger } from "../lib/logger.ts";
-import { GLOBAL_ERRORS, type ErrorCategory } from "./errors.ts";
+import type { ErrorCategory } from "./errors.ts";
 import type { Result } from "./result.ts";
 
 const HTTP_ERROR_STATUS: Record<ErrorCategory, ContentfulStatusCode> = {
@@ -50,17 +50,4 @@ export function handleResult<T>(c: Context, result: Result<T>): Response {
   }
 
   return c.json(result.value, 200);
-}
-
-export function handleException(c: Context, error: unknown): Response {
-  logError(
-    c,
-    HTTP_ERROR_STATUS.InternalServerError,
-    GLOBAL_ERRORS.InternalServerError.code,
-    error
-  );
-  return c.json(
-    { errorCode: GLOBAL_ERRORS.InternalServerError.code },
-    HTTP_ERROR_STATUS.InternalServerError
-  );
 }

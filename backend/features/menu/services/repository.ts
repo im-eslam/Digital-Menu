@@ -9,7 +9,7 @@ import {
   type AnyColumn,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { db } from "../../../db.ts";
+import { db } from "../../../lib/db.ts";
 import {
   clients,
   menuAddons,
