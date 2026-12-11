@@ -1,6 +1,6 @@
 import { Hono, type Context, type Env } from "hono";
 import { handleResult } from "../../../common/controller.ts";
-import { Validation } from "../../../common/validation.ts";
+import { parseInput } from "../../../common/validation.ts";
 import { AdminController } from "../../admin/controller.ts";
 import {
   linkRelatedProductInputSchema,
@@ -54,7 +54,7 @@ export class MenuRelatedController {
    * @returns {Response} 409 - { errorCode: "RELATED_PRODUCT_ALREADY_EXISTS" }
    */
   static async linkRelatedProduct(c: ProductSubContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       productIdParamSchema,
       { productId: c.req.param("productId") },
       MENU_FIELD_ERROR_MAP,
@@ -69,7 +69,7 @@ export class MenuRelatedController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       linkRelatedProductInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -98,7 +98,7 @@ export class MenuRelatedController {
   static async unlinkRelatedProduct(
     c: ProductRelatedIdContext
   ): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       productRelatedParamSchema,
       {
         productId: c.req.param("productId"),
@@ -128,7 +128,7 @@ export class MenuRelatedController {
    * @returns {Response} 404 - { errorCode: "PRODUCT_NOT_FOUND" }
    */
   static async reorderRelatedProducts(c: ProductSubContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       productIdParamSchema,
       { productId: c.req.param("productId") },
       MENU_FIELD_ERROR_MAP,
@@ -143,7 +143,7 @@ export class MenuRelatedController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       reorderRelatedProductsInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,

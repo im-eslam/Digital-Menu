@@ -1,8 +1,8 @@
 import { Hono, type Context, type Env } from "hono";
 import { handleResult } from "../../common/controller.ts";
-import { rateLimit } from "../../middleware/limiter.ts";
+import { rateLimit } from "../../lib/limiter.ts";
 import { fail, ok, type Result } from "../../common/result.ts";
-import { Validation } from "../../common/validation.ts";
+import { parseInput } from "../../common/validation.ts";
 import { AdminController } from "../admin/controller.ts";
 import {
   createReviewInputSchema,
@@ -69,7 +69,7 @@ export class ReviewsController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       createReviewInputSchema,
       body.value,
       REVIEW_FIELD_ERROR_MAP,
@@ -96,7 +96,7 @@ export class ReviewsController {
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
   static async list(c: ClientContext): Promise<Response> {
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       listReviewsQuerySchema,
       c.req.query(),
       REVIEW_FIELD_ERROR_MAP,
@@ -122,7 +122,7 @@ export class ReviewsController {
    * @returns {Response} 404 - { errorCode: "REVIEW_NOT_FOUND" }
    */
   static async getById(c: ReviewContext): Promise<Response> {
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       reviewIdParamSchema,
       { id: c.req.param("id") },
       REVIEW_FIELD_ERROR_MAP,
@@ -152,7 +152,7 @@ export class ReviewsController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       deleteReviewsInputSchema,
       body.value,
       REVIEW_FIELD_ERROR_MAP,

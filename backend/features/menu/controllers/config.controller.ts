@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { handleResult } from "../../../common/controller.ts";
-import { Validation } from "../../../common/validation.ts";
+import { parseInput } from "../../../common/validation.ts";
 import { AdminController } from "../../admin/controller.ts";
 import {
   imageUploadInputSchema,
@@ -65,7 +65,7 @@ export class MenuConfigController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       updateConfigInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -97,7 +97,7 @@ export class MenuConfigController {
       return handleResult(c, form);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       imageUploadInputSchema,
       { file: form.value },
       MENU_FIELD_ERROR_MAP,

@@ -1,7 +1,7 @@
 import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Context } from "hono";
 import { rateLimiter } from "hono-rate-limiter";
-import { env } from "../util/env.ts";
+import { env } from "./env.ts";
 import { handleResult } from "../common/controller.ts";
 import { GLOBAL_ERRORS } from "../common/errors.ts";
 import { fail } from "../common/result.ts";

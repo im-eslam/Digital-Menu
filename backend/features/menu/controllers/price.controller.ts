@@ -1,6 +1,6 @@
 import { Hono, type Context, type Env } from "hono";
 import { handleResult } from "../../../common/controller.ts";
-import { Validation } from "../../../common/validation.ts";
+import { parseInput } from "../../../common/validation.ts";
 import { AdminController } from "../../admin/controller.ts";
 import {
   createPriceOptionInputSchema,
@@ -59,7 +59,7 @@ export class MenuPriceController {
    * @returns {Response} 404 - { errorCode: "PRODUCT_NOT_FOUND" }
    */
   static async createPriceOption(c: ProductSubContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       productIdParamSchema,
       { productId: c.req.param("productId") },
       MENU_FIELD_ERROR_MAP,
@@ -74,7 +74,7 @@ export class MenuPriceController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       createPriceOptionInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -101,7 +101,7 @@ export class MenuPriceController {
    * @returns {Response} 404 - { errorCode: "PRODUCT_NOT_FOUND" | "PRICE_OPTION_NOT_FOUND" }
    */
   static async updatePriceOption(c: PriceOptionIdContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       productChildIdParamSchema,
       {
         productId: c.req.param("productId"),
@@ -119,7 +119,7 @@ export class MenuPriceController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       updatePriceOptionInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -147,7 +147,7 @@ export class MenuPriceController {
    * @returns {Response} 404 - { errorCode: "PRODUCT_NOT_FOUND" | "PRICE_OPTION_NOT_FOUND" }
    */
   static async deletePriceOption(c: PriceOptionIdContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       productChildIdParamSchema,
       {
         productId: c.req.param("productId"),
@@ -177,7 +177,7 @@ export class MenuPriceController {
    * @returns {Response} 404 - { errorCode: "PRODUCT_NOT_FOUND" }
    */
   static async reorderPriceOptions(c: ProductSubContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       productIdParamSchema,
       { productId: c.req.param("productId") },
       MENU_FIELD_ERROR_MAP,
@@ -192,7 +192,7 @@ export class MenuPriceController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       reorderIdsInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,

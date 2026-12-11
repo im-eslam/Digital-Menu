@@ -7,7 +7,7 @@ import { z } from "zod";
 import { fail, ok, type Result } from "../../common/result.ts";
 import { db } from "../../db.ts";
 import { adminUsers, CLIENT_LIMITS, clients } from "../../schema/_index.ts";
-import { env } from "../../util/env.ts";
+import { env } from "../../lib/env.ts";
 import type {
   AdminLoginResponse,
   AdminProfile,

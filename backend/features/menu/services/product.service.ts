@@ -1,6 +1,6 @@
 import { fail, ok, type Result } from "../../../common/result.ts";
 import { db } from "../../../db.ts";
-import { uploadImage } from "../../../util/r2.ts";
+import { uploadImage } from "../../../lib/r2.ts";
 import type { MenuPriceDto, MenuProductDto } from "../dtos/menu-read-dto.ts";
 import type {
   CreateProductInput,

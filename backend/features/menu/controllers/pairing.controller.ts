@@ -1,6 +1,6 @@
 import { Hono, type Context, type Env } from "hono";
 import { handleResult } from "../../../common/controller.ts";
-import { Validation } from "../../../common/validation.ts";
+import { parseInput } from "../../../common/validation.ts";
 import { AdminController } from "../../admin/controller.ts";
 import {
   addPairingItemInputSchema,
@@ -98,7 +98,7 @@ export class MenuPairingController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       createPairingInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -124,7 +124,7 @@ export class MenuPairingController {
    * @returns {Response} 404 - { errorCode: "PAIRING_NOT_FOUND" }
    */
   static async updatePairing(c: PairingIdContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       idParamSchema,
       { id: c.req.param("id") },
       MENU_FIELD_ERROR_MAP,
@@ -139,7 +139,7 @@ export class MenuPairingController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       updatePairingInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -166,7 +166,7 @@ export class MenuPairingController {
    * @returns {Response} 404 - { errorCode: "PAIRING_NOT_FOUND" }
    */
   static async deletePairing(c: PairingIdContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       idParamSchema,
       { id: c.req.param("id") },
       MENU_FIELD_ERROR_MAP,
@@ -197,7 +197,7 @@ export class MenuPairingController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       reorderIdsInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -224,7 +224,7 @@ export class MenuPairingController {
    * @returns {Response} 409 - { errorCode: "PAIRING_ITEM_ALREADY_EXISTS" }
    */
   static async addPairingItem(c: PairingSubContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       idParamSchema,
       { id: c.req.param("id") },
       MENU_FIELD_ERROR_MAP,
@@ -239,7 +239,7 @@ export class MenuPairingController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       addPairingItemInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -266,7 +266,7 @@ export class MenuPairingController {
    * @returns {Response} 404 - { errorCode: "PAIRING_NOT_FOUND" | "PAIRING_ITEM_NOT_FOUND" }
    */
   static async removePairingItem(c: PairingItemIdContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       pairingItemParamSchema,
       {
         id: c.req.param("id"),
@@ -296,7 +296,7 @@ export class MenuPairingController {
    * @returns {Response} 404 - { errorCode: "PAIRING_NOT_FOUND" }
    */
   static async reorderPairingItems(c: PairingSubContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       idParamSchema,
       { id: c.req.param("id") },
       MENU_FIELD_ERROR_MAP,
@@ -311,7 +311,7 @@ export class MenuPairingController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       reorderProductIdsInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,

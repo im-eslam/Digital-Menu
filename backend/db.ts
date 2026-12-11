@@ -1,8 +1,8 @@
 import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { env } from "./util/env.ts";
-import { logger } from "./util/logger.ts";
+import { env } from "./lib/env.ts";
+import { logger } from "./lib/logger.ts";
 
 setDefaultAutoSelectFamilyAttemptTimeout(2_000);
 

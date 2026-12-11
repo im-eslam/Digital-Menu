@@ -1,6 +1,6 @@
 import { Hono, type Context, type Env } from "hono";
 import { handleResult } from "../../../common/controller.ts";
-import { Validation } from "../../../common/validation.ts";
+import { parseInput } from "../../../common/validation.ts";
 import { AdminController } from "../../admin/controller.ts";
 import {
   addSignatureInputSchema,
@@ -73,7 +73,7 @@ export class MenuSignatureController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       addSignatureInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -101,7 +101,7 @@ export class MenuSignatureController {
   static async removeSignature(
     c: SignatureProductIdContext
   ): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       productIdParamSchema,
       { productId: c.req.param("productId") },
       MENU_FIELD_ERROR_MAP,
@@ -132,7 +132,7 @@ export class MenuSignatureController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       reorderProductIdsInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,

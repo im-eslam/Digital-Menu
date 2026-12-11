@@ -1,6 +1,6 @@
 import { Hono, type Context, type Env } from "hono";
 import { handleResult } from "../../../common/controller.ts";
-import { Validation } from "../../../common/validation.ts";
+import { parseInput } from "../../../common/validation.ts";
 import { AdminController } from "../../admin/controller.ts";
 import {
   createCategoryInputSchema,
@@ -75,7 +75,7 @@ export class MenuCategoryController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       createCategoryInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -101,7 +101,7 @@ export class MenuCategoryController {
    * @returns {Response} 404 - { errorCode: "CATEGORY_NOT_FOUND" }
    */
   static async updateCategory(c: CategoryIdContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       idParamSchema,
       { id: c.req.param("id") },
       MENU_FIELD_ERROR_MAP,
@@ -116,7 +116,7 @@ export class MenuCategoryController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       updateCategoryInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -143,7 +143,7 @@ export class MenuCategoryController {
    * @returns {Response} 404 - { errorCode: "CATEGORY_NOT_FOUND" }
    */
   static async deleteCategory(c: CategoryIdContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       idParamSchema,
       { id: c.req.param("id") },
       MENU_FIELD_ERROR_MAP,
@@ -174,7 +174,7 @@ export class MenuCategoryController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       reorderIdsInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,

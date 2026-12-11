@@ -12,7 +12,7 @@ import { AdminController } from "./features/admin/controller.ts";
 import { HealthController } from "./features/health/controller.ts";
 import { MenuController } from "./features/menu/controller.ts";
 import { ReviewsController } from "./features/reviews/controller.ts";
-import { env } from "./util/env.ts";
+import { env } from "./lib/env.ts";
 
 export const app = new Hono();
 

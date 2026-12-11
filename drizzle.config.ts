@@ -1,5 +1,5 @@
 import { defineConfig } from "drizzle-kit";
-import { env } from "./backend/util/env.ts";
+import { env } from "./backend/lib/env.ts";
 
 export default defineConfig({
   dialect: "postgresql",

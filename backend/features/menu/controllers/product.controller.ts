@@ -1,6 +1,6 @@
 import { Hono, type Context, type Env } from "hono";
 import { handleResult } from "../../../common/controller.ts";
-import { Validation } from "../../../common/validation.ts";
+import { parseInput } from "../../../common/validation.ts";
 import { AdminController } from "../../admin/controller.ts";
 import {
   createProductInputSchema,
@@ -73,7 +73,7 @@ export class MenuProductController {
    * @returns {Response} 404 - { errorCode: "MENU_NOT_FOUND" }
    */
   static async listProducts(c: ClientContext): Promise<Response> {
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       listProductsQuerySchema,
       c.req.query(),
       MENU_FIELD_ERROR_MAP,
@@ -104,7 +104,7 @@ export class MenuProductController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       createProductInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -130,7 +130,7 @@ export class MenuProductController {
    * @returns {Response} 404 - { errorCode: "PRODUCT_NOT_FOUND" | "CATEGORY_NOT_FOUND" }
    */
   static async updateProduct(c: ProductIdContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       idParamSchema,
       { id: c.req.param("id") },
       MENU_FIELD_ERROR_MAP,
@@ -145,7 +145,7 @@ export class MenuProductController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       updateProductInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -172,7 +172,7 @@ export class MenuProductController {
    * @returns {Response} 404 - { errorCode: "PRODUCT_NOT_FOUND" }
    */
   static async deleteProduct(c: ProductIdContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       idParamSchema,
       { id: c.req.param("id") },
       MENU_FIELD_ERROR_MAP,
@@ -199,7 +199,7 @@ export class MenuProductController {
    * @returns {Response} 413 - { errorCode: "GLOBAL_PAYLOAD_TOO_LARGE" }
    */
   static async uploadProductImage(c: ProductImageContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       idParamSchema,
       { id: c.req.param("id") },
       MENU_FIELD_ERROR_MAP,
@@ -214,7 +214,7 @@ export class MenuProductController {
       return handleResult(c, form);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       imageUploadInputSchema,
       { file: form.value },
       MENU_FIELD_ERROR_MAP,
@@ -246,7 +246,7 @@ export class MenuProductController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       reorderProductsInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,

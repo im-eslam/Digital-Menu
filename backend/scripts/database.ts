@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import path from "node:path";
 import pg from "pg";
-import { env } from "../util/env.ts";
+import { env } from "../lib/env.ts";
 import { parseCliCommand, type CommandSpec } from "./util/cli-args.ts";
 import { ScriptError } from "./util/error-shape.ts";
 

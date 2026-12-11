@@ -1,6 +1,6 @@
 import { Hono, type Context, type Env } from "hono";
 import { handleResult } from "../../../common/controller.ts";
-import { Validation } from "../../../common/validation.ts";
+import { parseInput } from "../../../common/validation.ts";
 import { AdminController } from "../../admin/controller.ts";
 import {
   createAddonInputSchema,
@@ -94,7 +94,7 @@ export class MenuAddonController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       createAddonInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -120,7 +120,7 @@ export class MenuAddonController {
    * @returns {Response} 404 - { errorCode: "ADDON_NOT_FOUND" }
    */
   static async updateAddon(c: AddonIdContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       idParamSchema,
       { id: c.req.param("id") },
       MENU_FIELD_ERROR_MAP,
@@ -135,7 +135,7 @@ export class MenuAddonController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       updateAddonInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -162,7 +162,7 @@ export class MenuAddonController {
    * @returns {Response} 404 - { errorCode: "ADDON_NOT_FOUND" }
    */
   static async deleteAddon(c: AddonIdContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       idParamSchema,
       { id: c.req.param("id") },
       MENU_FIELD_ERROR_MAP,
@@ -189,7 +189,7 @@ export class MenuAddonController {
    * @returns {Response} 409 - { errorCode: "ADDON_ALREADY_LINKED" }
    */
   static async linkProductAddon(c: ProductSubContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       productIdParamSchema,
       { productId: c.req.param("productId") },
       MENU_FIELD_ERROR_MAP,
@@ -204,7 +204,7 @@ export class MenuAddonController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       linkProductAddonInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,
@@ -231,7 +231,7 @@ export class MenuAddonController {
    * @returns {Response} 404 - { errorCode: "PRODUCT_NOT_FOUND" | "ADDON_NOT_FOUND" }
    */
   static async unlinkProductAddon(c: ProductAddonIdContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       productAddonParamSchema,
       {
         productId: c.req.param("productId"),
@@ -261,7 +261,7 @@ export class MenuAddonController {
    * @returns {Response} 404 - { errorCode: "PRODUCT_NOT_FOUND" }
    */
   static async reorderProductAddons(c: ProductSubContext): Promise<Response> {
-    const params = Validation.parse(
+    const params = parseInput(
       productIdParamSchema,
       { productId: c.req.param("productId") },
       MENU_FIELD_ERROR_MAP,
@@ -276,7 +276,7 @@ export class MenuAddonController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       reorderProductAddonsInputSchema,
       body.value,
       MENU_FIELD_ERROR_MAP,

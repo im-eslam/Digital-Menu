@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { logger } from "../util/logger.ts";
+import { logger } from "../lib/logger.ts";
 import { GLOBAL_ERRORS, type ErrorCategory } from "./errors.ts";
 import type { Result } from "./result.ts";
 
@@ -10,9 +10,9 @@ const HTTP_ERROR_STATUS: Record<ErrorCategory, ContentfulStatusCode> = {
   Forbidden: 403,
   Conflict: 409,
   NotFound: 404,
-  TooLarge: 413,
+  PayloadTooLarge: 413,
   TooManyRequests: 429,
-  ServerError: 500,
+  InternalServerError: 500,
 };
 
 function logError(
@@ -55,12 +55,12 @@ export function handleResult<T>(c: Context, result: Result<T>): Response {
 export function handleException(c: Context, error: unknown): Response {
   logError(
     c,
-    HTTP_ERROR_STATUS.ServerError,
+    HTTP_ERROR_STATUS.InternalServerError,
     GLOBAL_ERRORS.InternalServerError.code,
     error
   );
   return c.json(
     { errorCode: GLOBAL_ERRORS.InternalServerError.code },
-    HTTP_ERROR_STATUS.ServerError
+    HTTP_ERROR_STATUS.InternalServerError
   );
 }

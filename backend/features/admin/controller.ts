@@ -2,8 +2,8 @@ import { Hono, type Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { handleResult } from "../../common/controller.ts";
 import { fail, ok, type Result } from "../../common/result.ts";
-import { Validation } from "../../common/validation.ts";
-import { rateLimit } from "../../middleware/limiter.ts";
+import { parseInput } from "../../common/validation.ts";
+import { rateLimit } from "../../lib/limiter.ts";
 import {
   loginInputSchema,
   updateAdminInputSchema,
@@ -79,7 +79,7 @@ export class AdminController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       loginInputSchema,
       body.value,
       ADMIN_FIELD_ERROR_MAP,
@@ -128,7 +128,7 @@ export class AdminController {
       return handleResult(c, body);
     }
 
-    const parsed = Validation.parse(
+    const parsed = parseInput(
       updateAdminInputSchema,
       body.value,
       ADMIN_FIELD_ERROR_MAP,
