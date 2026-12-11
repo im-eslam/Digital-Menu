@@ -11,13 +11,10 @@ import type {
 } from "../dtos/menu-write-dto.ts";
 import { MenuErrors } from "../errors.ts";
 import {
-  convertToWebp,
   isExactIdPermutation,
   toPriceOptionDto,
 } from "./helpers.ts";
 import { MenuRepository, type ProductRow } from "./repository.ts";
-
-const PRODUCT_IMAGE_MAX_DIMENSION = 800;
 
 export class MenuProductService {
   static async listProducts(
@@ -230,15 +227,10 @@ export class MenuProductService {
       );
     }
 
-    const converted = await convertToWebp(file, PRODUCT_IMAGE_MAX_DIMENSION);
-    if (!converted.isSuccess) {
-      return converted;
-    }
-
     const publicUrl = await uploadImage(
-      `${clientId}/products/${id}.webp`,
-      converted.value,
-      "image/webp"
+      `${clientId}/products/${id}`,
+      Buffer.from(await file.arrayBuffer()),
+      file.type.toLowerCase()
     );
 
     return db.transaction(async (tx) => {

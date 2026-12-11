@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "overrides": {
+    "esbuild": "^0.25.0"
+  },
   "engines": {
     "node": ">=22.18.0"
   },
@@ -11,13 +14,13 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "api:dev": "node --env-file-if-exists=.env --experimental-strip-types --watch backend/server.ts",
-    "api:start": "node --env-file-if-exists=.env --experimental-strip-types backend/server.ts",
+    "api:preview": "node --env-file-if-exists=.env --experimental-strip-types backend/server.ts",
     "code:check": "prettier --check . && oxlint && tsc -b",
     "code:format": "prettier --write .",
-    "database": "node --env-file-if-exists=.env --experimental-strip-types backend/scripts/database.ts",
-    "clients": "node --env-file-if-exists=.env --experimental-strip-types backend/scripts/clients.ts",
-    "admins": "node --env-file-if-exists=.env --experimental-strip-types backend/scripts/admins.ts",
-    "menu": "node --experimental-strip-types --env-file-if-exists=.env backend/scripts/menu.ts"
+    "script:database": "node --env-file-if-exists=.env --experimental-strip-types backend/scripts/database.ts",
+    "script:clients": "node --env-file-if-exists=.env --experimental-strip-types backend/scripts/clients.ts",
+    "script:admins": "node --env-file-if-exists=.env --experimental-strip-types backend/scripts/admins.ts",
+    "script:menu": "node --experimental-strip-types --env-file-if-exists=.env backend/scripts/menu.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1185.0",
@@ -26,21 +29,19 @@
     "@hono/node-server": "^2.1.11",
     "bcryptjs": "^3.0.3",
     "drizzle-orm": "^0.45.4",
-    "exceljs": "^4.4.0",
     "hono": "^4.13.23",
     "hono-rate-limiter": "^0.5.4",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "sharp": "^0.35.6",
     "vaul": "^1.1.2",
     "wouter": "^3.13.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
-    "@types/node": "^26.6.11",
+    "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

@@ -4,10 +4,7 @@ import { uploadImage } from "../../../util/r2.ts";
 import type { MenuConfigDto } from "../dtos/menu-read-dto.ts";
 import type { UpdateConfigInput } from "../dtos/menu-write-dto.ts";
 import { MenuErrors } from "../errors.ts";
-import { convertToWebp } from "./helpers.ts";
 import { MenuRepository, type ConfigRow } from "./repository.ts";
-
-const POPUP_IMAGE_MAX_DIMENSION = 1200;
 
 export class MenuConfigService {
   static async getConfig(clientId: string): Promise<Result<MenuConfigDto>> {
@@ -90,15 +87,10 @@ export class MenuConfigService {
       );
     }
 
-    const converted = await convertToWebp(file, POPUP_IMAGE_MAX_DIMENSION);
-    if (!converted.isSuccess) {
-      return converted;
-    }
-
     const publicUrl = await uploadImage(
-      `${clientId}/popup.webp`,
-      converted.value,
-      "image/webp"
+      `${clientId}/popup`,
+      Buffer.from(await file.arrayBuffer()),
+      file.type.toLowerCase()
     );
 
     const updated = await MenuRepository.updateConfig(clientId, {
