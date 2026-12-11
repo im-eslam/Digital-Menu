@@ -7,7 +7,7 @@ import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import { handleException, handleResult } from "./common/controller.ts";
 import { GLOBAL_ERRORS } from "./common/errors.ts";
-import { fail } from "./common/results.ts";
+import { fail } from "./common/result.ts";
 import { AdminController } from "./features/admin/controller.ts";
 import { HealthController } from "./features/health/controller.ts";
 import { MenuController } from "./features/menu/controller.ts";

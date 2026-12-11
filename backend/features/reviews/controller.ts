@@ -1,7 +1,7 @@
 import { Hono, type Context, type Env } from "hono";
 import { handleResult } from "../../common/controller.ts";
 import { rateLimit } from "../../middleware/limiter.ts";
-import { fail, ok, type Result } from "../../common/results.ts";
+import { fail, ok, type Result } from "../../common/result.ts";
 import { Validation } from "../../common/validation.ts";
 import { AdminController } from "../admin/controller.ts";
 import {

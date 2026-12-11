@@ -4,7 +4,7 @@ import { rateLimiter } from "hono-rate-limiter";
 import { env } from "../util/env.ts";
 import { handleResult } from "../common/controller.ts";
 import { GLOBAL_ERRORS } from "../common/errors.ts";
-import { fail } from "../common/results.ts";
+import { fail } from "../common/result.ts";
 
 function clientIp(c: Context): string {
   if (env.trustProxy) {

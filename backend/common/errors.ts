@@ -1,6 +1,6 @@
-import type { AppError } from "./results.ts";
+import type { AppError } from "./result.ts";
 
-export type AppErrorType =
+export type ErrorCategory =
   | "Validation"
   | "Unauthorized"
   | "Forbidden"
@@ -12,10 +12,10 @@ export type AppErrorType =
 
 export const GLOBAL_ERRORS = {
   NotFound: { type: "NotFound", code: "GLOBAL_NOT_FOUND" },
-  InternalServerError: { type: "ServerError", code: "GLOBAL_SERVER_ERROR" },
   PayloadTooLarge: { type: "TooLarge", code: "GLOBAL_PAYLOAD_TOO_LARGE" },
   TooManyRequests: {
     type: "TooManyRequests",
     code: "GLOBAL_TOO_MANY_REQUESTS",
   },
+  InternalServerError: { type: "ServerError", code: "GLOBAL_SERVER_ERROR" },
 } as const satisfies Record<string, AppError>;

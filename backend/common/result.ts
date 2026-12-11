@@ -1,7 +1,7 @@
-import type { AppErrorType } from "./errors.ts";
+import type { ErrorCategory } from "./errors.ts";
 
 export interface AppError {
-  readonly type: AppErrorType;
+  readonly type: ErrorCategory;
   readonly code: string;
 }
 

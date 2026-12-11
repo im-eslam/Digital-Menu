@@ -8,7 +8,7 @@ import {
   or,
   type SQL,
 } from "drizzle-orm";
-import { fail, ok, type Result } from "../../common/results.ts";
+import { fail, ok, type Result } from "../../common/result.ts";
 import { db } from "../../db.ts";
 import { clients, reviews } from "../../schema/_index.ts";
 import type { ReviewDto, ReviewPageDto } from "./dtos/review-read-dto.ts";

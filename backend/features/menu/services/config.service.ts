@@ -1,4 +1,4 @@
-import { fail, ok, type Result } from "../../../common/results.ts";
+import { fail, ok, type Result } from "../../../common/result.ts";
 import { db } from "../../../db.ts";
 import { uploadImage } from "../../../util/r2.ts";
 import type { MenuConfigDto } from "../dtos/menu-read-dto.ts";

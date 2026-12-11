@@ -1,4 +1,4 @@
-import { fail, ok, type Result } from "../../../common/results.ts";
+import { fail, ok, type Result } from "../../../common/result.ts";
 import { db } from "../../../db.ts";
 import { uploadImage } from "../../../util/r2.ts";
 import type { MenuPriceDto, MenuProductDto } from "../dtos/menu-read-dto.ts";
@@ -10,10 +10,7 @@ import type {
   UpdateProductInput,
 } from "../dtos/menu-write-dto.ts";
 import { MenuErrors } from "../errors.ts";
-import {
-  isExactIdPermutation,
-  toPriceOptionDto,
-} from "./helpers.ts";
+import { isExactIdPermutation, toPriceOptionDto } from "./helpers.ts";
 import { MenuRepository, type ProductRow } from "./repository.ts";
 
 export class MenuProductService {

@@ -1,5 +1,5 @@
 import { GLOBAL_ERRORS } from "../../common/errors.ts";
-import type { AppError } from "../../common/results.ts";
+import type { AppError } from "../../common/result.ts";
 import type { FieldErrorMap } from "../../common/validation.ts";
 
 export const MenuErrors = {

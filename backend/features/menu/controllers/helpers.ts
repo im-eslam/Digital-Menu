@@ -2,7 +2,7 @@ import type { Context, Env } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { handleResult } from "../../../common/controller.ts";
 import { GLOBAL_ERRORS } from "../../../common/errors.ts";
-import { fail, ok, type Result } from "../../../common/results.ts";
+import { fail, ok, type Result } from "../../../common/result.ts";
 import { MAX_IMAGE_UPLOAD_BYTES } from "../dtos/menu-write-dto.ts";
 import { MenuFieldErrors } from "../errors.ts";
 

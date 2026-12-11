@@ -1,10 +1,10 @@
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { logger } from "../util/logger.ts";
-import { GLOBAL_ERRORS, type AppErrorType } from "./errors.ts";
-import type { Result } from "./results.ts";
+import { GLOBAL_ERRORS, type ErrorCategory } from "./errors.ts";
+import type { Result } from "./result.ts";
 
-const HTTP_ERROR_STATUS: Record<AppErrorType, ContentfulStatusCode> = {
+const HTTP_ERROR_STATUS: Record<ErrorCategory, ContentfulStatusCode> = {
   Validation: 400,
   Unauthorized: 401,
   Forbidden: 403,

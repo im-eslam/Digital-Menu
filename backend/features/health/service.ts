@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { ok, type Result } from "../../common/results.ts";
+import { ok, type Result } from "../../common/result.ts";
 import { db } from "../../db.ts";
 
 export class HealthService {
