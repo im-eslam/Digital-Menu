@@ -78,6 +78,13 @@
       "when": 1796616324002,
       "tag": "0010_menu_product_is_single_price",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797005935438,
+      "tag": "0011_mighty_magik",
+      "breakpoints": true
     }
   ]
 }

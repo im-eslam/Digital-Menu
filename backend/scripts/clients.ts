@@ -5,22 +5,26 @@ import { CLIENT_LIMITS, clients } from "../schema/_index.ts";
 import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
 import { ScriptError } from "./lib/error-shape.ts";
 
-const USAGE = `npm run clients -- <command>
+type Client = typeof clients.$inferSelect;
+
+const USAGE = `npm run script:clients -- <command>
 
 Commands:
   help
-  list                   Show every client and whether it is active
-  create <id> <name>     Create an active client
-  edit <id> [options]    Change a client. At least one option is required
-  delete <id> [options]  Permanently delete a client and all its admins and reviews
+  list                          Show every client: id, name, path, active status
+  create <id> <path> <name>     Create an active client
+  edit <id> [options]           Change name/id/path. At least one option is required
+  enable <id>                   Re-activate a disabled client
+  disable <id>                  Deactivate a client without deleting its data
+  delete <id> --yes             Permanently delete a client
 
 Options for edit:
-  --name <name>          New display name
-  --id <new-id>          New ID, the identifier used in URLs
-  --active <true|false>  true enables the client, false disables it. Data is kept either way
+  --name <name>                 New display name
+  --id <new-id>                 New internal ID
+  --path <new-path>             New public URL path
 
 Options for delete:
-  --yes                  Required. Confirms the permanent delete, which cannot be undone
+  --yes                         Required. Confirms the permanent delete, which cannot be undone
 
 Quote values that contain spaces.`;
 
@@ -34,7 +38,7 @@ const COMMANDS = {
     options: {},
   },
   create: {
-    args: 2,
+    args: 3,
     options: {},
   },
   edit: {
@@ -42,8 +46,16 @@ const COMMANDS = {
     options: {
       name: { type: "string" },
       id: { type: "string" },
-      active: { type: "string" },
+      path: { type: "string" },
     },
+  },
+  enable: {
+    args: 1,
+    options: {},
+  },
+  disable: {
+    args: 1,
+    options: {},
   },
   delete: {
     args: 1,
@@ -62,10 +74,11 @@ const EXIT_CODE = {
   editWithoutOptions: 201,
   deleteWithoutConfirmation: 202,
   invalidId: 203,
-  invalidName: 204,
-  invalidActive: 205,
+  invalidPath: 204,
+  invalidName: 205,
   clientNotFound: 206,
   duplicateId: 207,
+  duplicatePath: 208,
   unexpectedError: 301,
 } as const;
 
@@ -75,6 +88,12 @@ class Validate {
     .min(CLIENT_LIMITS.id.min)
     .max(CLIENT_LIMITS.id.max)
     .regex(CLIENT_LIMITS.id.pattern);
+
+  static pathSchema = z
+    .string()
+    .min(CLIENT_LIMITS.path.min)
+    .max(CLIENT_LIMITS.path.max)
+    .regex(CLIENT_LIMITS.path.pattern);
 
   static nameSchema = z
     .string()
@@ -94,6 +113,18 @@ class Validate {
     return result.data;
   }
 
+  static path(raw: string): string {
+    const result = Validate.pathSchema.safeParse(raw);
+    if (!result.success) {
+      throw new ScriptError(
+        `Invalid path "${raw}". Use ${CLIENT_LIMITS.path.min}–${CLIENT_LIMITS.path.max} lowercase letters or digits, separated by single hyphens.`,
+        EXIT_CODE.invalidPath,
+        { value: raw, error: result.error }
+      );
+    }
+    return result.data;
+  }
+
   static name(raw: string): string {
     const result = Validate.nameSchema.safeParse(raw);
     if (!result.success) {
@@ -105,53 +136,50 @@ class Validate {
     }
     return result.data;
   }
-
-  static isActive(raw: string): boolean {
-    if (raw === "true") return true;
-    if (raw === "false") return false;
-    throw new ScriptError(
-      `Invalid --active "${raw}". Use true or false.`,
-      EXIT_CODE.invalidActive,
-      { value: raw, expected: ["true", "false"] }
-    );
-  }
 }
 
 class ClientRepository {
-  static async list(): Promise<
-    { id: string; name: string; isActive: boolean }[]
-  > {
-    return db
-      .select({
-        id: clients.id,
-        name: clients.name,
-        isActive: clients.isActive,
-      })
-      .from(clients)
-      .orderBy(asc(clients.id));
+  static async getAll(): Promise<Client[]> {
+    return db.select().from(clients).orderBy(asc(clients.id));
   }
 
-  static async exists(id: string): Promise<boolean> {
+  static async getById(id: string): Promise<Client | null> {
     const [row] = await db
-      .select({ id: clients.id })
+      .select()
       .from(clients)
       .where(eq(clients.id, id))
       .limit(1);
-    return row !== undefined;
+    return row ?? null;
   }
 
-  static async insert(id: string, name: string): Promise<void> {
-    await db.insert(clients).values({ id, name });
+  static async getByPath(path: string): Promise<Client | null> {
+    const [row] = await db
+      .select()
+      .from(clients)
+      .where(eq(clients.path, path))
+      .limit(1);
+    return row ?? null;
+  }
+
+  static async insert(id: string, name: string, path: string): Promise<void> {
+    await db.insert(clients).values({ id, name, path });
   }
 
   static async update(
     currentId: string,
-    patch: { name?: string; id?: string; isActive?: boolean }
+    patch: { name?: string; id?: string; path?: string }
   ): Promise<void> {
     await db
       .update(clients)
       .set({ ...patch, updatedAt: new Date() })
       .where(eq(clients.id, currentId));
+  }
+
+  static async setActive(id: string, isActive: boolean): Promise<void> {
+    await db
+      .update(clients)
+      .set({ isActive, updatedAt: new Date() })
+      .where(eq(clients.id, id));
   }
 
   static async delete(id: string): Promise<void> {
@@ -160,7 +188,7 @@ class ClientRepository {
 }
 
 async function assertIdAvailable(id: string): Promise<void> {
-  if (await ClientRepository.exists(id)) {
+  if ((await ClientRepository.getById(id)) !== null) {
     throw new ScriptError(
       `ID "${id}" is already taken`,
       EXIT_CODE.duplicateId,
@@ -169,60 +197,94 @@ async function assertIdAvailable(id: string): Promise<void> {
   }
 }
 
-async function assertClientExists(id: string): Promise<void> {
-  if (!(await ClientRepository.exists(id))) {
+async function assertPathAvailable(path: string): Promise<void> {
+  if ((await ClientRepository.getByPath(path)) !== null) {
+    throw new ScriptError(
+      `Path "${path}" is already taken`,
+      EXIT_CODE.duplicatePath,
+      { path }
+    );
+  }
+}
+
+async function requireClient(id: string): Promise<Client> {
+  const client = await ClientRepository.getById(id);
+  if (client === null) {
     throw new ScriptError(`No client "${id}"`, EXIT_CODE.clientNotFound, {
       id,
     });
   }
+  return client;
 }
 
 async function list(): Promise<void> {
-  const rows = await ClientRepository.list();
+  const rows = await ClientRepository.getAll();
 
   if (rows.length === 0) {
-    console.log("No clients yet. Create one with: create <id> <name>");
+    console.log("No clients yet. Create one with: create <id> <path> <name>");
     return;
   }
 
   console.table(rows);
 }
 
-async function create(rawId: string, rawName: string): Promise<void> {
+async function create(
+  rawId: string,
+  rawPath: string,
+  rawName: string
+): Promise<void> {
   const id = Validate.id(rawId);
+  const path = Validate.path(rawPath);
   const name = Validate.name(rawName);
 
   await assertIdAvailable(id);
+  await assertPathAvailable(path);
 
-  await ClientRepository.insert(id, name);
-  console.log(`Created "${id}"`);
+  await ClientRepository.insert(id, name, path);
+  console.log(`Created "${id}" (path: "${path}")`);
 }
 
 async function edit(
   rawId: string,
-  options: { name?: string; newId?: string; isActive?: string }
+  options: { name?: string; newId?: string; newPath?: string }
 ): Promise<void> {
   const name =
     options.name !== undefined ? Validate.name(options.name) : undefined;
   const newId =
     options.newId !== undefined ? Validate.id(options.newId) : undefined;
-  const isActive =
-    options.isActive !== undefined
-      ? Validate.isActive(options.isActive)
-      : undefined;
+  const newPath =
+    options.newPath !== undefined ? Validate.path(options.newPath) : undefined;
 
-  await assertClientExists(rawId);
+  const client = await requireClient(rawId);
 
-  if (newId !== undefined && newId !== rawId) {
+  if (newId !== undefined && newId !== client.id) {
     await assertIdAvailable(newId);
   }
 
-  await ClientRepository.update(rawId, { name, id: newId, isActive });
+  if (newPath !== undefined && newPath !== client.path) {
+    await assertPathAvailable(newPath);
+  }
+
+  await ClientRepository.update(rawId, { name, id: newId, path: newPath });
   console.log(`Updated "${newId ?? rawId}"`);
 }
 
+async function enable(rawId: string): Promise<void> {
+  await requireClient(rawId);
+
+  await ClientRepository.setActive(rawId, true);
+  console.log(`Enabled "${rawId}" (isActive: true)`);
+}
+
+async function disable(rawId: string): Promise<void> {
+  await requireClient(rawId);
+
+  await ClientRepository.setActive(rawId, false);
+  console.log(`Disabled "${rawId}" (isActive: false)`);
+}
+
 async function remove(rawId: string): Promise<void> {
-  await assertClientExists(rawId);
+  await requireClient(rawId);
 
   await ClientRepository.delete(rawId);
   console.log(`Deleted "${rawId}" and all of its data`);
@@ -243,8 +305,8 @@ async function main(): Promise<number> {
     }
 
     case "create": {
-      const [id, name] = positionals;
-      await create(id, name);
+      const [id, path, name] = positionals;
+      await create(id, path, name);
       return EXIT_CODE.success;
     }
 
@@ -252,17 +314,29 @@ async function main(): Promise<number> {
       const [id] = positionals;
       const name = values["name"] as string | undefined;
       const newId = values["id"] as string | undefined;
-      const isActive = values["active"] as string | undefined;
+      const newPath = values["path"] as string | undefined;
 
-      if (name === undefined && newId === undefined && isActive === undefined) {
+      if (name === undefined && newId === undefined && newPath === undefined) {
         throw new ScriptError(
-          "edit needs at least one option: --name, --id, or --active",
+          "edit needs at least one option: --name, --id, or --path",
           EXIT_CODE.editWithoutOptions,
           { id }
         );
       }
 
-      await edit(id, { name, newId, isActive });
+      await edit(id, { name, newId, newPath });
+      return EXIT_CODE.success;
+    }
+
+    case "enable": {
+      const [id] = positionals;
+      await enable(id);
+      return EXIT_CODE.success;
+    }
+
+    case "disable": {
+      const [id] = positionals;
+      await disable(id);
       return EXIT_CODE.success;
     }
 
