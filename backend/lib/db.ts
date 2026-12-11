@@ -14,9 +14,6 @@ const pool = new pg.Pool({
 });
 
 pool.on("error", (error) => {
-  // Required so an unhandled 'error' event on an idle client doesn't crash the process.
-  // This is the one place in the app with no request Context, so it can't go through
-  // common/controller.ts's handleResult/logError like every other error path does.
   logger.error({ err: error }, "Unexpected PostgreSQL pool error");
 });
 

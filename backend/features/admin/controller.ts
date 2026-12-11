@@ -1,9 +1,8 @@
-import { Hono, type Context } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { createMiddleware } from "hono/factory";
 import { handleResult } from "../../common/controller.ts";
 import { fail, ok, type Result } from "../../common/result.ts";
 import { parseInput } from "../../common/validation.ts";
-import { rateLimit } from "../../lib/limiter.ts";
 import {
   loginInputSchema,
   updateAdminInputSchema,
@@ -19,8 +18,6 @@ type AdminContextEnv = {
 
 type AdminContext = Context<AdminContextEnv, "/:clientId/*">;
 
-const LOGIN_RATE_LIMIT = { windowMs: 15 * 60 * 1000, limit: 10 };
-
 /**
  * @module AdminController
  * @returns {Response} 404 - { errorCode: "GLOBAL_NOT_FOUND" }
@@ -28,13 +25,9 @@ const LOGIN_RATE_LIMIT = { windowMs: 15 * 60 * 1000, limit: 10 };
  * @returns {Response} 500 - { errorCode: "GLOBAL_SERVER_ERROR" }
  */
 export class AdminController {
-  static routes(): Hono<AdminContextEnv> {
+  static routes(loginLimiter: MiddlewareHandler): Hono<AdminContextEnv> {
     const router = new Hono<AdminContextEnv>();
-    router.post(
-      "/:clientId/admin/login",
-      rateLimit(LOGIN_RATE_LIMIT),
-      AdminController.login
-    );
+    router.post("/:clientId/admin/login", loginLimiter, AdminController.login);
     router.post("/:clientId/admin/logout", AdminController.logout);
     router.get(
       "/:clientId/admin/me",

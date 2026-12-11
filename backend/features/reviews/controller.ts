@@ -1,6 +1,5 @@
-import { Hono, type Context, type Env } from "hono";
+import { Hono, type Context, type Env, type MiddlewareHandler } from "hono";
 import { handleResult } from "../../common/controller.ts";
-import { rateLimit } from "../../lib/limiter.ts";
 import { fail, ok, type Result } from "../../common/result.ts";
 import { parseInput } from "../../common/validation.ts";
 import { AdminController } from "../admin/controller.ts";
@@ -16,8 +15,6 @@ import { ReviewService } from "./service.ts";
 type ClientContext = Context<Env, "/:clientId/*">;
 type ReviewContext = Context<Env, "/:clientId/admin/reviews/:id">;
 
-const SUBMIT_RATE_LIMIT = { windowMs: 10 * 60 * 1000, limit: 10 };
-
 /**
  * @module ReviewsController
  * @returns {Response} 404 - { errorCode: "GLOBAL_NOT_FOUND" }
@@ -25,13 +22,9 @@ const SUBMIT_RATE_LIMIT = { windowMs: 10 * 60 * 1000, limit: 10 };
  * @returns {Response} 500 - { errorCode: "GLOBAL_SERVER_ERROR" }
  */
 export class ReviewsController {
-  static routes(): Hono {
+  static routes(reviewLimiter: MiddlewareHandler): Hono {
     const router = new Hono();
-    router.post(
-      "/:clientId/review",
-      rateLimit(SUBMIT_RATE_LIMIT),
-      ReviewsController.create
-    );
+    router.post("/:clientId/review", reviewLimiter, ReviewsController.create);
     router.get(
       "/:clientId/admin/reviews",
       AdminController.requireAdmin,
