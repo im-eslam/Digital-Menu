@@ -8,9 +8,13 @@ export const CLIENT_LIMITS = {
 
 export const clients = pgTable("clients", {
   id: varchar("id", { length: CLIENT_LIMITS.id.max }).primaryKey(),
+
   path: varchar("path", { length: CLIENT_LIMITS.path.max }).notNull(),
+
   name: varchar("name", { length: CLIENT_LIMITS.name.max }).notNull(),
+
   isActive: boolean("is_active").notNull().default(true),
+  
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

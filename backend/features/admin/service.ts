@@ -1,186 +1,117 @@
-import { compare, hash, hashSync } from "bcryptjs";
-import { and, DrizzleQueryError, eq, isNull, or } from "drizzle-orm";
-import { sign, verify } from "hono/jwt";
-import { JwtTokenExpired } from "hono/utils/jwt/types";
+import { and, DrizzleQueryError, eq, isNull } from "drizzle-orm";
 import pg from "pg";
-import { z } from "zod";
 import { fail, ok, type Result } from "../../common/result.ts";
 import { db } from "../../lib/db.ts";
-import { adminUsers, CLIENT_LIMITS, clients } from "../../schema/_index.ts";
-import { env } from "../../lib/env.ts";
+import { admins, clients } from "../../schema/_index.ts";
 import type {
   AdminLoginResponse,
   AdminProfile,
 } from "./dtos/admin-read-dto.ts";
 import type { LoginInput, UpdateAdminInput } from "./dtos/admin-write-dto.ts";
 import { AdminErrors } from "./errors.ts";
+import { hashPassword, verifyPassword } from "./password.ts";
+import { issueToken, authenticateToken } from "./token.ts";
 
-export type AdminRow = typeof adminUsers.$inferSelect;
-
-const PG_UNIQUE_VIOLATION = "23505";
-
-type TokenOutcome =
-  | {
-      readonly ok: true;
-      readonly adminId: number;
-      readonly clientId: string | null;
-    }
-  | {
-      readonly ok: false;
-      readonly reason: "missing_token" | "expired" | "invalid";
-      readonly cause?: unknown;
-    };
+export type AdminRow = typeof admins.$inferSelect;
+export type ClientRow = typeof clients.$inferSelect;
 
 class AdminRepository {
-  static async isClientActive(clientId: string): Promise<boolean> {
+  static async getClientById(clientId: string): Promise<ClientRow | null> {
     const [row] = await db
-      .select({ isActive: clients.isActive })
+      .select()
       .from(clients)
       .where(eq(clients.id, clientId))
       .limit(1);
 
-    return row?.isActive ?? false;
+    return row ?? null;
   }
 
   static async getActiveById(id: number): Promise<AdminRow | null> {
     const [row] = await db
       .select()
-      .from(adminUsers)
-      .where(and(eq(adminUsers.id, id), isNull(adminUsers.deletedAt)))
+      .from(admins)
+      .where(and(eq(admins.id, id), isNull(admins.deletedAt)))
       .limit(1);
 
     return row ?? null;
   }
 
-  static async findActiveForLogin(
-    clientId: string,
-    username: string
-  ): Promise<AdminRow[]> {
+  static async getActiveByUsername(username: string): Promise<AdminRow[]> {
     return db
       .select()
-      .from(adminUsers)
-      .where(
-        and(
-          eq(adminUsers.username, username),
-          isNull(adminUsers.deletedAt),
-          or(eq(adminUsers.clientId, clientId), isNull(adminUsers.clientId))
-        )
-      )
-      .limit(2);
+      .from(admins)
+      .where(and(eq(admins.username, username), isNull(admins.deletedAt)));
   }
 
   static async updateById(
     id: number,
     patch: Partial<Pick<AdminRow, "username" | "language" | "passwordHash">>
-  ): Promise<AdminRow | null> {
-    const [row] = await db
-      .update(adminUsers)
-      .set({ ...patch, updatedAt: new Date() })
-      .where(and(eq(adminUsers.id, id), isNull(adminUsers.deletedAt)))
-      .returning();
+  ): Promise<AdminRow | "conflict" | null> {
+    try {
+      const [row] = await db
+        .update(admins)
+        .set({ ...patch, updatedAt: new Date() })
+        .where(and(eq(admins.id, id), isNull(admins.deletedAt)))
+        .returning();
 
-    return row ?? null;
+      return row ?? null;
+    } catch (error) {
+      if (AdminRepository.isUniqueViolation(error)) {
+        return "conflict";
+      }
+      throw error;
+    }
   }
-}
 
-class AdminToken {
-  private static readonly TOKEN_TTL_SECONDS = 2 * 60 * 60;
-  private static readonly tokenPayloadSchema = z.object({
-    adminId: z.number().int().min(1),
-    clientId: z.string().max(CLIENT_LIMITS.id.max).nullable(),
-  });
-
-  static async issue(
-    adminId: number,
-    clientId: string | null
-  ): Promise<string> {
-    const now = Math.floor(Date.now() / 1000);
-    return sign(
-      {
-        adminId,
-        clientId,
-        exp: now + AdminToken.TOKEN_TTL_SECONDS,
-      },
-      env.jwtSecret,
-      "HS256"
+  private static isUniqueViolation(error: unknown): boolean {
+    const PG_UNIQUE_VIOLATION = "23505";
+    const pgError = error instanceof DrizzleQueryError ? error.cause : error;
+    return (
+      pgError instanceof pg.DatabaseError &&
+      pgError.code === PG_UNIQUE_VIOLATION
     );
   }
-
-  static async authenticate(
-    authorizationHeader: string | undefined,
-    requestedClientId: string
-  ): Promise<TokenOutcome> {
-    const token = AdminToken.extractBearerToken(authorizationHeader);
-    if (!token) {
-      return {
-        ok: false,
-        reason: "missing_token",
-        cause: "missing or malformed bearer token",
-      };
-    }
-
-    let rawPayload: unknown;
-    try {
-      rawPayload = await verify(token, env.jwtSecret, "HS256");
-    } catch (err) {
-      return {
-        ok: false,
-        reason: err instanceof JwtTokenExpired ? "expired" : "invalid",
-        cause: err,
-      };
-    }
-
-    const parsed = AdminToken.tokenPayloadSchema.safeParse(rawPayload);
-    if (!parsed.success) {
-      return { ok: false, reason: "invalid", cause: parsed.error };
-    }
-
-    if (
-      parsed.data.clientId !== null &&
-      parsed.data.clientId !== requestedClientId
-    ) {
-      return {
-        ok: false,
-        reason: "invalid",
-        cause: `scope mismatch: token clientId=${parsed.data.clientId} requested=${requestedClientId}`,
-      };
-    }
-
-    return {
-      ok: true,
-      adminId: parsed.data.adminId,
-      clientId: parsed.data.clientId,
-    };
-  }
-
-  private static extractBearerToken(
-    authorizationHeader: string | undefined
-  ): string | null {
-    const parts = authorizationHeader?.trim().split(/\s+/);
-    if (parts?.length !== 2 || parts[0].toLowerCase() !== "bearer") {
-      return null;
-    }
-    return parts[1];
-  }
 }
 
-export class PasswordHasher {
-  private static readonly DUMMY_HASH = hashSync("timing-guard-placeholder", 10);
+function adminMatchesTokenScope(
+  admin: AdminRow,
+  tokenClientId: string | null
+): boolean {
+  return admin.clientId === tokenClientId;
+}
 
-  static async hash(password: string): Promise<string> {
-    return hash(password, 10);
-  }
+function selectAuthenticatedAdmin(
+  tenant: AdminRow | null,
+  tenantMatches: boolean,
+  master: AdminRow | null,
+  masterMatches: boolean
+): AdminRow | null {
+  if (tenantMatches) return tenant;
+  if (masterMatches) return master;
+  return null;
+}
 
-  static async verify(
-    password: string,
-    stored: string | null
-  ): Promise<boolean> {
-    if (!stored) {
-      await compare(password, PasswordHasher.DUMMY_HASH);
-      return false;
-    }
-    return compare(password, stored);
+function isMaster(admin: AdminRow): boolean {
+  return admin.clientId === null;
+}
+
+function toProfile(row: AdminRow): AdminProfile {
+  return {
+    id: row.id,
+    username: row.username,
+    language: row.language,
+  };
+}
+
+async function verifyClient(clientId: string): Promise<Result<void>> {
+  const client = await AdminRepository.getClientById(clientId);
+  if (!client) {
+    return fail(AdminErrors.ClientNotFound, `client ${clientId} not found`);
   }
+  if (!client.isActive) {
+    return fail(AdminErrors.ClientInactive, `client ${clientId} inactive`);
+  }
+  return ok();
 }
 
 export class AdminService {
@@ -188,7 +119,7 @@ export class AdminService {
     authorizationHeader: string | undefined,
     clientId: string
   ): Promise<Result<AdminRow>> {
-    const token = await AdminToken.authenticate(authorizationHeader, clientId);
+    const token = await authenticateToken(authorizationHeader, clientId);
     if (!token.ok) {
       return fail(
         token.reason === "expired"
@@ -199,15 +130,16 @@ export class AdminService {
     }
 
     const admin = await AdminRepository.getActiveById(token.adminId);
-    if (!admin || admin.clientId !== token.clientId) {
+    
+    if (!admin || !adminMatchesTokenScope(admin, token.clientId)) {
       return fail(
         AdminErrors.Unauthorized,
         `admin ${token.adminId} (clientId=${token.clientId ?? "null"}) not found or deleted`
       );
     }
 
-    if (!AdminService.isMaster(admin)) {
-      const clientCheck = await AdminService.verifyClient(admin.clientId!);
+    if (!isMaster(admin)) {
+      const clientCheck = await verifyClient(admin.clientId!);
       if (!clientCheck.isSuccess) {
         return clientCheck;
       }
@@ -220,23 +152,26 @@ export class AdminService {
     clientId: string,
     input: LoginInput
   ): Promise<Result<AdminLoginResponse>> {
-    const candidates = await AdminRepository.findActiveForLogin(
-      clientId,
+    const candidates = await AdminRepository.getActiveByUsername(
       input.username
     );
-    const tenant =
-      candidates.find((row) => !AdminService.isMaster(row)) ?? null;
-    const master = candidates.find((row) => AdminService.isMaster(row)) ?? null;
+    const tenant = candidates.find((row) => row.clientId === clientId) ?? null;
+    const master = candidates.find((row) => isMaster(row)) ?? null;
 
-    const tenantMatches = await PasswordHasher.verify(
+    const tenantMatches = await verifyPassword(
       input.password,
       tenant?.passwordHash ?? null
     );
-    const masterMatches = await PasswordHasher.verify(
+    const masterMatches = await verifyPassword(
       input.password,
       master?.passwordHash ?? null
     );
-    const admin = tenantMatches ? tenant : masterMatches ? master : null;
+    const admin = selectAuthenticatedAdmin(
+      tenant,
+      tenantMatches,
+      master,
+      masterMatches
+    );
 
     if (!admin) {
       return fail(
@@ -247,19 +182,19 @@ export class AdminService {
       );
     }
 
-    if (!AdminService.isMaster(admin)) {
-      const clientCheck = await AdminService.verifyClient(admin.clientId!);
+    if (!isMaster(admin)) {
+      const clientCheck = await verifyClient(admin.clientId!);
       if (!clientCheck.isSuccess) {
         return clientCheck;
       }
     }
 
-    const token = await AdminToken.issue(admin.id, admin.clientId);
-    return ok({ token, admin: AdminService.toProfile(admin) });
+    const token = await issueToken(admin.id, admin.clientId);
+    return ok({ token, admin: toProfile(admin) });
   }
 
   static getProfile(admin: AdminRow): Result<AdminProfile> {
-    return ok(AdminService.toProfile(admin));
+    return ok(toProfile(admin));
   }
 
   static async updateProfile(
@@ -272,13 +207,13 @@ export class AdminService {
       input.language !== undefined && input.language !== current.language;
     const passwordChanged = input.newPassword !== undefined;
     if (!usernameChanged && !languageChanged && !passwordChanged) {
-      return ok(AdminService.toProfile(current));
+      return ok(toProfile(current));
     }
 
     const nextUsername = input.username ?? current.username;
 
     if (passwordChanged) {
-      const currentPasswordMatches = await PasswordHasher.verify(
+      const currentPasswordMatches = await verifyPassword(
         input.currentPassword ?? "",
         current.passwordHash
       );
@@ -297,7 +232,7 @@ export class AdminService {
       }
     } else if (
       usernameChanged &&
-      (await PasswordHasher.verify(nextUsername, current.passwordHash))
+      (await verifyPassword(nextUsername, current.passwordHash))
     ) {
       return fail(
         AdminErrors.PasswordSameAsUsername,
@@ -305,23 +240,19 @@ export class AdminService {
       );
     }
 
-    let updated: AdminRow | null;
-    try {
-      updated = await AdminRepository.updateById(current.id, {
-        username: usernameChanged ? input.username : undefined,
-        language: languageChanged ? input.language : undefined,
-        passwordHash: passwordChanged
-          ? await PasswordHasher.hash(input.newPassword!)
-          : undefined,
-      });
-    } catch (error) {
-      if (AdminService.isUniqueViolation(error)) {
-        return fail(
-          AdminErrors.UsernameTaken,
-          `username "${input.username}" already taken in client "${current.clientId}"`
-        );
-      }
-      throw error;
+    const updated = await AdminRepository.updateById(current.id, {
+      username: usernameChanged ? input.username : undefined,
+      language: languageChanged ? input.language : undefined,
+      passwordHash: passwordChanged
+        ? await hashPassword(input.newPassword!)
+        : undefined,
+    });
+
+    if (updated === "conflict") {
+      return fail(
+        AdminErrors.UsernameTaken,
+        `username "${input.username}" already taken in client "${current.clientId}"`
+      );
     }
     if (!updated) {
       return fail(
@@ -330,33 +261,6 @@ export class AdminService {
       );
     }
 
-    return ok(AdminService.toProfile(updated));
-  }
-
-  private static isUniqueViolation(error: unknown): boolean {
-    const pgError = error instanceof DrizzleQueryError ? error.cause : error;
-    return (
-      pgError instanceof pg.DatabaseError &&
-      pgError.code === PG_UNIQUE_VIOLATION
-    );
-  }
-
-  private static async verifyClient(clientId: string): Promise<Result<void>> {
-    if (!(await AdminRepository.isClientActive(clientId))) {
-      return fail(AdminErrors.ClientInactive, `client ${clientId} inactive`);
-    }
-    return ok();
-  }
-
-  private static isMaster(admin: AdminRow): boolean {
-    return admin.clientId === null;
-  }
-
-  private static toProfile(row: AdminRow): AdminProfile {
-    return {
-      id: row.id,
-      username: row.username,
-      language: row.language,
-    };
+    return ok(toProfile(updated));
   }
 }

@@ -6,13 +6,8 @@ import {
   adminPasswordSchema,
   adminUsernameSchema,
 } from "../features/admin/dtos/admin-write-dto.ts";
-import { PasswordHasher } from "../features/admin/service.ts";
-import {
-  ADMIN_LIMITS,
-  adminUsers,
-  clients,
-  LANGUAGES,
-} from "../schema/_index.ts";
+import { hashPassword, verifyPassword } from "../features/admin/password.ts";
+import { ADMIN_LIMITS, admins, clients, LANGUAGES } from "../schema/_index.ts";
 import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
 import { ScriptError } from "./lib/error-shape.ts";
 
@@ -103,9 +98,9 @@ const EXIT_CODE = {
 } as const;
 
 const PG_UNIQUE_VIOLATION = "23505";
-const MASTER_UNIQUE_INDEX = "ix_admin_users_single_master_active";
+const MASTER_UNIQUE_INDEX = "ix_admins_single_master_active";
 
-type AdminRow = typeof adminUsers.$inferSelect;
+type AdminRow = typeof admins.$inferSelect;
 type Language = (typeof LANGUAGES)[number];
 type TargetScope = string | null;
 
@@ -177,30 +172,30 @@ class AdminRepository {
   > {
     return db
       .select({
-        id: adminUsers.id,
-        username: adminUsers.username,
-        language: adminUsers.language,
-        clientId: adminUsers.clientId,
+        id: admins.id,
+        username: admins.username,
+        language: admins.language,
+        clientId: admins.clientId,
       })
-      .from(adminUsers)
+      .from(admins)
       .where(
         and(
           scope !== undefined ? AdminRepository.scopeFilter(scope) : undefined,
-          isNull(adminUsers.deletedAt)
+          isNull(admins.deletedAt)
         )
       )
       .orderBy(
-        sql`${adminUsers.clientId} IS NOT NULL ASC`,
-        asc(adminUsers.clientId),
-        asc(adminUsers.username)
+        sql`${admins.clientId} IS NOT NULL ASC`,
+        asc(admins.clientId),
+        asc(admins.username)
       );
   }
 
   static async getActiveMaster(): Promise<AdminRow | null> {
     const [row] = await db
       .select()
-      .from(adminUsers)
-      .where(and(isNull(adminUsers.clientId), isNull(adminUsers.deletedAt)))
+      .from(admins)
+      .where(and(isNull(admins.clientId), isNull(admins.deletedAt)))
       .limit(1);
 
     return row ?? null;
@@ -212,12 +207,12 @@ class AdminRepository {
   ): Promise<AdminRow | null> {
     const [row] = await db
       .select()
-      .from(adminUsers)
+      .from(admins)
       .where(
         and(
           AdminRepository.scopeFilter(scope),
-          eq(adminUsers.username, username),
-          isNull(adminUsers.deletedAt)
+          eq(admins.username, username),
+          isNull(admins.deletedAt)
         )
       )
       .limit(1);
@@ -231,7 +226,7 @@ class AdminRepository {
     passwordHash: string;
     language: Language;
   }): Promise<AdminRow> {
-    const [row] = await db.insert(adminUsers).values(values).returning();
+    const [row] = await db.insert(admins).values(values).returning();
     return row;
   }
 
@@ -244,9 +239,9 @@ class AdminRepository {
     }
   ): Promise<AdminRow | null> {
     const [row] = await db
-      .update(adminUsers)
+      .update(admins)
       .set({ ...patch, updatedAt: new Date() })
-      .where(and(eq(adminUsers.id, id), isNull(adminUsers.deletedAt)))
+      .where(and(eq(admins.id, id), isNull(admins.deletedAt)))
       .returning();
 
     return row ?? null;
@@ -255,15 +250,15 @@ class AdminRepository {
   static async softDeleteById(id: number): Promise<void> {
     const now = new Date();
     await db
-      .update(adminUsers)
+      .update(admins)
       .set({ deletedAt: now, updatedAt: now })
-      .where(and(eq(adminUsers.id, id), isNull(adminUsers.deletedAt)));
+      .where(and(eq(admins.id, id), isNull(admins.deletedAt)));
   }
 
   private static scopeFilter(scope: TargetScope) {
     return scope === null
-      ? isNull(adminUsers.clientId)
-      : eq(adminUsers.clientId, scope);
+      ? isNull(admins.clientId)
+      : eq(admins.clientId, scope);
   }
 }
 
@@ -429,7 +424,7 @@ async function create(
     }
   }
 
-  const passwordHash = await PasswordHasher.hash(password);
+  const passwordHash = await hashPassword(password);
   let created: AdminRow;
   try {
     created = await AdminRepository.insert({
@@ -477,7 +472,7 @@ async function edit(
   if (
     password === undefined &&
     nextUsername !== current.username &&
-    (await PasswordHasher.verify(nextUsername, current.passwordHash))
+    (await verifyPassword(nextUsername, current.passwordHash))
   ) {
     throw new ScriptError(
       "Password cannot be the same as the username.",
@@ -491,7 +486,7 @@ async function edit(
   }
 
   const passwordHash =
-    password !== undefined ? await PasswordHasher.hash(password) : undefined;
+    password !== undefined ? await hashPassword(password) : undefined;
 
   let updated: AdminRow | null;
   try {

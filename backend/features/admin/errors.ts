@@ -2,20 +2,21 @@ import type { AppError } from "../../common/result.ts";
 import type { FieldErrorMap } from "../../common/validation.ts";
 
 export const AdminErrors = {
-  PasswordSameAsUsername: {
-    type: "Validation",
-    code: "PASSWORD_SAME_AS_USERNAME",
-  },
-
+  Unauthorized: { type: "Unauthorized", code: "UNAUTHORIZED" },
+  TokenExpired: { type: "Unauthorized", code: "TOKEN_EXPIRED" },
   InvalidCredentials: { type: "Unauthorized", code: "INVALID_CREDENTIALS" },
   InvalidCurrentPassword: {
     type: "Unauthorized",
     code: "INVALID_CURRENT_PASSWORD",
   },
-  Unauthorized: { type: "Unauthorized", code: "UNAUTHORIZED" },
-  TokenExpired: { type: "Unauthorized", code: "TOKEN_EXPIRED" },
+
+  PasswordSameAsUsername: {
+    type: "Validation",
+    code: "PASSWORD_SAME_AS_USERNAME",
+  },
 
   ClientInactive: { type: "Forbidden", code: "CLIENT_INACTIVE" },
+  ClientNotFound: { type: "NotFound", code: "CLIENT_NOT_FOUND" },
 
   UsernameTaken: { type: "Conflict", code: "USERNAME_TAKEN" },
 } as const satisfies Record<string, AppError>;

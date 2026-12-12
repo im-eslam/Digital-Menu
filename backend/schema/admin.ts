@@ -18,8 +18,8 @@ export const ADMIN_LIMITS = {
   passwordHash: { max: 255 },
 } as const;
 
-export const adminUsers = pgTable(
-  "admin_users",
+export const admins = pgTable(
+  "admins",
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
@@ -47,20 +47,17 @@ export const adminUsers = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("ix_admin_users_single_admin_active_per_client")
-      .on(t.clientId, t.username)
+    uniqueIndex("ix_admins_single_active_per_client")
+      .on(t.clientId)
       .where(sql`${t.deletedAt} IS NULL AND ${t.clientId} IS NOT NULL`),
 
-    uniqueIndex("ix_admin_users_single_master_active")
+    uniqueIndex("ix_admins_single_master_active")
       .on(sql`(1)`)
       .where(sql`${t.deletedAt} IS NULL AND ${t.clientId} IS NULL`),
 
     check(
-      "ck_admin_users_language",
-      sql`${t.language} IN (${sql.join(
-        LANGUAGES.map((lang) => sql.raw(`'${lang}'`)),
-        sql`, `
-      )})`
+      "ck_admins_language",
+      sql`${t.language} IN (${sql.raw(LANGUAGES.map((l) => `'${l}'`).join(", "))})`
     ),
   ]
 );
