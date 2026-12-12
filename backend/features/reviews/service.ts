@@ -21,34 +21,43 @@ import type {
 import { ReviewErrors } from "./errors.ts";
 
 type ReviewRow = typeof reviews.$inferSelect;
+type ClientRow = typeof clients.$inferSelect;
 
-export class ReviewService {
-  static async create(
-    clientId: string,
-    input: CreateReviewInput
-  ): Promise<Result> {
-    const [client] = await db
-      .select({ isActive: clients.isActive })
+function toReview(row: ReviewRow): ReviewDto {
+  return {
+    id: row.id,
+    name: row.name,
+    contact: row.contact,
+    message: row.message,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+class ReviewRepository {
+  static async getClientByPath(path: string): Promise<ClientRow | null> {
+    const [row] = await db
+      .select()
       .from(clients)
-      .where(eq(clients.id, clientId))
+      .where(eq(clients.path, path))
       .limit(1);
 
-    if (!client) {
-      return fail(ReviewErrors.ClientNotFound, `client ${clientId} not found`);
-    }
-    if (!client.isActive) {
-      return fail(ReviewErrors.ClientInactive, `client ${clientId} inactive`);
-    }
-
-    await db.insert(reviews).values({ clientId, ...input });
-    return ok();
+    return row ?? null;
   }
 
-  static async list(
+  static async insert(
     clientId: string,
-    query: ListReviewsQuery
-  ): Promise<Result<ReviewPageDto>> {
-    const where = ReviewService.buildFilter(clientId, query.q);
+    input: CreateReviewInput
+  ): Promise<void> {
+    await db.insert(reviews).values({ clientId, ...input });
+  }
+
+  static async listPage(
+    clientId: string,
+    search: string | undefined,
+    perPage: number,
+    page: number
+  ): Promise<{ total: number; rows: ReviewRow[] }> {
+    const where = ReviewRepository.buildFilter(clientId, search);
 
     const [[{ total }], rows] = await Promise.all([
       db.select({ total: count() }).from(reviews).where(where),
@@ -57,59 +66,42 @@ export class ReviewService {
         .from(reviews)
         .where(where)
         .orderBy(desc(reviews.createdAt), desc(reviews.id))
-        .limit(query.perPage)
-        .offset((query.page - 1) * query.perPage),
+        .limit(perPage)
+        .offset((page - 1) * perPage),
     ]);
 
-    return ok({
-      items: rows.map(ReviewService.toReview),
-      page: query.page,
-      perPage: query.perPage,
-      total,
-      totalPages: Math.ceil(total / query.perPage),
-    });
+    return { total, rows };
   }
 
   static async getById(
     clientId: string,
-    id: ReviewIdParam["id"]
-  ): Promise<Result<ReviewDto>> {
+    id: number
+  ): Promise<ReviewRow | null> {
     const [row] = await db
       .select()
       .from(reviews)
       .where(and(eq(reviews.clientId, clientId), eq(reviews.id, id)))
       .limit(1);
 
-    if (!row) {
-      return fail(
-        ReviewErrors.ReviewNotFound,
-        `review ${id} not found for client ${clientId}`
-      );
-    }
-    return ok(ReviewService.toReview(row));
+    return row ?? null;
   }
 
-  static async deleteByIds(
-    clientId: string,
-    ids: DeleteReviewsInput["ids"]
-  ): Promise<Result<{ deleted: number }>> {
+  static async deleteByIds(clientId: string, ids: number[]): Promise<number> {
     const deleted = await db
       .delete(reviews)
       .where(and(eq(reviews.clientId, clientId), inArray(reviews.id, ids)))
       .returning({ id: reviews.id });
 
-    return ok({ deleted: deleted.length });
+    return deleted.length;
   }
 
-  static async deleteAll(
-    clientId: string
-  ): Promise<Result<{ deleted: number }>> {
+  static async deleteAll(clientId: string): Promise<number> {
     const deleted = await db
       .delete(reviews)
       .where(eq(reviews.clientId, clientId))
       .returning({ id: reviews.id });
 
-    return ok({ deleted: deleted.length });
+    return deleted.length;
   }
 
   private static buildFilter(
@@ -129,14 +121,107 @@ export class ReviewService {
       )
     );
   }
+}
 
-  private static toReview(row: ReviewRow): ReviewDto {
-    return {
-      id: row.id,
-      name: row.name,
-      contact: row.contact,
-      message: row.message,
-      createdAt: row.createdAt.toISOString(),
-    };
+export class ReviewService {
+  static async create(
+    clientPath: string,
+    input: CreateReviewInput
+  ): Promise<Result> {
+    const client = await ReviewRepository.getClientByPath(clientPath);
+
+    if (!client) {
+      return fail(
+        ReviewErrors.ClientNotFound,
+        `client ${clientPath} not found`
+      );
+    }
+    if (!client.isActive) {
+      return fail(ReviewErrors.ClientInactive, `client ${clientPath} inactive`);
+    }
+
+    await ReviewRepository.insert(client.id, input);
+    return ok();
+  }
+
+  static async list(
+    clientPath: string,
+    query: ListReviewsQuery
+  ): Promise<Result<ReviewPageDto>> {
+    const client = await ReviewRepository.getClientByPath(clientPath);
+    if (!client) {
+      return fail(
+        ReviewErrors.ClientNotFound,
+        `client ${clientPath} not found`
+      );
+    }
+
+    const { total, rows } = await ReviewRepository.listPage(
+      client.id,
+      query.q,
+      query.perPage,
+      query.page
+    );
+
+    return ok({
+      items: rows.map(toReview),
+      page: query.page,
+      perPage: query.perPage,
+      total,
+      totalPages: Math.ceil(total / query.perPage),
+    });
+  }
+
+  static async getById(
+    clientPath: string,
+    id: ReviewIdParam["id"]
+  ): Promise<Result<ReviewDto>> {
+    const client = await ReviewRepository.getClientByPath(clientPath);
+    if (!client) {
+      return fail(
+        ReviewErrors.ClientNotFound,
+        `client ${clientPath} not found`
+      );
+    }
+
+    const row = await ReviewRepository.getById(client.id, id);
+    if (!row) {
+      return fail(
+        ReviewErrors.ReviewNotFound,
+        `review ${id} not found for client ${clientPath}`
+      );
+    }
+    return ok(toReview(row));
+  }
+
+  static async deleteByIds(
+    clientPath: string,
+    ids: DeleteReviewsInput["ids"]
+  ): Promise<Result<{ deleted: number }>> {
+    const client = await ReviewRepository.getClientByPath(clientPath);
+    if (!client) {
+      return fail(
+        ReviewErrors.ClientNotFound,
+        `client ${clientPath} not found`
+      );
+    }
+
+    const deleted = await ReviewRepository.deleteByIds(client.id, ids);
+    return ok({ deleted });
+  }
+
+  static async deleteAll(
+    clientPath: string
+  ): Promise<Result<{ deleted: number }>> {
+    const client = await ReviewRepository.getClientByPath(clientPath);
+    if (!client) {
+      return fail(
+        ReviewErrors.ClientNotFound,
+        `client ${clientPath} not found`
+      );
+    }
+
+    const deleted = await ReviewRepository.deleteAll(client.id);
+    return ok({ deleted });
   }
 }

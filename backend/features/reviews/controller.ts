@@ -1,6 +1,6 @@
 import { Hono, type Context, type Env, type MiddlewareHandler } from "hono";
-import { handleResult } from "../../common/controller.ts";
-import { fail, ok, type Result } from "../../common/result.ts";
+import { handleResult, readJsonBody } from "../../common/controller.ts";
+import { ok } from "../../common/result.ts";
 import { parseInput } from "../../common/validation.ts";
 import { AdminController } from "../admin/controller.ts";
 import {
@@ -12,8 +12,8 @@ import {
 import { REVIEW_FIELD_ERROR_MAP, ReviewFieldErrors } from "./errors.ts";
 import { ReviewService } from "./service.ts";
 
-type ClientContext = Context<Env, "/:clientId/*">;
-type ReviewContext = Context<Env, "/:clientId/admin/reviews/:id">;
+type ClientContext = Context<Env, "/:clientPath/*">;
+type ReviewContext = Context<Env, "/:clientPath/admin/reviews/:id">;
 
 /**
  * @module ReviewsController
@@ -24,24 +24,24 @@ type ReviewContext = Context<Env, "/:clientId/admin/reviews/:id">;
 export class ReviewsController {
   static routes(reviewLimiter: MiddlewareHandler): Hono {
     const router = new Hono();
-    router.post("/:clientId/review", reviewLimiter, ReviewsController.create);
+    router.post("/:clientPath/review", reviewLimiter, ReviewsController.create);
     router.get(
-      "/:clientId/admin/reviews",
+      "/:clientPath/admin/reviews",
       AdminController.requireAdmin,
       ReviewsController.list
     );
     router.get(
-      "/:clientId/admin/reviews/:id",
+      "/:clientPath/admin/reviews/:id",
       AdminController.requireAdmin,
       ReviewsController.getById
     );
     router.post(
-      "/:clientId/admin/reviews/delete",
+      "/:clientPath/admin/reviews/delete",
       AdminController.requireAdmin,
       ReviewsController.deleteByIds
     );
     router.post(
-      "/:clientId/admin/reviews/delete-all",
+      "/:clientPath/admin/reviews/delete-all",
       AdminController.requireAdmin,
       ReviewsController.deleteAll
     );
@@ -49,7 +49,7 @@ export class ReviewsController {
   }
 
   /**
-   * @name POST /api/:clientId/review
+   * @name POST /api/:clientPath/review
    * @returns {Response} 204 - No Content
    * @returns {Response} 400 - { errorCode: "MESSAGE_REQUIRED" | "MESSAGE_TOO_SHORT" | "MESSAGE_TOO_LONG" | "NAME_TOO_LONG" | "CONTACT_TOO_LONG" | "INVALID_INPUT" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
@@ -57,7 +57,7 @@ export class ReviewsController {
    * @returns {Response} 429 - { errorCode: "GLOBAL_TOO_MANY_REQUESTS" }
    */
   static async create(c: ClientContext): Promise<Response> {
-    const body = await ReviewsController.readJsonBody(c);
+    const body = await readJsonBody(c, ReviewFieldErrors.InvalidInput);
     if (!body.isSuccess) {
       return handleResult(c, body);
     }
@@ -77,16 +77,17 @@ export class ReviewsController {
       return handleResult(c, ok());
     }
 
-    const result = await ReviewService.create(c.req.param("clientId"), input);
+    const result = await ReviewService.create(c.req.param("clientPath"), input);
     return handleResult(c, result);
   }
 
   /**
-   * @name GET /api/:clientId/admin/reviews
+   * @name GET /api/:clientPath/admin/reviews
    * @returns {Response} 200 - ReviewPageDto
    * @returns {Response} 400 - { errorCode: "SEARCH_TOO_LONG" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
   static async list(c: ClientContext): Promise<Response> {
     const parsed = parseInput(
@@ -100,19 +101,19 @@ export class ReviewsController {
     }
 
     const result = await ReviewService.list(
-      c.req.param("clientId"),
+      c.req.param("clientPath"),
       parsed.value
     );
     return handleResult(c, result);
   }
 
   /**
-   * @name GET /api/:clientId/admin/reviews/:id
+   * @name GET /api/:clientPath/admin/reviews/:id
    * @returns {Response} 200 - ReviewDto
    * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
-   * @returns {Response} 404 - { errorCode: "REVIEW_NOT_FOUND" }
+   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "REVIEW_NOT_FOUND" }
    */
   static async getById(c: ReviewContext): Promise<Response> {
     const parsed = parseInput(
@@ -126,21 +127,22 @@ export class ReviewsController {
     }
 
     const result = await ReviewService.getById(
-      c.req.param("clientId"),
+      c.req.param("clientPath"),
       parsed.value.id
     );
     return handleResult(c, result);
   }
 
   /**
-   * @name POST /api/:clientId/admin/reviews/delete
+   * @name POST /api/:clientPath/admin/reviews/delete
    * @returns {Response} 200 - { deleted: number }
    * @returns {Response} 400 - { errorCode: "NO_IDS_PROVIDED" | "TOO_MANY_IDS" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
   static async deleteByIds(c: ClientContext): Promise<Response> {
-    const body = await ReviewsController.readJsonBody(c);
+    const body = await readJsonBody(c, ReviewFieldErrors.InvalidInput);
     if (!body.isSuccess) {
       return handleResult(c, body);
     }
@@ -156,29 +158,21 @@ export class ReviewsController {
     }
 
     const result = await ReviewService.deleteByIds(
-      c.req.param("clientId"),
+      c.req.param("clientPath"),
       parsed.value.ids
     );
     return handleResult(c, result);
   }
 
   /**
-   * @name POST /api/:clientId/admin/reviews/delete-all
+   * @name POST /api/:clientPath/admin/reviews/delete-all
    * @returns {Response} 200 - { deleted: number }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
   static async deleteAll(c: ClientContext): Promise<Response> {
-    const result = await ReviewService.deleteAll(c.req.param("clientId"));
+    const result = await ReviewService.deleteAll(c.req.param("clientPath"));
     return handleResult(c, result);
-  }
-
-  private static async readJsonBody(c: Context): Promise<Result<unknown>> {
-    try {
-      const body: unknown = await c.req.json();
-      return ok(body);
-    } catch (err) {
-      return fail(ReviewFieldErrors.InvalidInput, err);
-    }
   }
 }

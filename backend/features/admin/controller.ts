@@ -1,7 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { createMiddleware } from "hono/factory";
-import { handleResult } from "../../common/controller.ts";
-import { fail, ok, type Result } from "../../common/result.ts";
+import { handleResult, readJsonBody } from "../../common/controller.ts";
+import { ok } from "../../common/result.ts";
 import { parseInput } from "../../common/validation.ts";
 import {
   loginInputSchema,
@@ -17,15 +17,6 @@ type AdminContextEnv = {
 };
 
 type AdminContext = Context<AdminContextEnv, "/:clientPath/*">;
-
-async function readJsonBody(c: Context): Promise<Result<unknown>> {
-  try {
-    const body: unknown = await c.req.json();
-    return ok(body);
-  } catch (err) {
-    return fail(AdminFieldErrors.InvalidInput, err);
-  }
-}
 
 export class AdminController {
   static routes(loginLimiter: MiddlewareHandler): Hono<AdminContextEnv> {
@@ -73,7 +64,7 @@ export class AdminController {
    * @returns {Response} 429 - { errorCode: "GLOBAL_TOO_MANY_REQUESTS" }
    */
   static async login(c: AdminContext): Promise<Response> {
-    const body = await readJsonBody(c);
+    const body = await readJsonBody(c, AdminFieldErrors.InvalidInput);
     if (!body.isSuccess) {
       return handleResult(c, body);
     }
@@ -121,7 +112,7 @@ export class AdminController {
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
   static async updateProfile(c: AdminContext): Promise<Response> {
-    const body = await readJsonBody(c);
+    const body = await readJsonBody(c, AdminFieldErrors.InvalidInput);
     if (!body.isSuccess) {
       return handleResult(c, body);
     }

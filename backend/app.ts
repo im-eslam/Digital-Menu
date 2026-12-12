@@ -64,7 +64,7 @@ app.use(
 );
 
 app.use("/api/:clientId/menu", compress());
-app.use("/api/:clientId/admin/reviews", compress());
+app.use("/api/:clientPath/admin/reviews", compress());
 
 app.route("/api", HealthController.routes());
 app.route(

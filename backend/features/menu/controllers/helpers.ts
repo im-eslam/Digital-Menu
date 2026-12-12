@@ -1,6 +1,9 @@
 import type { Context, Env } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { handleResult } from "../../../common/controller.ts";
+import {
+  handleResult,
+  readJsonBody as readJson,
+} from "../../../common/controller.ts";
 import { GLOBAL_ERRORS } from "../../../common/errors.ts";
 import { fail, ok, type Result } from "../../../common/result.ts";
 import { MAX_IMAGE_UPLOAD_BYTES } from "../dtos/menu-write-dto.ts";
@@ -13,13 +16,8 @@ export const IMAGE_BODY_LIMIT = bodyLimit({
   onError: (c) => handleResult(c, fail(GLOBAL_ERRORS.PayloadTooLarge)),
 });
 
-export async function readJsonBody(c: Context): Promise<Result<unknown>> {
-  try {
-    const body: unknown = await c.req.json();
-    return ok(body);
-  } catch (err) {
-    return fail(MenuFieldErrors.InvalidInput, err);
-  }
+export function readJsonBody(c: Context): Promise<Result<unknown>> {
+  return readJson(c, MenuFieldErrors.InvalidInput);
 }
 
 export async function readImageField(c: Context): Promise<Result<unknown>> {
