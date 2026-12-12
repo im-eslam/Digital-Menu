@@ -80,15 +80,20 @@ function adminMatchesTokenScope(
   return admin.clientId === tokenClientId;
 }
 
-function selectAuthenticatedAdmin(
-  tenant: AdminRow | null,
-  tenantMatches: boolean,
-  master: AdminRow | null,
-  masterMatches: boolean
-): AdminRow | null {
-  if (tenantMatches) return tenant;
-  if (masterMatches) return master;
-  return null;
+async function matchLoginAdmin(
+  candidates: AdminRow[],
+  clientId: string,
+  password: string
+): Promise<AdminRow | null> {
+  const tenant = candidates.find((row) => row.clientId === clientId) ?? null;
+  const master = candidates.find(isMaster) ?? null;
+
+  const [tenantMatches, masterMatches] = await Promise.all([
+    verifyPassword(password, tenant?.passwordHash ?? null),
+    verifyPassword(password, master?.passwordHash ?? null),
+  ]);
+
+  return tenantMatches ? tenant : masterMatches ? master : null;
 }
 
 function isMaster(admin: AdminRow): boolean {
@@ -130,7 +135,7 @@ export class AdminService {
     }
 
     const admin = await AdminRepository.getActiveById(token.adminId);
-    
+
     if (!admin || !adminMatchesTokenScope(admin, token.clientId)) {
       return fail(
         AdminErrors.Unauthorized,
@@ -155,23 +160,7 @@ export class AdminService {
     const candidates = await AdminRepository.getActiveByUsername(
       input.username
     );
-    const tenant = candidates.find((row) => row.clientId === clientId) ?? null;
-    const master = candidates.find((row) => isMaster(row)) ?? null;
-
-    const tenantMatches = await verifyPassword(
-      input.password,
-      tenant?.passwordHash ?? null
-    );
-    const masterMatches = await verifyPassword(
-      input.password,
-      master?.passwordHash ?? null
-    );
-    const admin = selectAuthenticatedAdmin(
-      tenant,
-      tenantMatches,
-      master,
-      masterMatches
-    );
+    const admin = await matchLoginAdmin(candidates, clientId, input.password);
 
     if (!admin) {
       return fail(
@@ -210,8 +199,6 @@ export class AdminService {
       return ok(toProfile(current));
     }
 
-    const nextUsername = input.username ?? current.username;
-
     if (passwordChanged) {
       const currentPasswordMatches = await verifyPassword(
         input.currentPassword ?? "",
@@ -223,21 +210,6 @@ export class AdminService {
           `invalid currentPassword for admin ${current.id} (clientId=${current.clientId ?? "null"})`
         );
       }
-
-      if (input.newPassword!.toLowerCase() === nextUsername.toLowerCase()) {
-        return fail(
-          AdminErrors.PasswordSameAsUsername,
-          `newPassword matches username for admin ${current.id}`
-        );
-      }
-    } else if (
-      usernameChanged &&
-      (await verifyPassword(nextUsername, current.passwordHash))
-    ) {
-      return fail(
-        AdminErrors.PasswordSameAsUsername,
-        `username matches current password for admin ${current.id}`
-      );
     }
 
     const updated = await AdminRepository.updateById(current.id, {

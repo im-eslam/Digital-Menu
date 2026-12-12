@@ -10,11 +10,6 @@ export const AdminErrors = {
     code: "INVALID_CURRENT_PASSWORD",
   },
 
-  PasswordSameAsUsername: {
-    type: "Validation",
-    code: "PASSWORD_SAME_AS_USERNAME",
-  },
-
   ClientInactive: { type: "Forbidden", code: "CLIENT_INACTIVE" },
   ClientNotFound: { type: "NotFound", code: "CLIENT_NOT_FOUND" },
 
