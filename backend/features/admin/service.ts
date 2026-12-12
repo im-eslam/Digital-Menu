@@ -1,5 +1,4 @@
-import { and, DrizzleQueryError, eq, isNull } from "drizzle-orm";
-import pg from "pg";
+import { and, eq, isNull } from "drizzle-orm";
 import { fail, ok, type Result } from "../../common/result.ts";
 import { db } from "../../lib/db.ts";
 import { admins, clients } from "../../schema/_index.ts";
@@ -46,30 +45,14 @@ class AdminRepository {
   static async updateById(
     id: number,
     patch: Partial<Pick<AdminRow, "username" | "language" | "passwordHash">>
-  ): Promise<AdminRow | "conflict" | null> {
-    try {
-      const [row] = await db
-        .update(admins)
-        .set({ ...patch, updatedAt: new Date() })
-        .where(and(eq(admins.id, id), isNull(admins.deletedAt)))
-        .returning();
+  ): Promise<AdminRow | null> {
+    const [row] = await db
+      .update(admins)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(and(eq(admins.id, id), isNull(admins.deletedAt)))
+      .returning();
 
-      return row ?? null;
-    } catch (error) {
-      if (AdminRepository.isUniqueViolation(error)) {
-        return "conflict";
-      }
-      throw error;
-    }
-  }
-
-  private static isUniqueViolation(error: unknown): boolean {
-    const PG_UNIQUE_VIOLATION = "23505";
-    const pgError = error instanceof DrizzleQueryError ? error.cause : error;
-    return (
-      pgError instanceof pg.DatabaseError &&
-      pgError.code === PG_UNIQUE_VIOLATION
-    );
+    return row ?? null;
   }
 }
 
@@ -110,10 +93,7 @@ function toProfile(row: AdminRow): AdminProfile {
 
 async function verifyClient(clientId: string): Promise<Result<void>> {
   const client = await AdminRepository.getClientById(clientId);
-  if (!client) {
-    return fail(AdminErrors.ClientNotFound, `client ${clientId} not found`);
-  }
-  if (!client.isActive) {
+  if (!client || !client.isActive) {
     return fail(AdminErrors.ClientInactive, `client ${clientId} inactive`);
   }
   return ok();
@@ -220,12 +200,6 @@ export class AdminService {
         : undefined,
     });
 
-    if (updated === "conflict") {
-      return fail(
-        AdminErrors.UsernameTaken,
-        `username "${input.username}" already taken in client "${current.clientId}"`
-      );
-    }
     if (!updated) {
       return fail(
         AdminErrors.Unauthorized,

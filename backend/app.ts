@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { except } from "hono/combine";
 import { compress } from "hono/compress";
@@ -16,7 +16,10 @@ import { ReviewsController } from "./features/reviews/controller.ts";
 import { env } from "./lib/env.ts";
 import { clientIp } from "./lib/network.ts";
 
-function rateLimit(options: { windowMs: number; limit: number }) {
+function rateLimit(options: {
+  windowMs: number;
+  limit: number;
+}): MiddlewareHandler {
   return rateLimiter({
     ...options,
     standardHeaders: "draft-7",

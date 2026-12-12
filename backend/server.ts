@@ -7,12 +7,7 @@ const server = serve({ fetch: app.fetch, port: env.port }, (info) => {
   logger.info({ port: info.port }, "API listening");
 });
 
-process.on("SIGINT", () => {
-  server.close();
-  process.exit(0);
-});
-
-process.on("SIGTERM", () => {
+function shutdown(): void {
   server.close((err) => {
     if (err) {
       logger.error({ err }, "Error during server shutdown");
@@ -20,4 +15,7 @@ process.on("SIGTERM", () => {
     }
     process.exit(0);
   });
-});
+}
+
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

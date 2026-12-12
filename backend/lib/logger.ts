@@ -1,6 +1,17 @@
 import pino from "pino";
 import { env } from "./env.ts";
 
+const SECRET_FIELDS = [
+  "password",
+  "newPassword",
+  "currentPassword",
+  "token",
+  "accessToken",
+  "refreshToken",
+  "authorization",
+  "cookie",
+] as const;
+
 export const logger = pino({
   level: "info",
   formatters: {
@@ -8,22 +19,8 @@ export const logger = pino({
   },
   redact: {
     paths: [
-      "password",
-      "newPassword",
-      "currentPassword",
-      "token",
-      "accessToken",
-      "refreshToken",
-      "authorization",
-      "cookie",
-      "*.password",
-      "*.newPassword",
-      "*.currentPassword",
-      "*.token",
-      "*.accessToken",
-      "*.refreshToken",
-      "*.authorization",
-      "*.cookie",
+      ...SECRET_FIELDS,
+      ...SECRET_FIELDS.map((field) => `*.${field}`),
     ],
     censor: "[redacted]",
   },

@@ -4,7 +4,7 @@ import {
   adminPasswordSchema,
   adminUsernameSchema,
 } from "../features/admin/dtos/admin-write-dto.ts";
-import { hashPassword, verifyPassword } from "../features/admin/password.ts";
+import { hashPassword } from "../features/admin/password.ts";
 import { db } from "../lib/db.ts";
 import { ADMIN_LIMITS, admins, clients, LANGUAGES } from "../schema/_index.ts";
 import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
@@ -116,20 +116,13 @@ class Validate {
     return result.data;
   }
 
-  static password(raw: string, username: string): string {
+  static password(raw: string): string {
     const result = adminPasswordSchema.safeParse(raw);
     if (!result.success) {
       throw new ScriptError(
         `Invalid password. Use ${ADMIN_LIMITS.password.min}–${ADMIN_LIMITS.password.max} characters.`,
         EXIT_CODE.invalidPassword,
         { error: result.error }
-      );
-    }
-    if (result.data.toLowerCase() === username.toLowerCase()) {
-      throw new ScriptError(
-        "Password cannot be the same as the username.",
-        EXIT_CODE.invalidPassword,
-        { username }
       );
     }
     return result.data;
@@ -357,7 +350,7 @@ async function create(
 ): Promise<void> {
   const scope = parseTargetScope(options);
   const username = Validate.username(rawUsername);
-  const password = Validate.password(rawPassword, username);
+  const password = Validate.password(rawPassword);
   const language =
     options.language !== undefined
       ? Validate.language(options.language)
@@ -393,6 +386,10 @@ async function edit(options: {
     options.username !== undefined
       ? Validate.username(options.username)
       : undefined;
+  const password =
+    options.password !== undefined
+      ? Validate.password(options.password)
+      : undefined;
   const language =
     options.language !== undefined
       ? Validate.language(options.language)
@@ -400,22 +397,6 @@ async function edit(options: {
 
   const current = await requireAdmin(scope);
   const nextUsername = newUsername ?? current.username;
-  const password =
-    options.password !== undefined
-      ? Validate.password(options.password, nextUsername)
-      : undefined;
-
-  if (
-    password === undefined &&
-    nextUsername !== current.username &&
-    (await verifyPassword(nextUsername, current.passwordHash))
-  ) {
-    throw new ScriptError(
-      "Password cannot be the same as the username.",
-      EXIT_CODE.invalidPassword,
-      { username: nextUsername }
-    );
-  }
 
   const passwordHash =
     password !== undefined ? await hashPassword(password) : undefined;

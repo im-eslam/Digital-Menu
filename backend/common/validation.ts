@@ -14,7 +14,7 @@ export function parseInput<T>(
     return ok(parsed.data);
   }
 
-  const firstIssue: z.core.$ZodIssue = parsed.error.issues[0];
+  const firstIssue = parsed.error.issues[0];
   const field = String(firstIssue.path[0] ?? "");
   const mapped = fieldErrorMap[field]?.[firstIssue.code];
 
