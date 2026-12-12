@@ -42,18 +42,17 @@ export const admins = pgTable(
       .notNull()
       .default(LANGUAGES[0]),
 
-    deletedAt: timestamp("deleted_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("ix_admins_single_active_per_client")
+    uniqueIndex("ix_admins_single_per_client")
       .on(t.clientId)
-      .where(sql`${t.deletedAt} IS NULL AND ${t.clientId} IS NOT NULL`),
+      .where(sql`${t.clientId} IS NOT NULL`),
 
-    uniqueIndex("ix_admins_single_master_active")
+    uniqueIndex("ix_admins_single_master")
       .on(sql`(1)`)
-      .where(sql`${t.deletedAt} IS NULL AND ${t.clientId} IS NULL`),
+      .where(sql`${t.clientId} IS NULL`),
 
     check(
       "ck_admins_language",

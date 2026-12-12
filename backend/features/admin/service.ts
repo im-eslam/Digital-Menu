@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { fail, ok, type Result } from "../../common/result.ts";
 import { db } from "../../lib/db.ts";
 import { admins, clients } from "../../schema/_index.ts";
@@ -15,31 +15,28 @@ export type AdminRow = typeof admins.$inferSelect;
 export type ClientRow = typeof clients.$inferSelect;
 
 class AdminRepository {
-  static async getClientById(clientId: string): Promise<ClientRow | null> {
+  static async getClientByPath(path: string): Promise<ClientRow | null> {
     const [row] = await db
       .select()
       .from(clients)
-      .where(eq(clients.id, clientId))
+      .where(eq(clients.path, path))
       .limit(1);
 
     return row ?? null;
   }
 
-  static async getActiveById(id: number): Promise<AdminRow | null> {
+  static async getById(id: number): Promise<AdminRow | null> {
     const [row] = await db
       .select()
       .from(admins)
-      .where(and(eq(admins.id, id), isNull(admins.deletedAt)))
+      .where(eq(admins.id, id))
       .limit(1);
 
     return row ?? null;
   }
 
-  static async getActiveByUsername(username: string): Promise<AdminRow[]> {
-    return db
-      .select()
-      .from(admins)
-      .where(and(eq(admins.username, username), isNull(admins.deletedAt)));
+  static async getByUsername(username: string): Promise<AdminRow[]> {
+    return db.select().from(admins).where(eq(admins.username, username));
   }
 
   static async updateById(
@@ -49,34 +46,11 @@ class AdminRepository {
     const [row] = await db
       .update(admins)
       .set({ ...patch, updatedAt: new Date() })
-      .where(and(eq(admins.id, id), isNull(admins.deletedAt)))
+      .where(eq(admins.id, id))
       .returning();
 
     return row ?? null;
   }
-}
-
-function adminMatchesTokenScope(
-  admin: AdminRow,
-  tokenClientId: string | null
-): boolean {
-  return admin.clientId === tokenClientId;
-}
-
-async function matchLoginAdmin(
-  candidates: AdminRow[],
-  clientId: string,
-  password: string
-): Promise<AdminRow | null> {
-  const tenant = candidates.find((row) => row.clientId === clientId) ?? null;
-  const master = candidates.find(isMaster) ?? null;
-
-  const [tenantMatches, masterMatches] = await Promise.all([
-    verifyPassword(password, tenant?.passwordHash ?? null),
-    verifyPassword(password, master?.passwordHash ?? null),
-  ]);
-
-  return tenantMatches ? tenant : masterMatches ? master : null;
 }
 
 function isMaster(admin: AdminRow): boolean {
@@ -91,20 +65,35 @@ function toProfile(row: AdminRow): AdminProfile {
   };
 }
 
-async function verifyClient(clientId: string): Promise<Result<void>> {
-  const client = await AdminRepository.getClientById(clientId);
-  if (!client || !client.isActive) {
-    return fail(AdminErrors.ClientInactive, `client ${clientId} inactive`);
-  }
-  return ok();
+async function matchLoginAdmin(
+  candidates: AdminRow[],
+  clientId: string | null,
+  password: string
+): Promise<AdminRow | null> {
+  const tenant =
+    clientId !== null
+      ? (candidates.find((row) => row.clientId === clientId) ?? null)
+      : null;
+  const master = candidates.find(isMaster) ?? null;
+
+  const [tenantMatches, masterMatches] = await Promise.all([
+    verifyPassword(password, tenant?.passwordHash ?? null),
+    verifyPassword(password, master?.passwordHash ?? null),
+  ]);
+
+  return tenantMatches ? tenant : masterMatches ? master : null;
 }
 
 export class AdminService {
   static async authenticate(
     authorizationHeader: string | undefined,
-    clientId: string
+    clientPath: string
   ): Promise<Result<AdminRow>> {
-    const token = await authenticateToken(authorizationHeader, clientId);
+    const client = await AdminRepository.getClientByPath(clientPath);
+    const token = await authenticateToken(
+      authorizationHeader,
+      client?.id ?? ""
+    );
     if (!token.ok) {
       return fail(
         token.reason === "expired"
@@ -114,48 +103,51 @@ export class AdminService {
       );
     }
 
-    const admin = await AdminRepository.getActiveById(token.adminId);
+    const admin = await AdminRepository.getById(token.adminId);
 
-    if (!admin || !adminMatchesTokenScope(admin, token.clientId)) {
+    if (!admin || admin.clientId !== token.clientId) {
       return fail(
         AdminErrors.Unauthorized,
         `admin ${token.adminId} (clientId=${token.clientId ?? "null"}) not found or deleted`
       );
     }
 
-    if (!isMaster(admin)) {
-      const clientCheck = await verifyClient(admin.clientId!);
-      if (!clientCheck.isSuccess) {
-        return clientCheck;
-      }
+    if (!isMaster(admin) && !client?.isActive) {
+      return fail(
+        AdminErrors.ClientInactive,
+        `client ${admin.clientId} inactive`
+      );
     }
 
     return ok(admin);
   }
 
   static async login(
-    clientId: string,
+    clientPath: string,
     input: LoginInput
   ): Promise<Result<AdminLoginResponse>> {
-    const candidates = await AdminRepository.getActiveByUsername(
-      input.username
+    const client = await AdminRepository.getClientByPath(clientPath);
+    const candidates = await AdminRepository.getByUsername(input.username);
+    const admin = await matchLoginAdmin(
+      candidates,
+      client?.id ?? null,
+      input.password
     );
-    const admin = await matchLoginAdmin(candidates, clientId, input.password);
 
     if (!admin) {
       return fail(
         AdminErrors.InvalidCredentials,
-        `login failed for username=${input.username} clientId=${clientId} (${
+        `login failed for username=${input.username} clientPath=${clientPath} (${
           candidates.length > 0 ? "password mismatch" : "no matching admin"
         })`
       );
     }
 
-    if (!isMaster(admin)) {
-      const clientCheck = await verifyClient(admin.clientId!);
-      if (!clientCheck.isSuccess) {
-        return clientCheck;
-      }
+    if (!isMaster(admin) && !client?.isActive) {
+      return fail(
+        AdminErrors.ClientInactive,
+        `client ${admin.clientId} inactive`
+      );
     }
 
     const token = await issueToken(admin.id, admin.clientId);

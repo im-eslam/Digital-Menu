@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   adminPasswordSchema,
@@ -13,19 +13,18 @@ import { ScriptError } from "./lib/error-shape.ts";
 type Admin = typeof admins.$inferSelect;
 type Client = typeof clients.$inferSelect;
 type Language = (typeof LANGUAGES)[number];
-type TargetScope = string | null;
 
 const USAGE = `npm run script:admins -- <command>
 
 Commands:
   help
-  list [options]                          Show active admins (all, master only, or one client)
-  create <username> <password> [options]  Create an active admin
+  list [options]                          Show admins (all, master only, or one client)
+  create <username> <password> [options]  Create an admin
   edit [options]                          Change an admin. At least one edit option is required
-  delete [options]                        Soft-delete an admin and revoke access
+  delete [options]                        Permanently delete an admin and revoke access
 
-Options for scope (mutually exclusive; optional for list, required otherwise):
-  --master                   Target the master admin (access to all clients)
+Options for list scope:
+  --master                   Target the master admin 
   --client <id>              Target the admin for a specific client ID
 
 Options for create:
@@ -151,15 +150,12 @@ class AdminRepository {
     return row ?? null;
   }
 
-  static async getAll(scope?: TargetScope): Promise<Admin[]> {
+  static async getAll(scope?: string | null): Promise<Admin[]> {
     return db
       .select()
       .from(admins)
       .where(
-        and(
-          scope !== undefined ? AdminRepository.scopeFilter(scope) : undefined,
-          isNull(admins.deletedAt)
-        )
+        scope !== undefined ? AdminRepository.scopeFilter(scope) : undefined
       )
       .orderBy(
         sql`${admins.clientId} IS NOT NULL ASC`,
@@ -168,26 +164,26 @@ class AdminRepository {
       );
   }
 
-  static async getActiveMaster(): Promise<Admin | null> {
+  static async getMaster(): Promise<Admin | null> {
     const [row] = await db
       .select()
       .from(admins)
-      .where(and(isNull(admins.clientId), isNull(admins.deletedAt)))
+      .where(isNull(admins.clientId))
       .limit(1);
     return row ?? null;
   }
 
-  static async getActiveByClientId(clientId: string): Promise<Admin | null> {
+  static async getByClientId(clientId: string): Promise<Admin | null> {
     const [row] = await db
       .select()
       .from(admins)
-      .where(and(eq(admins.clientId, clientId), isNull(admins.deletedAt)))
+      .where(eq(admins.clientId, clientId))
       .limit(1);
     return row ?? null;
   }
 
   static async insert(values: {
-    clientId: TargetScope;
+    clientId: string | null;
     username: string;
     passwordHash: string;
     language: Language;
@@ -207,18 +203,14 @@ class AdminRepository {
     await db
       .update(admins)
       .set({ ...patch, updatedAt: new Date() })
-      .where(and(eq(admins.id, id), isNull(admins.deletedAt)));
+      .where(eq(admins.id, id));
   }
 
-  static async softDelete(id: number): Promise<void> {
-    const now = new Date();
-    await db
-      .update(admins)
-      .set({ deletedAt: now, updatedAt: now })
-      .where(and(eq(admins.id, id), isNull(admins.deletedAt)));
+  static async delete(id: number): Promise<void> {
+    await db.delete(admins).where(eq(admins.id, id));
   }
 
-  private static scopeFilter(scope: TargetScope) {
+  private static scopeFilter(scope: string | null) {
     return scope === null
       ? isNull(admins.clientId)
       : eq(admins.clientId, scope);
@@ -228,7 +220,7 @@ class AdminRepository {
 function parseTargetScope(options: {
   client?: string;
   master?: boolean;
-}): TargetScope {
+}): string | null {
   if (options.master && options.client !== undefined) {
     throw new ScriptError(
       "Use either --client <id> or --master, not both.",
@@ -246,11 +238,11 @@ function parseTargetScope(options: {
   );
 }
 
-function formatScope(scope: TargetScope): string {
+function formatScope(scope: string | null): string {
   return scope === null ? "master" : `client "${scope}"`;
 }
 
-function formatTarget(scope: TargetScope, username: string): string {
+function formatTarget(scope: string | null, username: string): string {
   return scope === null
     ? `master admin "${username}"`
     : `admin "${username}" for "${scope}"`;
@@ -266,9 +258,9 @@ async function requireClient(clientId: string): Promise<Client> {
   return client;
 }
 
-async function assertScopeAvailable(scope: TargetScope): Promise<void> {
+async function assertScopeAvailable(scope: string | null): Promise<void> {
   if (scope === null) {
-    const existing = await AdminRepository.getActiveMaster();
+    const existing = await AdminRepository.getMaster();
     if (existing !== null) {
       throw new ScriptError(
         `A master admin ("${existing.username}") already exists. Edit or delete it first.`,
@@ -279,7 +271,7 @@ async function assertScopeAvailable(scope: TargetScope): Promise<void> {
     return;
   }
 
-  const existing = await AdminRepository.getActiveByClientId(scope);
+  const existing = await AdminRepository.getByClientId(scope);
   if (existing !== null) {
     throw new ScriptError(
       `Client "${scope}" already has an admin ("${existing.username}"). Edit or delete it first.`,
@@ -289,19 +281,19 @@ async function assertScopeAvailable(scope: TargetScope): Promise<void> {
   }
 }
 
-async function requireAdmin(scope: TargetScope): Promise<Admin> {
+async function requireAdmin(scope: string | null): Promise<Admin> {
   if (scope !== null) {
     await requireClient(scope);
   }
 
   const admin =
     scope === null
-      ? await AdminRepository.getActiveMaster()
-      : await AdminRepository.getActiveByClientId(scope);
+      ? await AdminRepository.getMaster()
+      : await AdminRepository.getByClientId(scope);
 
   if (admin === null) {
     throw new ScriptError(
-      `No active admin for ${formatScope(scope)}`,
+      `No admin for ${formatScope(scope)}`,
       EXIT_CODE.adminNotFound,
       { scope }
     );
@@ -419,7 +411,7 @@ async function remove(options: {
   const scope = parseTargetScope(options);
   const current = await requireAdmin(scope);
 
-  await AdminRepository.softDelete(current.id);
+  await AdminRepository.delete(current.id);
   console.log(
     `Deleted ${formatTarget(scope, current.username)} (id: ${current.id})`
   );

@@ -16,52 +16,63 @@ type AdminContextEnv = {
   };
 };
 
-type AdminContext = Context<AdminContextEnv, "/:clientId/*">;
+type AdminContext = Context<AdminContextEnv, "/:clientPath/*">;
+
+async function readJsonBody(c: Context): Promise<Result<unknown>> {
+  try {
+    const body: unknown = await c.req.json();
+    return ok(body);
+  } catch (err) {
+    return fail(AdminFieldErrors.InvalidInput, err);
+  }
+}
 
 export class AdminController {
   static routes(loginLimiter: MiddlewareHandler): Hono<AdminContextEnv> {
     const router = new Hono<AdminContextEnv>();
-    router.post("/:clientId/admin/login", loginLimiter, AdminController.login);
-    router.post("/:clientId/admin/logout", AdminController.logout);
+    router.post(
+      "/:clientPath/admin/login",
+      loginLimiter,
+      AdminController.login
+    );
+    router.post("/:clientPath/admin/logout", AdminController.logout);
     router.get(
-      "/:clientId/admin/me",
+      "/:clientPath/admin/me",
       AdminController.requireAdmin,
       AdminController.getProfile
     );
     router.patch(
-      "/:clientId/admin/me",
+      "/:clientPath/admin/me",
       AdminController.requireAdmin,
       AdminController.updateProfile
     );
     return router;
   }
 
-  static readonly requireAdmin = createMiddleware<
-    AdminContextEnv,
-    "/:clientId/*"
-  >(async (c, next) => {
-    const result = await AdminService.authenticate(
-      c.req.header("Authorization"),
-      c.req.param("clientId")
-    );
-    if (!result.isSuccess) {
-      return handleResult(c, result);
-    }
+  static readonly requireAdmin = createMiddleware<AdminContextEnv>(
+    async (c, next) => {
+      const result = await AdminService.authenticate(
+        c.req.header("Authorization"),
+        c.req.param("clientPath") ?? ""
+      );
+      if (!result.isSuccess) {
+        return handleResult(c, result);
+      }
 
-    c.set("admin", result.value);
-    await next();
-  });
+      c.set("admin", result.value);
+      await next();
+    }
+  );
 
   /**
-   * @name POST /api/:clientId/admin/login
+   * @name POST /api/:clientPath/admin/login
    * @returns {Response} 200 - AdminLoginResponse
    * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "INVALID_CREDENTIALS" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
-   * @returns {Response} 429 - { errorCode: "GLOBAL_TOO_MANY_REQUESTS" }
    */
   static async login(c: AdminContext): Promise<Response> {
-    const body = await AdminController.readJsonBody(c);
+    const body = await readJsonBody(c);
     if (!body.isSuccess) {
       return handleResult(c, body);
     }
@@ -77,14 +88,14 @@ export class AdminController {
     }
 
     const result = await AdminService.login(
-      c.req.param("clientId"),
+      c.req.param("clientPath"),
       parsed.value
     );
     return handleResult(c, result);
   }
 
   /**
-   * @name POST /api/:clientId/admin/logout
+   * @name POST /api/:clientPath/admin/logout
    * @returns {Response} 204 - No Content
    */
   static logout(c: AdminContext): Response {
@@ -92,7 +103,7 @@ export class AdminController {
   }
 
   /**
-   * @name GET /api/:clientId/admin/me
+   * @name GET /api/:clientPath/admin/me
    * @returns {Response} 200 - AdminProfile
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
@@ -102,14 +113,14 @@ export class AdminController {
   }
 
   /**
-   * @name PATCH /api/:clientId/admin/me
+   * @name PATCH /api/:clientPath/admin/me
    * @returns {Response} 200 - AdminProfile
    * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "CURRENT_PASSWORD_REQUIRED" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" | "INVALID_CURRENT_PASSWORD" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
   static async updateProfile(c: AdminContext): Promise<Response> {
-    const body = await AdminController.readJsonBody(c);
+    const body = await readJsonBody(c);
     if (!body.isSuccess) {
       return handleResult(c, body);
     }
@@ -129,14 +140,5 @@ export class AdminController {
       parsed.value
     );
     return handleResult(c, result);
-  }
-
-  private static async readJsonBody(c: Context): Promise<Result<unknown>> {
-    try {
-      const body: unknown = await c.req.json();
-      return ok(body);
-    } catch (err) {
-      return fail(AdminFieldErrors.InvalidInput, err);
-    }
   }
 }

@@ -22,16 +22,16 @@ function extractBearerToken(
 }
 
 export type TokenOutcome =
-  | {
-      readonly ok: true;
-      readonly adminId: number;
-      readonly clientId: string | null;
-    }
-  | {
-      readonly ok: false;
-      readonly reason: "missing_token" | "expired" | "invalid";
-      readonly cause?: unknown;
-    };
+| {
+    readonly ok: true;
+    readonly adminId: number;
+    readonly clientId: string | null;
+  }
+| {
+    readonly ok: false;
+    readonly reason: "missing_token" | "expired" | "invalid";
+    readonly cause?: unknown;
+  };
 
 export async function issueToken(
   adminId: number,
