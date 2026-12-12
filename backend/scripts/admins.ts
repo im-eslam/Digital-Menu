@@ -1,28 +1,32 @@
-import { and, asc, DrizzleQueryError, eq, isNull, sql } from "drizzle-orm";
-import pg from "pg";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "../lib/db.ts";
 import {
   adminPasswordSchema,
   adminUsernameSchema,
 } from "../features/admin/dtos/admin-write-dto.ts";
 import { hashPassword, verifyPassword } from "../features/admin/password.ts";
+import { db } from "../lib/db.ts";
 import { ADMIN_LIMITS, admins, clients, LANGUAGES } from "../schema/_index.ts";
 import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
 import { ScriptError } from "./lib/error-shape.ts";
 
-const USAGE = `npm run admins -- <command>
+type Admin = typeof admins.$inferSelect;
+type Client = typeof clients.$inferSelect;
+type Language = (typeof LANGUAGES)[number];
+type TargetScope = string | null;
+
+const USAGE = `npm run script:admins -- <command>
 
 Commands:
   help
   list [options]                          Show active admins (all, master only, or one client)
   create <username> <password> [options]  Create an active admin
-  edit <username> [options]               Change an admin. At least one edit option is required
-  delete <username> [options]             Soft-delete an admin and revoke access
+  edit [options]                          Change an admin. At least one edit option is required
+  delete [options]                        Soft-delete an admin and revoke access
 
 Options for scope (mutually exclusive; optional for list, required otherwise):
   --master                   Target the master admin (access to all clients)
-  --client <id>              Target an admin for a specific client ID
+  --client <id>              Target the admin for a specific client ID
 
 Options for create:
   --language <en|ar>         Preferred UI language (default "en")
@@ -58,7 +62,7 @@ const COMMANDS = {
     },
   },
   edit: {
-    args: 1,
+    args: 0,
     options: {
       client: { type: "string" },
       master: { type: "boolean" },
@@ -68,7 +72,7 @@ const COMMANDS = {
     },
   },
   delete: {
-    args: 1,
+    args: 0,
     options: {
       client: { type: "string" },
       master: { type: "boolean" },
@@ -92,17 +96,10 @@ const EXIT_CODE = {
   invalidLanguage: 207,
   clientNotFound: 208,
   adminNotFound: 209,
-  duplicateUsername: 210,
+  adminAlreadyExists: 210,
   masterAlreadyExists: 211,
   unexpectedError: 301,
 } as const;
-
-const PG_UNIQUE_VIOLATION = "23505";
-const MASTER_UNIQUE_INDEX = "ix_admins_single_master_active";
-
-type AdminRow = typeof admins.$inferSelect;
-type Language = (typeof LANGUAGES)[number];
-type TargetScope = string | null;
 
 class Validate {
   static languageSchema = z.enum(LANGUAGES);
@@ -152,31 +149,18 @@ class Validate {
 }
 
 class AdminRepository {
-  static async clientExists(clientId: string): Promise<boolean> {
+  static async getClientById(clientId: string): Promise<Client | null> {
     const [row] = await db
-      .select({ id: clients.id })
+      .select()
       .from(clients)
       .where(eq(clients.id, clientId))
       .limit(1);
-
-    return row !== undefined;
+    return row ?? null;
   }
 
-  static async list(scope?: TargetScope): Promise<
-    {
-      id: number;
-      username: string;
-      language: string;
-      clientId: string | null;
-    }[]
-  > {
+  static async getAll(scope?: TargetScope): Promise<Admin[]> {
     return db
-      .select({
-        id: admins.id,
-        username: admins.username,
-        language: admins.language,
-        clientId: admins.clientId,
-      })
+      .select()
       .from(admins)
       .where(
         and(
@@ -191,32 +175,21 @@ class AdminRepository {
       );
   }
 
-  static async getActiveMaster(): Promise<AdminRow | null> {
+  static async getActiveMaster(): Promise<Admin | null> {
     const [row] = await db
       .select()
       .from(admins)
       .where(and(isNull(admins.clientId), isNull(admins.deletedAt)))
       .limit(1);
-
     return row ?? null;
   }
 
-  static async getActiveByScopeAndUsername(
-    scope: TargetScope,
-    username: string
-  ): Promise<AdminRow | null> {
+  static async getActiveByClientId(clientId: string): Promise<Admin | null> {
     const [row] = await db
       .select()
       .from(admins)
-      .where(
-        and(
-          AdminRepository.scopeFilter(scope),
-          eq(admins.username, username),
-          isNull(admins.deletedAt)
-        )
-      )
+      .where(and(eq(admins.clientId, clientId), isNull(admins.deletedAt)))
       .limit(1);
-
     return row ?? null;
   }
 
@@ -225,29 +198,26 @@ class AdminRepository {
     username: string;
     passwordHash: string;
     language: Language;
-  }): Promise<AdminRow> {
+  }): Promise<Admin> {
     const [row] = await db.insert(admins).values(values).returning();
     return row;
   }
 
-  static async updateById(
+  static async update(
     id: number,
     patch: {
       username?: string;
       passwordHash?: string;
       language?: Language;
     }
-  ): Promise<AdminRow | null> {
-    const [row] = await db
+  ): Promise<void> {
+    await db
       .update(admins)
       .set({ ...patch, updatedAt: new Date() })
-      .where(and(eq(admins.id, id), isNull(admins.deletedAt)))
-      .returning();
-
-    return row ?? null;
+      .where(and(eq(admins.id, id), isNull(admins.deletedAt)));
   }
 
-  static async softDeleteById(id: number): Promise<void> {
+  static async softDelete(id: number): Promise<void> {
     const now = new Date();
     await db
       .update(admins)
@@ -283,87 +253,68 @@ function parseTargetScope(options: {
   );
 }
 
+function formatScope(scope: TargetScope): string {
+  return scope === null ? "master" : `client "${scope}"`;
+}
+
 function formatTarget(scope: TargetScope, username: string): string {
   return scope === null
     ? `master admin "${username}"`
     : `admin "${username}" for "${scope}"`;
 }
 
-async function assertClientExists(clientId: string): Promise<void> {
-  if (!(await AdminRepository.clientExists(clientId))) {
+async function requireClient(clientId: string): Promise<Client> {
+  const client = await AdminRepository.getClientById(clientId);
+  if (client === null) {
     throw new ScriptError(`No client "${clientId}"`, EXIT_CODE.clientNotFound, {
       clientId,
     });
   }
+  return client;
 }
 
-async function assertUsernameAvailable(
-  clientId: string,
-  username: string
-): Promise<void> {
-  const existing = await AdminRepository.getActiveByScopeAndUsername(
-    clientId,
-    username
-  );
-  if (existing) {
+async function assertScopeAvailable(scope: TargetScope): Promise<void> {
+  if (scope === null) {
+    const existing = await AdminRepository.getActiveMaster();
+    if (existing !== null) {
+      throw new ScriptError(
+        `A master admin ("${existing.username}") already exists. Edit or delete it first.`,
+        EXIT_CODE.masterAlreadyExists,
+        { existingUsername: existing.username }
+      );
+    }
+    return;
+  }
+
+  const existing = await AdminRepository.getActiveByClientId(scope);
+  if (existing !== null) {
     throw new ScriptError(
-      `Username "${username}" is already taken in client "${clientId}"`,
-      EXIT_CODE.duplicateUsername,
-      { clientId, username }
+      `Client "${scope}" already has an admin ("${existing.username}"). Edit or delete it first.`,
+      EXIT_CODE.adminAlreadyExists,
+      { clientId: scope, existingUsername: existing.username }
     );
   }
 }
 
-async function requireAdmin(
-  scope: TargetScope,
-  rawUsername: string
-): Promise<AdminRow> {
-  const username = rawUsername.trim().toLowerCase();
+async function requireAdmin(scope: TargetScope): Promise<Admin> {
   if (scope !== null) {
-    await assertClientExists(scope);
+    await requireClient(scope);
   }
 
-  const admin = await AdminRepository.getActiveByScopeAndUsername(
-    scope,
-    username
-  );
-  if (!admin) {
+  const admin =
+    scope === null
+      ? await AdminRepository.getActiveMaster()
+      : await AdminRepository.getActiveByClientId(scope);
+
+  if (admin === null) {
     throw new ScriptError(
-      `No ${formatTarget(scope, username)}`,
+      `No active admin for ${formatScope(scope)}`,
       EXIT_CODE.adminNotFound,
-      { scope, username }
+      { scope }
     );
   }
 
   return admin;
-}
-
-function rethrowUniqueViolation(
-  error: unknown,
-  scope: TargetScope,
-  username: string
-): never {
-  const pgError = error instanceof DrizzleQueryError ? error.cause : error;
-  if (
-    pgError instanceof pg.DatabaseError &&
-    pgError.code === PG_UNIQUE_VIOLATION
-  ) {
-    if (pgError.constraint === MASTER_UNIQUE_INDEX) {
-      throw new ScriptError(
-        "A master admin already exists. Edit or delete it first.",
-        EXIT_CODE.masterAlreadyExists,
-        error
-      );
-    }
-    if (scope !== null) {
-      throw new ScriptError(
-        `Username "${username}" is already taken in client "${scope}"`,
-        EXIT_CODE.duplicateUsername,
-        error
-      );
-    }
-  }
-  throw error;
 }
 
 async function list(options: {
@@ -376,10 +327,10 @@ async function list(options: {
       : parseTargetScope(options);
 
   if (scope !== undefined && scope !== null) {
-    await assertClientExists(scope);
+    await requireClient(scope);
   }
 
-  const rows = await AdminRepository.list(scope);
+  const rows = await AdminRepository.getAll(scope);
   if (rows.length === 0) {
     console.log(
       "No admins found. Create one with: create <username> <password> (--master | --client <id>)"
@@ -393,6 +344,8 @@ async function list(options: {
       scope: row.clientId ?? "master",
       username: row.username,
       language: row.language,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
     }))
   );
 }
@@ -411,47 +364,30 @@ async function create(
       : LANGUAGES[0];
 
   if (scope !== null) {
-    await assertClientExists(scope);
-    await assertUsernameAvailable(scope, username);
-  } else {
-    const existingMaster = await AdminRepository.getActiveMaster();
-    if (existingMaster) {
-      throw new ScriptError(
-        `A master admin ("${existingMaster.username}") already exists. Edit or delete it first.`,
-        EXIT_CODE.masterAlreadyExists,
-        { existingUsername: existingMaster.username }
-      );
-    }
+    await requireClient(scope);
   }
+  await assertScopeAvailable(scope);
 
   const passwordHash = await hashPassword(password);
-  let created: AdminRow;
-  try {
-    created = await AdminRepository.insert({
-      clientId: scope,
-      username,
-      passwordHash,
-      language,
-    });
-  } catch (error) {
-    rethrowUniqueViolation(error, scope, username);
-  }
+  const created = await AdminRepository.insert({
+    clientId: scope,
+    username,
+    passwordHash,
+    language,
+  });
 
   console.log(
     `Created ${formatTarget(scope, created.username)} (id: ${created.id}, language: ${created.language})`
   );
 }
 
-async function edit(
-  rawUsername: string,
-  options: {
-    client?: string;
-    master?: boolean;
-    username?: string;
-    password?: string;
-    language?: string;
-  }
-): Promise<void> {
+async function edit(options: {
+  client?: string;
+  master?: boolean;
+  username?: string;
+  password?: string;
+  language?: string;
+}): Promise<void> {
   const scope = parseTargetScope(options);
   const newUsername =
     options.username !== undefined
@@ -462,7 +398,7 @@ async function edit(
       ? Validate.language(options.language)
       : undefined;
 
-  const current = await requireAdmin(scope, rawUsername);
+  const current = await requireAdmin(scope);
   const nextUsername = newUsername ?? current.username;
   const password =
     options.password !== undefined
@@ -481,38 +417,28 @@ async function edit(
     );
   }
 
-  if (scope !== null && nextUsername !== current.username) {
-    await assertUsernameAvailable(scope, nextUsername);
-  }
-
   const passwordHash =
     password !== undefined ? await hashPassword(password) : undefined;
 
-  let updated: AdminRow | null;
-  try {
-    updated = await AdminRepository.updateById(current.id, {
-      username: newUsername,
-      passwordHash,
-      language,
-    });
-  } catch (error) {
-    rethrowUniqueViolation(error, scope, nextUsername);
-  }
+  await AdminRepository.update(current.id, {
+    username: newUsername,
+    passwordHash,
+    language,
+  });
 
-  const row = updated ?? current;
   console.log(
-    `Updated ${formatTarget(scope, row.username)} (id: ${row.id}, language: ${row.language})`
+    `Updated ${formatTarget(scope, nextUsername)} (id: ${current.id}, language: ${language ?? current.language})`
   );
 }
 
-async function remove(
-  rawUsername: string,
-  options: { client?: string; master?: boolean }
-): Promise<void> {
+async function remove(options: {
+  client?: string;
+  master?: boolean;
+}): Promise<void> {
   const scope = parseTargetScope(options);
-  const current = await requireAdmin(scope, rawUsername);
+  const current = await requireAdmin(scope);
 
-  await AdminRepository.softDeleteById(current.id);
+  await AdminRepository.softDelete(current.id);
   console.log(
     `Deleted ${formatTarget(scope, current.username)} (id: ${current.id})`
   );
@@ -546,7 +472,6 @@ async function main(): Promise<number> {
     }
 
     case "edit": {
-      const [rawUsername] = positionals;
       const client = values["client"] as string | undefined;
       const master = values["master"] as boolean | undefined;
       const username = values["username"] as string | undefined;
@@ -561,28 +486,27 @@ async function main(): Promise<number> {
         throw new ScriptError(
           "edit needs at least one option: --username, --password, or --language",
           EXIT_CODE.editWithoutOptions,
-          { username: rawUsername }
+          { client, master }
         );
       }
 
-      await edit(rawUsername, { client, master, username, password, language });
+      await edit({ client, master, username, password, language });
       return EXIT_CODE.success;
     }
 
     case "delete": {
-      const [username] = positionals;
       if (!values.yes) {
         throw new ScriptError(
           "delete requires confirmation. Add --yes to confirm.",
           EXIT_CODE.deleteWithoutConfirmation,
-          { username }
+          values
         );
       }
 
       const client = values["client"] as string | undefined;
       const master = values["master"] as boolean | undefined;
 
-      await remove(username, { client, master });
+      await remove({ client, master });
       return EXIT_CODE.success;
     }
 
