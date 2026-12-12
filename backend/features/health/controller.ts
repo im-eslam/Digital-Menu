@@ -2,7 +2,6 @@ import { Hono, type Context } from "hono";
 import { handleResult } from "../../common/controller.ts";
 import { HealthService } from "./service.ts";
 
-
 export class HealthController {
   static routes(): Hono {
     const router = new Hono();

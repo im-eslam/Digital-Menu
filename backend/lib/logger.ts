@@ -18,10 +18,7 @@ export const logger = pino({
     level: (label) => ({ level: label }),
   },
   redact: {
-    paths: [
-      ...SECRET_FIELDS,
-      ...SECRET_FIELDS.map((field) => `*.${field}`),
-    ],
+    paths: [...SECRET_FIELDS, ...SECRET_FIELDS.map((field) => `*.${field}`)],
     censor: "[redacted]",
   },
   transport:

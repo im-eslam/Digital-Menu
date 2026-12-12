@@ -22,16 +22,16 @@ function extractBearerToken(
 }
 
 export type TokenOutcome =
-| {
-    readonly ok: true;
-    readonly adminId: number;
-    readonly clientId: string | null;
-  }
-| {
-    readonly ok: false;
-    readonly reason: "missing_token" | "expired" | "invalid";
-    readonly cause?: unknown;
-  };
+  | {
+      readonly ok: true;
+      readonly adminId: number;
+      readonly clientId: string | null;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: "missing_token" | "expired" | "invalid";
+      readonly cause?: unknown;
+    };
 
 export async function issueToken(
   adminId: number,
@@ -50,8 +50,7 @@ export async function issueToken(
 }
 
 export async function authenticateToken(
-  authorizationHeader: string | undefined,
-  requestedClientId: string
+  authorizationHeader: string | undefined
 ): Promise<TokenOutcome> {
   const token = extractBearerToken(authorizationHeader);
   if (!token) {
@@ -76,17 +75,6 @@ export async function authenticateToken(
   const parsed = tokenPayloadSchema.safeParse(rawPayload);
   if (!parsed.success) {
     return { ok: false, reason: "invalid", cause: parsed.error };
-  }
-
-  if (
-    parsed.data.clientId !== null &&
-    parsed.data.clientId !== requestedClientId
-  ) {
-    return {
-      ok: false,
-      reason: "invalid",
-      cause: `scope mismatch: token clientId=${parsed.data.clientId} requested=${requestedClientId}`,
-    };
   }
 
   return {

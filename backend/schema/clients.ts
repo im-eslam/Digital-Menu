@@ -14,7 +14,7 @@ export const clients = pgTable("clients", {
   name: varchar("name", { length: CLIENT_LIMITS.name.max }).notNull(),
 
   isActive: boolean("is_active").notNull().default(true),
-  
+
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

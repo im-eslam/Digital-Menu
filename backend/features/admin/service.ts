@@ -89,11 +89,7 @@ export class AdminService {
     authorizationHeader: string | undefined,
     clientPath: string
   ): Promise<Result<AdminRow>> {
-    const client = await AdminRepository.getClientByPath(clientPath);
-    const token = await authenticateToken(
-      authorizationHeader,
-      client?.id ?? ""
-    );
+    const token = await authenticateToken(authorizationHeader);
     if (!token.ok) {
       return fail(
         token.reason === "expired"
@@ -104,7 +100,6 @@ export class AdminService {
     }
 
     const admin = await AdminRepository.getById(token.adminId);
-
     if (!admin || admin.clientId !== token.clientId) {
       return fail(
         AdminErrors.Unauthorized,
@@ -112,7 +107,19 @@ export class AdminService {
       );
     }
 
-    if (!isMaster(admin) && !client?.isActive) {
+    if (isMaster(admin)) {
+      return ok(admin);
+    }
+
+    const client = await AdminRepository.getClientByPath(clientPath);
+    if (!client || client.id !== admin.clientId) {
+      return fail(
+        AdminErrors.Unauthorized,
+        `scope mismatch: token clientId=${admin.clientId} path=${clientPath} (resolved=${client?.id ?? "null"})`
+      );
+    }
+
+    if (!client.isActive) {
       return fail(
         AdminErrors.ClientInactive,
         `client ${admin.clientId} inactive`
@@ -126,8 +133,11 @@ export class AdminService {
     clientPath: string,
     input: LoginInput
   ): Promise<Result<AdminLoginResponse>> {
-    const client = await AdminRepository.getClientByPath(clientPath);
     const candidates = await AdminRepository.getByUsername(input.username);
+    const hasTenantCandidate = candidates.some((row) => !isMaster(row));
+    const client = hasTenantCandidate
+      ? await AdminRepository.getClientByPath(clientPath)
+      : null;
     const admin = await matchLoginAdmin(
       candidates,
       client?.id ?? null,
