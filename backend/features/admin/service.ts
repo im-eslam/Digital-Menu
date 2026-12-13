@@ -16,11 +16,7 @@ export type ClientRow = typeof clients.$inferSelect;
 
 class AdminRepository {
   static async getClientByPath(path: string): Promise<ClientRow | null> {
-    const [row] = await db
-      .select()
-      .from(clients)
-      .where(eq(clients.path, path))
-      .limit(1);
+    const [row] = await db.select().from(clients).where(eq(clients.path, path));
 
     return row ?? null;
   }

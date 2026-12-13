@@ -15,12 +15,6 @@ import { ReviewService } from "./service.ts";
 type ClientContext = Context<Env, "/:clientPath/*">;
 type ReviewContext = Context<Env, "/:clientPath/admin/reviews/:id">;
 
-/**
- * @module ReviewsController
- * @returns {Response} 404 - { errorCode: "GLOBAL_NOT_FOUND" }
- * @returns {Response} 413 - { errorCode: "GLOBAL_PAYLOAD_TOO_LARGE" }
- * @returns {Response} 500 - { errorCode: "GLOBAL_SERVER_ERROR" }
- */
 export class ReviewsController {
   static routes(reviewLimiter: MiddlewareHandler): Hono {
     const router = new Hono();

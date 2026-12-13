@@ -1,4 +1,10 @@
-import { boolean, pgTable, timestamp, varchar } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  pgTable,
+  timestamp,
+  uniqueIndex,
+  varchar,
+} from "drizzle-orm/pg-core";
 
 export const CLIENT_LIMITS = {
   id: { min: 2, max: 50, pattern: /^[a-z0-9]+(-[a-z0-9]+)*$/ },
@@ -6,15 +12,19 @@ export const CLIENT_LIMITS = {
   name: { min: 1, max: 120 },
 } as const;
 
-export const clients = pgTable("clients", {
-  id: varchar("id", { length: CLIENT_LIMITS.id.max }).primaryKey(),
+export const clients = pgTable(
+  "clients",
+  {
+    id: varchar("id", { length: CLIENT_LIMITS.id.max }).primaryKey(),
 
-  path: varchar("path", { length: CLIENT_LIMITS.path.max }).notNull(),
+    path: varchar("path", { length: CLIENT_LIMITS.path.max }).notNull(),
 
-  name: varchar("name", { length: CLIENT_LIMITS.name.max }).notNull(),
+    name: varchar("name", { length: CLIENT_LIMITS.name.max }).notNull(),
 
-  isActive: boolean("is_active").notNull().default(true),
+    isActive: boolean("is_active").notNull().default(true),
 
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-  updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("ix_clients_path").on(t.path)]
+);

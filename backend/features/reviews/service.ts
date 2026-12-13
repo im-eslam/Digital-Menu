@@ -35,20 +35,22 @@ function toReview(row: ReviewRow): ReviewDto {
 
 class ReviewRepository {
   static async getClientByPath(path: string): Promise<ClientRow | null> {
-    const [row] = await db
-      .select()
-      .from(clients)
-      .where(eq(clients.path, path))
-      .limit(1);
+    const [row] = await db.select().from(clients).where(eq(clients.path, path));
 
     return row ?? null;
   }
 
-  static async insert(
+  static async getById(
     clientId: string,
-    input: CreateReviewInput
-  ): Promise<void> {
-    await db.insert(reviews).values({ clientId, ...input });
+    id: number
+  ): Promise<ReviewRow | null> {
+    const [row] = await db
+      .select()
+      .from(reviews)
+      .where(and(eq(reviews.clientId, clientId), eq(reviews.id, id)))
+      .limit(1);
+
+    return row ?? null;
   }
 
   static async listPage(
@@ -73,17 +75,11 @@ class ReviewRepository {
     return { total, rows };
   }
 
-  static async getById(
+  static async insert(
     clientId: string,
-    id: number
-  ): Promise<ReviewRow | null> {
-    const [row] = await db
-      .select()
-      .from(reviews)
-      .where(and(eq(reviews.clientId, clientId), eq(reviews.id, id)))
-      .limit(1);
-
-    return row ?? null;
+    input: CreateReviewInput
+  ): Promise<void> {
+    await db.insert(reviews).values({ clientId, ...input });
   }
 
   static async deleteByIds(clientId: string, ids: number[]): Promise<number> {
