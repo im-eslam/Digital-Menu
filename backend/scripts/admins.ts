@@ -97,7 +97,7 @@ const EXIT_CODE = {
   adminNotFound: 209,
   adminAlreadyExists: 210,
   masterAlreadyExists: 211,
-  unexpectedError: 301,
+  unexpectedError: 255,
 } as const;
 
 class Validate {

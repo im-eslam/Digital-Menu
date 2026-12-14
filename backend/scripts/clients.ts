@@ -79,7 +79,7 @@ const EXIT_CODE = {
   clientNotFound: 206,
   duplicateId: 207,
   duplicatePath: 208,
-  unexpectedError: 301,
+  unexpectedError: 255,
 } as const;
 
 class Validate {
