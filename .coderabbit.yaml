@@ -1,0 +1,32 @@
+reviews:
+  profile: assertive
+  path_instructions:
+    - path: "backend/**"
+      instructions: >
+        Read docs/Backend.md before reviewing anything under
+        backend/. It documents deliberate architectural decisions in this
+        codebase, including several that look like bugs out of context —
+        e.g. why ClientNotFound is checked in the Reviews feature's service
+        but intentionally has no analog in Admin's authenticate (Admin
+        collapses every "can't resolve who's authenticating" case into
+        Unauthorized on purpose, to avoid leaking which clientPaths exist to
+        a caller presenting a bad token); why verifyPassword always runs
+        bcrypt.compare even against a null stored hash (timing-safe
+        rejection, not redundant work); why master admins skip the client
+        lookup entirely in authenticate (structural, not a missing guard).
+        Do not flag something as a bug, inconsistency, or "unnecessary" if
+        Backend.md explicitly explains why it's there. Only flag genuine
+        defects: logic that contradicts what the doc says it should do,
+        unreachable or missing error codes relative to documented JSDoc
+        @returns blocks, incorrect SQL/migrations, or anything the doc does
+        not address at all.
+    - path: "backend/migrations/**"
+      instructions: >
+        These are Drizzle-generated migration files. Flag mismatches against
+        the corresponding schema/*.ts changes, hand-edited-looking SQL, and
+        migration-safety risks (such as data loss, adding a NOT NULL column
+        without a default on a populated table, risky locking operations, or
+        deployment failures). Do not suggest style changes to generated SQL.
+
+chat:
+  auto_reply: true

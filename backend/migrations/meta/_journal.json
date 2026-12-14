@@ -85,6 +85,13 @@
       "when": 1797005935438,
       "tag": "0011_mighty_magik",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797243921482,
+      "tag": "0012_rename_admin_users_to_admins",
+      "breakpoints": true
     }
   ]
 }
