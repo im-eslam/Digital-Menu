@@ -52,13 +52,15 @@ const EXIT_CODE = {
   unknownCommand: 103,
   wrongArguments: 104,
   resetWithoutConfirmation: 201,
-  unexpectedError: 301,
+  unexpectedError: 255,
 } as const;
 
 function runDrizzleKit(command: "generate" | "migrate" | "studio"): void {
   const drizzleKitBin = path.resolve("node_modules/drizzle-kit/bin.cjs");
   const timeoutFlag = "--network-family-autoselection-attempt-timeout=2000";
-  const nodeOptions = process.env.NODE_OPTIONS?.includes(timeoutFlag)
+  const nodeOptions = process.env.NODE_OPTIONS?.split(/\s+/).includes(
+    timeoutFlag
+  )
     ? process.env.NODE_OPTIONS
     : [process.env.NODE_OPTIONS, timeoutFlag].filter(Boolean).join(" ");
 
