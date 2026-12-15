@@ -11,7 +11,6 @@ import { GLOBAL_ERRORS } from "./common/errors.ts";
 import { fail } from "./common/result.ts";
 import { AdminController } from "./features/admin/controller.ts";
 import { HealthController } from "./features/health/controller.ts";
-import { MenuController } from "./features/menu/controller.ts";
 import { ReviewsController } from "./features/reviews/controller.ts";
 import { env } from "./lib/env.ts";
 import { clientIp } from "./lib/network.ts";
@@ -75,7 +74,6 @@ app.route(
   "/api",
   ReviewsController.routes(rateLimit({ windowMs: 10 * 60 * 1000, limit: 10 }))
 );
-app.route("/api", MenuController.routes());
 
 app.notFound((c) => handleResult(c, fail(GLOBAL_ERRORS.NotFound)));
 app.onError((error, c) =>

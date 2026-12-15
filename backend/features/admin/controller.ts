@@ -56,6 +56,20 @@ export class AdminController {
   );
 
   /**
+   * @returns {Response} 403 - { errorCode: "INSUFFICIENT_PERMISSIONS" }
+   */
+  static requirePermission(flag: number): MiddlewareHandler<AdminContextEnv> {
+    return createMiddleware<AdminContextEnv>(async (c, next) => {
+      const result = AdminService.authorizePermission(c.get("admin"), flag);
+      if (!result.isSuccess) {
+        return handleResult(c, result);
+      }
+
+      await next();
+    });
+  }
+
+  /**
    * @name POST /api/:clientPath/admin/login
    * @returns {Response} 200 - AdminLoginResponse
    * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "INVALID_INPUT" }

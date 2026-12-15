@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   integer,
   pgTable,
@@ -17,6 +18,16 @@ export const ADMIN_LIMITS = {
   language: { max: 2 },
   passwordHash: { max: 255 },
 } as const;
+
+export const ADMIN_PERMISSIONS = {
+  reviews: 1 << 0,
+  menu: 1 << 1,
+} as const;
+
+export const ALL_ADMIN_PERMISSIONS = Object.values(ADMIN_PERMISSIONS).reduce(
+  (acc, bit) => acc | bit,
+  0
+);
 
 export const admins = pgTable(
   "admins",
@@ -42,21 +53,35 @@ export const admins = pgTable(
       .notNull()
       .default(LANGUAGES[0]),
 
+    isMaster: boolean("is_master").notNull().default(false),
+
+    permissions: integer("permissions").notNull().default(0),
+
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("ix_admins_single_per_client")
-      .on(t.clientId)
+    uniqueIndex("ix_admins_username_per_client")
+      .on(t.clientId, t.username)
       .where(sql`${t.clientId} IS NOT NULL`),
 
     uniqueIndex("ix_admins_single_master")
       .on(sql`(1)`)
-      .where(sql`${t.clientId} IS NULL`),
+      .where(sql`${t.isMaster}`),
 
     check(
       "ck_admins_language",
       sql`${t.language} IN (${sql.raw(LANGUAGES.map((l) => `'${l}'`).join(", "))})`
+    ),
+
+    check(
+      "ck_admins_master_matches_client",
+      sql`${t.isMaster} = (${t.clientId} IS NULL)`
+    ),
+
+    check(
+      "ck_admins_permissions_shape",
+      sql`${t.isMaster} OR ${t.permissions} BETWEEN 0 AND ${sql.raw(String(ALL_ADMIN_PERMISSIONS))}`
     ),
   ]
 );

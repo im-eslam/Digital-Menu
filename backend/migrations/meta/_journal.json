@@ -92,6 +92,20 @@
       "when": 1797243921482,
       "tag": "0012_rename_admin_users_to_admins",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797301288198,
+      "tag": "0013_sticky_mystique",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797302647808,
+      "tag": "0014_parallel_harpoon",
+      "breakpoints": true
     }
   ]
 }

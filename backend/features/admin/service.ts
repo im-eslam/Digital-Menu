@@ -49,10 +49,6 @@ class AdminRepository {
   }
 }
 
-function isMaster(admin: AdminRow): boolean {
-  return admin.clientId === null;
-}
-
 function toProfile(row: AdminRow): AdminProfile {
   return {
     id: row.id,
@@ -70,7 +66,7 @@ async function matchLoginAdmin(
     clientId !== null
       ? (candidates.find((row) => row.clientId === clientId) ?? null)
       : null;
-  const master = candidates.find(isMaster) ?? null;
+  const master = candidates.find((row) => row.isMaster) ?? null;
 
   const [tenantMatches, masterMatches] = await Promise.all([
     verifyPassword(password, tenant?.passwordHash ?? null),
@@ -103,7 +99,7 @@ export class AdminService {
       );
     }
 
-    if (isMaster(admin)) {
+    if (admin.isMaster) {
       return ok(admin);
     }
 
@@ -125,15 +121,30 @@ export class AdminService {
     return ok(admin);
   }
 
+  static authorizePermission(admin: AdminRow, flag: number): Result {
+    if (admin.isMaster) {
+      return ok();
+    }
+    if ((admin.permissions & flag) !== flag) {
+      return fail(
+        AdminErrors.InsufficientPermissions,
+        `admin ${admin.id} (clientId=${admin.clientId}, permissions=${admin.permissions}) lacks permission flag ${flag}`
+      );
+    }
+    return ok();
+  }
+
   static async login(
     clientPath: string,
     input: LoginInput
   ): Promise<Result<AdminLoginResponse>> {
     const candidates = await AdminRepository.getByUsername(input.username);
-    const hasTenantCandidate = candidates.some((row) => !isMaster(row));
+    const hasTenantCandidate = candidates.some((row) => !row.isMaster);
+
     const client = hasTenantCandidate
       ? await AdminRepository.getClientByPath(clientPath)
       : null;
+      
     const admin = await matchLoginAdmin(
       candidates,
       client?.id ?? null,
@@ -149,7 +160,7 @@ export class AdminService {
       );
     }
 
-    if (!isMaster(admin) && !client?.isActive) {
+    if (!admin.isMaster && !client?.isActive) {
       return fail(
         AdminErrors.ClientInactive,
         `client ${admin.clientId} inactive`

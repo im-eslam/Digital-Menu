@@ -1,4 +1,4 @@
-import { asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import {
   adminPasswordSchema,
@@ -6,25 +6,36 @@ import {
 } from "../features/admin/dtos/admin-write-dto.ts";
 import { hashPassword } from "../features/admin/password.ts";
 import { db } from "../lib/db.ts";
-import { ADMIN_LIMITS, admins, clients, LANGUAGES } from "../schema/_index.ts";
+import {
+  ADMIN_LIMITS,
+  ADMIN_PERMISSIONS,
+  ALL_ADMIN_PERMISSIONS,
+  admins,
+  clients,
+  LANGUAGES,
+} from "../schema/_index.ts";
 import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
 import { ScriptError } from "./lib/error-shape.ts";
 
 type Admin = typeof admins.$inferSelect;
 type Client = typeof clients.$inferSelect;
 type Language = (typeof LANGUAGES)[number];
+type PermissionName = keyof typeof ADMIN_PERMISSIONS;
+
+const PERMISSION_NAMES = Object.keys(ADMIN_PERMISSIONS) as PermissionName[];
 
 const USAGE = `npm run script:admins -- <command>
 
 Commands:
   help
-  list [options]                          Show admins (all, master only, or one client)
-  create <username> <password> [options]  Create an admin
-  edit [options]                          Change an admin. At least one edit option is required
-  delete [options]                        Permanently delete an admin and revoke access
+  list [options]                                   Show admins (all, master only, or one client)
+  create <username> <password> [options]           Create an admin
+  edit [options]                                   Change an admin. At least one edit option is required
+  set-permissions <username> <perms> --client <id> Set a tenant admin's permissions
+  delete [options]                                 Permanently delete an admin and revoke access
 
-Options for list scope:
-  --master                   Target the master admin 
+Options for scope:
+  --master                   Target the master admin
   --client <id>              Target the admin for a specific client ID
 
 Options for create:
@@ -34,6 +45,10 @@ Options for edit:
   --username <new-username>  New username
   --password <new-password>  New password
   --language <en|ar>         New preferred UI language
+
+Options for set-permissions (<perms>):
+  Comma-separated names (${PERMISSION_NAMES.join(", ")}), "all", "none",
+  or an integer bitmask (0–${ALL_ADMIN_PERMISSIONS}). Tenant admins only (not --master).
 
 Options for delete:
   --yes                      Required. Confirms the delete
@@ -70,6 +85,13 @@ const COMMANDS = {
       language: { type: "string" },
     },
   },
+  "set-permissions": {
+    args: 2,
+    options: {
+      client: { type: "string" },
+      master: { type: "boolean" },
+    },
+  },
   delete: {
     args: 0,
     options: {
@@ -97,6 +119,8 @@ const EXIT_CODE = {
   adminNotFound: 209,
   adminAlreadyExists: 210,
   masterAlreadyExists: 211,
+  invalidPermissions: 212,
+  masterPermissionsNotAllowed: 213,
   unexpectedError: 255,
 } as const;
 
@@ -138,6 +162,51 @@ class Validate {
     }
     return result.data;
   }
+
+  static permissions(raw: string): number {
+    const trimmed = raw.trim().toLowerCase();
+    if (trimmed.length === 0) {
+      throw new ScriptError(
+        `Invalid permissions "${raw}". Use comma-separated names (${PERMISSION_NAMES.join(", ")}), "all", "none", or an integer bitmask (0–${ALL_ADMIN_PERMISSIONS}).`,
+        EXIT_CODE.invalidPermissions,
+        { value: raw }
+      );
+    }
+
+    if (/^\d+$/.test(trimmed)) {
+      const mask = Number(trimmed);
+      if (
+        !Number.isSafeInteger(mask) ||
+        mask < 0 ||
+        mask > ALL_ADMIN_PERMISSIONS
+      ) {
+        throw new ScriptError(
+          `Invalid permissions bitmask "${raw}". Must be an integer between 0 and ${ALL_ADMIN_PERMISSIONS}.`,
+          EXIT_CODE.invalidPermissions,
+          { value: raw, max: ALL_ADMIN_PERMISSIONS }
+        );
+      }
+      return mask;
+    }
+
+    if (trimmed === "none") return 0;
+    if (trimmed === "all") return ALL_ADMIN_PERMISSIONS;
+
+    const parts = trimmed.split(",").map((part) => part.trim());
+    let mask = 0;
+    for (const part of parts) {
+      if (!Object.hasOwn(ADMIN_PERMISSIONS, part)) {
+        throw new ScriptError(
+          `Unknown permission "${part}" in "${raw}". Valid permissions: ${PERMISSION_NAMES.join(", ")} (or "all", "none", or 0–${ALL_ADMIN_PERMISSIONS}).`,
+          EXIT_CODE.invalidPermissions,
+          { value: raw, invalid: part, valid: PERMISSION_NAMES }
+        );
+      }
+      mask |= ADMIN_PERMISSIONS[part as PermissionName];
+    }
+
+    return mask;
+  }
 }
 
 class AdminRepository {
@@ -158,7 +227,7 @@ class AdminRepository {
         scope !== undefined ? AdminRepository.scopeFilter(scope) : undefined
       )
       .orderBy(
-        sql`${admins.clientId} IS NOT NULL ASC`,
+        desc(admins.isMaster),
         asc(admins.clientId),
         asc(admins.username)
       );
@@ -168,7 +237,7 @@ class AdminRepository {
     const [row] = await db
       .select()
       .from(admins)
-      .where(isNull(admins.clientId))
+      .where(eq(admins.isMaster, true))
       .limit(1);
     return row ?? null;
   }
@@ -182,11 +251,25 @@ class AdminRepository {
     return row ?? null;
   }
 
+  static async getByClientAndUsername(
+    clientId: string,
+    username: string
+  ): Promise<Admin | null> {
+    const [row] = await db
+      .select()
+      .from(admins)
+      .where(and(eq(admins.clientId, clientId), eq(admins.username, username)))
+      .limit(1);
+    return row ?? null;
+  }
+
   static async insert(values: {
+    isMaster?: boolean;
     clientId: string | null;
     username: string;
     passwordHash: string;
     language: Language;
+    permissions?: number;
   }): Promise<Admin> {
     const [row] = await db.insert(admins).values(values).returning();
     return row;
@@ -206,13 +289,20 @@ class AdminRepository {
       .where(eq(admins.id, id));
   }
 
+  static async setPermissions(id: number, permissions: number): Promise<void> {
+    await db
+      .update(admins)
+      .set({ permissions, updatedAt: new Date() })
+      .where(eq(admins.id, id));
+  }
+
   static async delete(id: number): Promise<void> {
     await db.delete(admins).where(eq(admins.id, id));
   }
 
   private static scopeFilter(scope: string | null) {
     return scope === null
-      ? isNull(admins.clientId)
+      ? eq(admins.isMaster, true)
       : eq(admins.clientId, scope);
   }
 }
@@ -246,6 +336,13 @@ function formatTarget(scope: string | null, username: string): string {
   return scope === null
     ? `master admin "${username}"`
     : `admin "${username}" for "${scope}"`;
+}
+
+function formatPermissions(permissions: number): string {
+  const names = PERMISSION_NAMES.filter(
+    (name) => (permissions & ADMIN_PERMISSIONS[name]) !== 0
+  );
+  return names.length > 0 ? `${names.join(", ")} (${permissions})` : "none (0)";
 }
 
 async function requireClient(clientId: string): Promise<Client> {
@@ -302,6 +399,34 @@ async function requireAdmin(scope: string | null): Promise<Admin> {
   return admin;
 }
 
+async function requireTenantAdmin(
+  clientId: string,
+  username: string
+): Promise<Admin> {
+  await requireClient(clientId);
+
+  const admin = await AdminRepository.getByClientAndUsername(
+    clientId,
+    username
+  );
+  if (admin === null) {
+    throw new ScriptError(
+      `No admin "${username}" for client "${clientId}"`,
+      EXIT_CODE.adminNotFound,
+      { clientId, username }
+    );
+  }
+  if (admin.isMaster) {
+    throw new ScriptError(
+      "Cannot set permissions on the master admin; permissions only apply to tenant admins.",
+      EXIT_CODE.masterPermissionsNotAllowed,
+      { adminId: admin.id }
+    );
+  }
+
+  return admin;
+}
+
 async function list(options: {
   client?: string;
   master?: boolean;
@@ -326,9 +451,10 @@ async function list(options: {
   console.table(
     rows.map((row) => ({
       id: row.id,
-      scope: row.clientId ?? "master",
+      scope: row.isMaster ? "master" : row.clientId,
       username: row.username,
       language: row.language,
+      permissions: row.isMaster ? "—" : formatPermissions(row.permissions),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     }))
@@ -354,16 +480,29 @@ async function create(
   await assertScopeAvailable(scope);
 
   const passwordHash = await hashPassword(password);
-  const created = await AdminRepository.insert({
-    clientId: scope,
-    username,
-    passwordHash,
-    language,
-  });
-
-  console.log(
-    `Created ${formatTarget(scope, created.username)} (id: ${created.id}, language: ${created.language})`
+  const created = await AdminRepository.insert(
+    scope === null
+      ? {
+          isMaster: true,
+          clientId: null,
+          username,
+          passwordHash,
+          language,
+        }
+      : {
+          isMaster: false,
+          clientId: scope,
+          username,
+          passwordHash,
+          language,
+          permissions: ALL_ADMIN_PERMISSIONS,
+        }
   );
+
+  const details = created.isMaster
+    ? `id: ${created.id}, language: ${created.language}`
+    : `id: ${created.id}, language: ${created.language}, permissions: ${formatPermissions(created.permissions)}`;
+  console.log(`Created ${formatTarget(scope, created.username)} (${details})`);
 }
 
 async function edit(options: {
@@ -401,6 +540,30 @@ async function edit(options: {
 
   console.log(
     `Updated ${formatTarget(scope, nextUsername)} (id: ${current.id}, language: ${language ?? current.language})`
+  );
+}
+
+async function setPermissions(
+  rawUsername: string,
+  rawPermissions: string,
+  options: { client?: string; master?: boolean }
+): Promise<void> {
+  const scope = parseTargetScope(options);
+  if (scope === null) {
+    throw new ScriptError(
+      "Cannot set permissions on the master admin; permissions only apply to tenant admins.",
+      EXIT_CODE.masterPermissionsNotAllowed,
+      options
+    );
+  }
+
+  const username = Validate.username(rawUsername);
+  const permissions = Validate.permissions(rawPermissions);
+  const current = await requireTenantAdmin(scope, username);
+
+  await AdminRepository.setPermissions(current.id, permissions);
+  console.log(
+    `Updated permissions for ${formatTarget(scope, current.username)} (id: ${current.id}, permissions: ${formatPermissions(permissions)})`
   );
 }
 
@@ -464,6 +627,15 @@ async function main(): Promise<number> {
       }
 
       await edit({ client, master, username, password, language });
+      return EXIT_CODE.success;
+    }
+
+    case "set-permissions": {
+      const [username, permissions] = positionals;
+      const client = values["client"] as string | undefined;
+      const master = values["master"] as boolean | undefined;
+
+      await setPermissions(username, permissions, { client, master });
       return EXIT_CODE.success;
     }
 

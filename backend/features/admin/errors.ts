@@ -11,6 +11,10 @@ export const AdminErrors = {
   },
 
   ClientInactive: { type: "Forbidden", code: "CLIENT_INACTIVE" },
+  InsufficientPermissions: {
+    type: "Forbidden",
+    code: "INSUFFICIENT_PERMISSIONS",
+  },
 } as const satisfies Record<string, AppError>;
 
 export const AdminFieldErrors = {

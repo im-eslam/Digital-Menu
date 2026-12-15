@@ -2,6 +2,7 @@ import { Hono, type Context, type Env, type MiddlewareHandler } from "hono";
 import { handleResult, readJsonBody } from "../../common/controller.ts";
 import { ok } from "../../common/result.ts";
 import { parseInput } from "../../common/validation.ts";
+import { ADMIN_PERMISSIONS } from "../../schema/_index.ts";
 import { AdminController } from "../admin/controller.ts";
 import {
   createReviewInputSchema,
@@ -22,21 +23,25 @@ export class ReviewsController {
     router.get(
       "/:clientPath/admin/reviews",
       AdminController.requireAdmin,
+      AdminController.requirePermission(ADMIN_PERMISSIONS.reviews),
       ReviewsController.list
     );
     router.get(
       "/:clientPath/admin/reviews/:id",
       AdminController.requireAdmin,
+      AdminController.requirePermission(ADMIN_PERMISSIONS.reviews),
       ReviewsController.getById
     );
     router.post(
       "/:clientPath/admin/reviews/delete",
       AdminController.requireAdmin,
+      AdminController.requirePermission(ADMIN_PERMISSIONS.reviews),
       ReviewsController.deleteByIds
     );
     router.post(
       "/:clientPath/admin/reviews/delete-all",
       AdminController.requireAdmin,
+      AdminController.requirePermission(ADMIN_PERMISSIONS.reviews),
       ReviewsController.deleteAll
     );
     return router;
@@ -80,7 +85,7 @@ export class ReviewsController {
    * @returns {Response} 200 - ReviewPageDto
    * @returns {Response} 400 - { errorCode: "SEARCH_TOO_LONG" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
-   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
   static async list(c: ClientContext): Promise<Response> {
@@ -106,7 +111,7 @@ export class ReviewsController {
    * @returns {Response} 200 - ReviewDto
    * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
-   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "REVIEW_NOT_FOUND" }
    */
   static async getById(c: ReviewContext): Promise<Response> {
@@ -132,7 +137,7 @@ export class ReviewsController {
    * @returns {Response} 200 - { deleted: number }
    * @returns {Response} 400 - { errorCode: "NO_IDS_PROVIDED" | "TOO_MANY_IDS" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
-   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
   static async deleteByIds(c: ClientContext): Promise<Response> {
@@ -162,7 +167,7 @@ export class ReviewsController {
    * @name POST /api/:clientPath/admin/reviews/delete-all
    * @returns {Response} 200 - { deleted: number }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
-   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
   static async deleteAll(c: ClientContext): Promise<Response> {
