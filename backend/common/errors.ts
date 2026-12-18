@@ -4,8 +4,8 @@ export type ErrorCategory =
   | "Validation"
   | "Unauthorized"
   | "Forbidden"
-  | "Conflict"
   | "NotFound"
+  | "Conflict"
   | "PayloadTooLarge"
   | "TooManyRequests"
   | "InternalServerError";

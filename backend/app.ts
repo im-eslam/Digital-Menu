@@ -4,7 +4,7 @@ import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
-import { handleResult } from "./common/controller.ts";
+import { handleResult } from "./common/http.ts";
 import { GLOBAL_ERRORS } from "./common/errors.ts";
 import { fail } from "./common/result.ts";
 import { env } from "./lib/env.ts";

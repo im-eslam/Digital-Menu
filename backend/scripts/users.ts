@@ -21,7 +21,7 @@ import {
   userPasswordSchema,
   userUsernameSchema,
 } from "../routes/users/dtos/user-write-dto.ts";
-import { hashPassword } from "../routes/users/password.ts";
+import { hashPassword } from "../routes/users/lib/password.ts";
 import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
 import { ScriptError } from "./lib/error-shape.ts";
 

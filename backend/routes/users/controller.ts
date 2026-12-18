@@ -1,6 +1,6 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { createMiddleware } from "hono/factory";
-import { handleResult, readJsonBody } from "../../common/controller.ts";
+import { handleResult, readJsonBody } from "../../common/http.ts";
 import { ok } from "../../common/result.ts";
 import { parseInput } from "../../common/validation.ts";
 import { rateLimit } from "../../middlewere/rate-limiter.ts";

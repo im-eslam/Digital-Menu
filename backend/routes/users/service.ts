@@ -1,5 +1,5 @@
 import { fail, ok, type Result } from "../../common/result.ts";
-import { getClientByPath, type Client } from "../../repositories/clients.ts";
+import { getClientByPath } from "../../repositories/clients.ts";
 import {
   deleteUsers,
   getUserByClientAndUsername,
@@ -18,17 +18,14 @@ import type {
   UpdateUserInput,
 } from "./dtos/user-write-dto.ts";
 import { UserErrors } from "./errors.ts";
-import { hashPassword, verifyPassword } from "./password.ts";
-import { authenticateToken, issueToken } from "./token.ts";
+import { hashPassword, verifyPassword } from "../../lib/password.ts";
+import { authenticateToken, issueToken } from "../../lib/token.ts";
 
-export type UserRow = User;
-export type ClientRow = Client;
-
-function hasAllPermissions(actor: UserRow, required: number): boolean {
+function hasAllPermissions(actor: User, required: number): boolean {
   return actor.isMaster || (actor.permissions & required) === required;
 }
 
-function toProfile(row: UserRow): UserProfile {
+function toProfile(row: User): UserProfile {
   return {
     id: row.id,
     username: row.username,
@@ -39,10 +36,10 @@ function toProfile(row: UserRow): UserProfile {
 }
 
 async function matchLoginUser(
-  candidates: UserRow[],
+  candidates: User[],
   clientId: string | null,
   password: string
-): Promise<UserRow | null> {
+): Promise<User | null> {
   const tenant =
     clientId !== null
       ? (candidates.find((row) => row.clientId === clientId) ?? null)
@@ -59,7 +56,7 @@ async function matchLoginUser(
 
 export class UserService {
   private static async resolveTargetClientId(
-    actor: UserRow,
+    actor: User,
     clientPath: string
   ): Promise<Result<string>> {
     if (!actor.isMaster) {
@@ -83,7 +80,7 @@ export class UserService {
   private static async getClientUser(
     clientId: string,
     id: number
-  ): Promise<Result<UserRow>> {
+  ): Promise<Result<User>> {
     const target = await getUserById(id);
     if (!target || target.isMaster || target.clientId !== clientId) {
       return fail(
@@ -113,7 +110,7 @@ export class UserService {
   static async authenticate(
     authorizationHeader: string | undefined,
     clientPath: string
-  ): Promise<Result<UserRow>> {
+  ): Promise<Result<User>> {
     const token = await authenticateToken(authorizationHeader);
     if (!token.ok) {
       return fail(
@@ -154,7 +151,7 @@ export class UserService {
     return ok(user);
   }
 
-  static authorizePermission(user: UserRow, flag: number): Result {
+  static authorizePermission(user: User, flag: number): Result {
     if (!hasAllPermissions(user, flag)) {
       return fail(
         UserErrors.InsufficientPermissions,
@@ -202,12 +199,12 @@ export class UserService {
     return ok({ token, user: toProfile(user) });
   }
 
-  static getProfile(user: UserRow): Result<UserProfile> {
+  static getProfile(user: User): Result<UserProfile> {
     return ok(toProfile(user));
   }
 
   static async updateProfile(
-    current: UserRow,
+    current: User,
     input: UpdateProfileInput
   ): Promise<Result<UserProfile>> {
     const usernameChanged =
@@ -261,7 +258,7 @@ export class UserService {
   }
 
   static async listUsers(
-    actor: UserRow,
+    actor: User,
     clientPath: string
   ): Promise<Result<UserProfile[]>> {
     const clientId = await UserService.resolveTargetClientId(actor, clientPath);
@@ -274,7 +271,7 @@ export class UserService {
   }
 
   static async getUserById(
-    actor: UserRow,
+    actor: User,
     clientPath: string,
     id: number
   ): Promise<Result<UserProfile>> {
@@ -293,7 +290,7 @@ export class UserService {
   }
 
   static async createUser(
-    actor: UserRow,
+    actor: User,
     clientPath: string,
     input: CreateUserInput
   ): Promise<Result<UserProfile>> {
@@ -331,7 +328,7 @@ export class UserService {
   }
 
   static async updateUser(
-    actor: UserRow,
+    actor: User,
     clientPath: string,
     id: number,
     input: UpdateUserInput
@@ -412,7 +409,7 @@ export class UserService {
   }
 
   static async deleteUser(
-    actor: UserRow,
+    actor: User,
     clientPath: string,
     id: number
   ): Promise<Result> {

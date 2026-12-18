@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { handleResult } from "../../common/controller.ts";
+import { handleResult } from "../../common/http.ts";
 import { DatabaseService } from "./service.ts";
 
 export class DatabaseController {

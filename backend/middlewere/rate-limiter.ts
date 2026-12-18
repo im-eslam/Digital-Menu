@@ -1,7 +1,7 @@
 import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Context, MiddlewareHandler } from "hono";
 import { rateLimiter } from "hono-rate-limiter";
-import { handleResult } from "../common/controller.ts";
+import { handleResult } from "../common/http.ts";
 import { GLOBAL_ERRORS } from "../common/errors.ts";
 import { fail } from "../common/result.ts";
 import { env } from "../lib/env.ts";
