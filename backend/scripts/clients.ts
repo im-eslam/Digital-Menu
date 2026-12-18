@@ -1,9 +1,17 @@
-import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../lib/db.ts";
-import { CLIENT_LIMITS, clients } from "../models/_index.ts";
+import { CLIENT_LIMITS } from "../models/_index.ts";
+import {
+  deleteClient,
+  getAllClients,
+  getClientById,
+  getClientByPath,
+  insertClient,
+  setClientActive,
+  updateClient,
+  type Client,
+} from "../repositories/clients.ts";
 import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
-import { getClientById, type Client } from "./lib/clients.ts";
 import { ScriptError } from "./lib/error-shape.ts";
 
 const USAGE = `npm run script:clients -- <command>
@@ -137,46 +145,6 @@ class Validate {
   }
 }
 
-class ClientRepository {
-  static async getAll(): Promise<Client[]> {
-    return db.select().from(clients).orderBy(asc(clients.id));
-  }
-
-  static async getByPath(path: string): Promise<Client | null> {
-    const [row] = await db
-      .select()
-      .from(clients)
-      .where(eq(clients.path, path))
-      .limit(1);
-    return row ?? null;
-  }
-
-  static async insert(id: string, name: string, path: string): Promise<void> {
-    await db.insert(clients).values({ id, name, path });
-  }
-
-  static async update(
-    currentId: string,
-    patch: { name?: string; id?: string; path?: string }
-  ): Promise<void> {
-    await db
-      .update(clients)
-      .set({ ...patch, updatedAt: new Date() })
-      .where(eq(clients.id, currentId));
-  }
-
-  static async setActive(id: string, isActive: boolean): Promise<void> {
-    await db
-      .update(clients)
-      .set({ isActive, updatedAt: new Date() })
-      .where(eq(clients.id, id));
-  }
-
-  static async delete(id: string): Promise<void> {
-    await db.delete(clients).where(eq(clients.id, id));
-  }
-}
-
 async function assertIdAvailable(id: string): Promise<void> {
   if ((await getClientById(id)) !== null) {
     throw new ScriptError(
@@ -188,7 +156,7 @@ async function assertIdAvailable(id: string): Promise<void> {
 }
 
 async function assertPathAvailable(path: string): Promise<void> {
-  if ((await ClientRepository.getByPath(path)) !== null) {
+  if ((await getClientByPath(path)) !== null) {
     throw new ScriptError(
       `Path "${path}" is already taken`,
       EXIT_CODE.duplicatePath,
@@ -208,7 +176,7 @@ async function requireClient(id: string): Promise<Client> {
 }
 
 async function list(): Promise<void> {
-  const rows = await ClientRepository.getAll();
+  const rows = await getAllClients();
 
   if (rows.length === 0) {
     console.log("No clients yet. Create one with: create <id> <path> <name>");
@@ -230,7 +198,7 @@ async function create(
   await assertIdAvailable(id);
   await assertPathAvailable(path);
 
-  await ClientRepository.insert(id, name, path);
+  await insertClient(id, name, path);
   console.log(`Created "${id}" (path: "${path}")`);
 }
 
@@ -255,28 +223,28 @@ async function edit(
     await assertPathAvailable(newPath);
   }
 
-  await ClientRepository.update(rawId, { name, id: newId, path: newPath });
+  await updateClient(rawId, { name, id: newId, path: newPath });
   console.log(`Updated "${newId ?? rawId}"`);
 }
 
 async function enable(rawId: string): Promise<void> {
   await requireClient(rawId);
 
-  await ClientRepository.setActive(rawId, true);
+  await setClientActive(rawId, true);
   console.log(`Enabled "${rawId}" (isActive: true)`);
 }
 
 async function disable(rawId: string): Promise<void> {
   await requireClient(rawId);
 
-  await ClientRepository.setActive(rawId, false);
+  await setClientActive(rawId, false);
   console.log(`Disabled "${rawId}" (isActive: false)`);
 }
 
 async function remove(rawId: string): Promise<void> {
   await requireClient(rawId);
 
-  await ClientRepository.delete(rawId);
+  await deleteClient(rawId);
   console.log(`Deleted "${rawId}" and all of its data`);
 }
 
