@@ -8,7 +8,7 @@ import {
   or,
   type SQL,
 } from "drizzle-orm";
-import { fail, ok, type Result } from "../../common/result.ts";
+import { Result } from "../../common/result.ts";
 import { db } from "../../lib/db.ts";
 import { clients } from "../../models/clients.ts";
 import { reviews } from "../../models/reviews.ts";
@@ -128,17 +128,20 @@ export class ReviewService {
     const client = await ReviewRepository.getClientByPath(clientPath);
 
     if (!client) {
-      return fail(
+      return Result.fail(
         ReviewErrors.ClientNotFound,
         `client ${clientPath} not found`
       );
     }
     if (!client.isActive) {
-      return fail(ReviewErrors.ClientInactive, `client ${clientPath} inactive`);
+      return Result.fail(
+        ReviewErrors.ClientInactive,
+        `client ${clientPath} inactive`
+      );
     }
 
     await ReviewRepository.insert(client.id, input);
-    return ok();
+    return Result.ok();
   }
 
   static async list(
@@ -147,7 +150,7 @@ export class ReviewService {
   ): Promise<Result<ReviewPageDto>> {
     const client = await ReviewRepository.getClientByPath(clientPath);
     if (!client) {
-      return fail(
+      return Result.fail(
         ReviewErrors.ClientNotFound,
         `client ${clientPath} not found`
       );
@@ -160,7 +163,7 @@ export class ReviewService {
       query.page
     );
 
-    return ok({
+    return Result.ok({
       items: rows.map(toReview),
       page: query.page,
       perPage: query.perPage,
@@ -175,7 +178,7 @@ export class ReviewService {
   ): Promise<Result<ReviewDto>> {
     const client = await ReviewRepository.getClientByPath(clientPath);
     if (!client) {
-      return fail(
+      return Result.fail(
         ReviewErrors.ClientNotFound,
         `client ${clientPath} not found`
       );
@@ -183,12 +186,12 @@ export class ReviewService {
 
     const row = await ReviewRepository.getById(client.id, id);
     if (!row) {
-      return fail(
+      return Result.fail(
         ReviewErrors.ReviewNotFound,
         `review ${id} not found for client ${clientPath}`
       );
     }
-    return ok(toReview(row));
+    return Result.ok(toReview(row));
   }
 
   static async deleteByIds(
@@ -197,14 +200,14 @@ export class ReviewService {
   ): Promise<Result<{ deleted: number }>> {
     const client = await ReviewRepository.getClientByPath(clientPath);
     if (!client) {
-      return fail(
+      return Result.fail(
         ReviewErrors.ClientNotFound,
         `client ${clientPath} not found`
       );
     }
 
     const deleted = await ReviewRepository.deleteByIds(client.id, ids);
-    return ok({ deleted });
+    return Result.ok({ deleted });
   }
 
   static async deleteAll(
@@ -212,13 +215,13 @@ export class ReviewService {
   ): Promise<Result<{ deleted: number }>> {
     const client = await ReviewRepository.getClientByPath(clientPath);
     if (!client) {
-      return fail(
+      return Result.fail(
         ReviewErrors.ClientNotFound,
         `client ${clientPath} not found`
       );
     }
 
     const deleted = await ReviewRepository.deleteAll(client.id);
-    return ok({ deleted });
+    return Result.ok({ deleted });
   }
 }

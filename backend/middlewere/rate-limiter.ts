@@ -2,8 +2,8 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Context, MiddlewareHandler } from "hono";
 import { rateLimiter } from "hono-rate-limiter";
 import { handleResult } from "../common/http.ts";
-import { GLOBAL_ERRORS } from "../common/errors.ts";
-import { fail } from "../common/result.ts";
+import { GLOBAL_ERRORS } from "../common/types/global-errors.ts";
+import { Result } from "../common/result.ts";
 import { env } from "../lib/env.ts";
 
 function hasIncoming(value: unknown): value is { incoming: unknown } {
@@ -38,7 +38,10 @@ export function rateLimit(options: {
     handler: (c) =>
       handleResult(
         c,
-        fail(GLOBAL_ERRORS.TooManyRequests, `rate limit hit by ${clientIp(c)}`)
+        Result.fail(
+          GLOBAL_ERRORS.TooManyRequests,
+          `rate limit hit by ${clientIp(c)}`
+        )
       ),
   });
 }

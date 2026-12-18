@@ -1,6 +1,6 @@
 import { Hono, type Context, type Env } from "hono";
 import { handleResult, readJsonBody } from "../../common/http.ts";
-import { ok } from "../../common/result.ts";
+import { Result } from "../../common/result.ts";
 import { parseInput } from "../../common/validation.ts";
 import { rateLimit } from "../../middlewere/rate-limiter.ts";
 import { USER_PERMISSIONS } from "../../models/users.ts";
@@ -78,7 +78,7 @@ export class ReviewsController {
 
     const { website, ...input } = parsed.value;
     if (website) {
-      return handleResult(c, ok());
+      return handleResult(c, Result.ok());
     }
 
     const result = await ReviewService.create(c.req.param("clientPath"), input);

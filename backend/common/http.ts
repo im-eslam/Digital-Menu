@@ -1,8 +1,8 @@
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { logger } from "../lib/logger.ts";
-import type { ErrorCategory } from "./result.ts";
-import { fail, ok, type AppError, type Result } from "./result.ts";
+import { Result, type AppError } from "./result.ts";
+import type { ErrorCategory } from "./types/error-category.ts";
 
 const HTTP_ERROR_STATUS: Record<ErrorCategory, ContentfulStatusCode> = {
   Validation: 400,
@@ -59,8 +59,8 @@ export async function readJsonBody(
 ): Promise<Result<unknown>> {
   try {
     const body: unknown = await c.req.json();
-    return ok(body);
+    return Result.ok(body);
   } catch (err) {
-    return fail(invalidInputError, err);
+    return Result.fail(invalidInputError, err);
   }
 }

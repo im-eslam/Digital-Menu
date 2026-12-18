@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { fail, ok, type AppError, type Result } from "./result.ts";
+import { Result, type AppError } from "./result.ts";
 
 export type FieldErrorMap = Record<string, Record<string, AppError>>;
 
@@ -11,12 +11,12 @@ export function parseInput<T>(
 ): Result<T> {
   const parsed = schema.safeParse(value);
   if (parsed.success) {
-    return ok(parsed.data);
+    return Result.ok(parsed.data);
   }
 
   const firstIssue = parsed.error.issues[0];
   const field = String(firstIssue.path[0] ?? "");
   const mapped = fieldErrorMap[field]?.[firstIssue.code];
 
-  return fail(mapped ?? fallback, parsed.error);
+  return Result.fail(mapped ?? fallback, parsed.error);
 }

@@ -5,8 +5,8 @@ import { cors } from "hono/cors";
 import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import { handleResult } from "./common/http.ts";
-import { GLOBAL_ERRORS } from "./common/errors.ts";
-import { fail } from "./common/result.ts";
+import { GLOBAL_ERRORS } from "./common/types/global-errors.ts";
+import { Result } from "./common/result.ts";
 import { env } from "./lib/env.ts";
 import { limitBody } from "./middlewere/body-limit.ts";
 import { DatabaseController } from "./routes/database/controller.ts";
@@ -48,7 +48,7 @@ app.route("/api", DatabaseController.routes());
 app.route("/api", UsersController.routes());
 app.route("/api", ReviewsController.routes());
 
-app.notFound((c) => handleResult(c, fail(GLOBAL_ERRORS.NotFound)));
+app.notFound((c) => handleResult(c, Result.fail(GLOBAL_ERRORS.NotFound)));
 app.onError((error, c) =>
-  handleResult(c, fail(GLOBAL_ERRORS.InternalServerError, error))
+  handleResult(c, Result.fail(GLOBAL_ERRORS.InternalServerError, error))
 );

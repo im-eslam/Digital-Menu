@@ -1,4 +1,4 @@
-import { fail, ok, type Result } from "../../common/result.ts";
+import { Result } from "../../common/result.ts";
 import { getClientByPath } from "../../repositories/clients.ts";
 import {
   deleteUsers,
@@ -61,20 +61,20 @@ export class UserService {
   ): Promise<Result<string>> {
     if (!actor.isMaster) {
       if (actor.clientId === null) {
-        return fail(
+        return Result.fail(
           UserErrors.Unauthorized,
           `tenant user ${actor.id} missing clientId`
         );
       }
-      return ok(actor.clientId);
+      return Result.ok(actor.clientId);
     }
 
     const client = await getClientByPath(clientPath);
     if (!client) {
-      return fail(UserErrors.ClientNotFound, `clientPath=${clientPath}`);
+      return Result.fail(UserErrors.ClientNotFound, `clientPath=${clientPath}`);
     }
 
-    return ok(client.id);
+    return Result.ok(client.id);
   }
 
   private static async getClientUser(
@@ -83,13 +83,13 @@ export class UserService {
   ): Promise<Result<User>> {
     const target = await getUserById(id);
     if (!target || target.isMaster || target.clientId !== clientId) {
-      return fail(
+      return Result.fail(
         UserErrors.UserNotFound,
         `user ${id} not found for clientId=${clientId}`
       );
     }
 
-    return ok(target);
+    return Result.ok(target);
   }
 
   private static async assertUsernameAvailable(
@@ -98,13 +98,13 @@ export class UserService {
   ): Promise<Result> {
     const existing = await getUserByClientAndUsername(clientId, username);
     if (existing) {
-      return fail(
+      return Result.fail(
         UserErrors.UsernameTaken,
         `username=${username} already exists for clientId=${clientId}`
       );
     }
 
-    return ok();
+    return Result.ok();
   }
 
   static async authenticate(
@@ -112,54 +112,54 @@ export class UserService {
     clientPath: string
   ): Promise<Result<User>> {
     const token = await authenticateToken(authorizationHeader);
-    if (!token.ok) {
-      return fail(
-        token.reason === "expired"
+    if (!token.isSuccess) {
+      return Result.fail(
+        token.error === "expired"
           ? UserErrors.TokenExpired
           : UserErrors.Unauthorized,
         token.cause
       );
     }
 
-    const user = await getUserById(token.userId);
-    if (!user || user.clientId !== token.clientId) {
-      return fail(
+    const user = await getUserById(token.value.userId);
+    if (!user || user.clientId !== token.value.clientId) {
+      return Result.fail(
         UserErrors.Unauthorized,
-        `user ${token.userId} (clientId=${token.clientId ?? "null"}) not found or deleted`
+        `user ${token.value.userId} (clientId=${token.value.clientId ?? "null"}) not found or deleted`
       );
     }
 
     if (user.isMaster) {
-      return ok(user);
+      return Result.ok(user);
     }
 
     const client = await getClientByPath(clientPath);
     if (!client || client.id !== user.clientId) {
-      return fail(
+      return Result.fail(
         UserErrors.Unauthorized,
         `scope mismatch: token clientId=${user.clientId} path=${clientPath} (resolved=${client?.id ?? "null"})`
       );
     }
 
     if (!client.isActive) {
-      return fail(
+      return Result.fail(
         UserErrors.ClientInactive,
         `client ${user.clientId} inactive`
       );
     }
 
-    return ok(user);
+    return Result.ok(user);
   }
 
   static authorizePermission(user: User, flag: number): Result {
     if (!hasAllPermissions(user, flag)) {
-      return fail(
+      return Result.fail(
         UserErrors.InsufficientPermissions,
         `user ${user.id} (clientId=${user.clientId}, permissions=${user.permissions}) lacks permission flag ${flag}`
       );
     }
 
-    return ok();
+    return Result.ok();
   }
 
   static async login(
@@ -180,7 +180,7 @@ export class UserService {
     );
 
     if (!user) {
-      return fail(
+      return Result.fail(
         UserErrors.InvalidCredentials,
         `login failed for username=${input.username} clientPath=${clientPath} (${
           candidates.length > 0 ? "password mismatch" : "no matching user"
@@ -189,18 +189,18 @@ export class UserService {
     }
 
     if (!user.isMaster && !client?.isActive) {
-      return fail(
+      return Result.fail(
         UserErrors.ClientInactive,
         `client ${user.clientId} inactive`
       );
     }
 
     const token = await issueToken(user.id, user.clientId);
-    return ok({ token, user: toProfile(user) });
+    return Result.ok({ token, user: toProfile(user) });
   }
 
   static getProfile(user: User): Result<UserProfile> {
-    return ok(toProfile(user));
+    return Result.ok(toProfile(user));
   }
 
   static async updateProfile(
@@ -213,7 +213,7 @@ export class UserService {
       input.language !== undefined && input.language !== current.language;
     const passwordChanged = input.newPassword !== undefined;
     if (!usernameChanged && !languageChanged && !passwordChanged) {
-      return ok(toProfile(current));
+      return Result.ok(toProfile(current));
     }
 
     if (passwordChanged) {
@@ -222,7 +222,7 @@ export class UserService {
         current.passwordHash
       );
       if (!currentPasswordMatches) {
-        return fail(
+        return Result.fail(
           UserErrors.InvalidCurrentPassword,
           `invalid currentPassword for user ${current.id} (clientId=${current.clientId ?? "null"})`
         );
@@ -248,13 +248,13 @@ export class UserService {
     });
 
     if (!updated) {
-      return fail(
+      return Result.fail(
         UserErrors.Unauthorized,
         `user ${current.id} (clientId=${current.clientId ?? "null"}) vanished before update`
       );
     }
 
-    return ok(toProfile(updated));
+    return Result.ok(toProfile(updated));
   }
 
   static async listUsers(
@@ -267,7 +267,7 @@ export class UserService {
     }
 
     const rows = await getUsersByClient(clientId.value);
-    return ok(rows.map(toProfile));
+    return Result.ok(rows.map(toProfile));
   }
 
   static async getUserById(
@@ -286,7 +286,7 @@ export class UserService {
     }
     const target = targetResult.value;
 
-    return ok(toProfile(target));
+    return Result.ok(toProfile(target));
   }
 
   static async createUser(
@@ -300,7 +300,7 @@ export class UserService {
     }
 
     if (!hasAllPermissions(actor, input.permissions)) {
-      return fail(
+      return Result.fail(
         UserErrors.PermissionEscalation,
         `user ${actor.id} (permissions=${actor.permissions}) cannot grant permissions=${input.permissions}`
       );
@@ -324,7 +324,7 @@ export class UserService {
       permissions: input.permissions,
     });
 
-    return ok(toProfile(created));
+    return Result.ok(toProfile(created));
   }
 
   static async updateUser(
@@ -345,7 +345,7 @@ export class UserService {
     const target = targetResult.value;
 
     if (!hasAllPermissions(actor, target.permissions)) {
-      return fail(
+      return Result.fail(
         UserErrors.PermissionEscalation,
         `user ${actor.id} (permissions=${actor.permissions}) cannot modify user ${target.id} (permissions=${target.permissions})`
       );
@@ -355,7 +355,7 @@ export class UserService {
       input.permissions !== undefined &&
       !hasAllPermissions(actor, input.permissions)
     ) {
-      return fail(
+      return Result.fail(
         UserErrors.PermissionEscalation,
         `user ${actor.id} (permissions=${actor.permissions}) cannot grant permissions=${input.permissions}`
       );
@@ -376,7 +376,7 @@ export class UserService {
       !permissionsChanged &&
       !passwordChanged
     ) {
-      return ok(toProfile(target));
+      return Result.ok(toProfile(target));
     }
 
     if (usernameChanged) {
@@ -399,13 +399,13 @@ export class UserService {
     });
 
     if (!updated) {
-      return fail(
+      return Result.fail(
         UserErrors.UserNotFound,
         `user ${target.id} vanished before update for clientId=${clientId.value}`
       );
     }
 
-    return ok(toProfile(updated));
+    return Result.ok(toProfile(updated));
   }
 
   static async deleteUser(
@@ -425,14 +425,14 @@ export class UserService {
     const target = targetResult.value;
 
     if (target.id === actor.id) {
-      return fail(
+      return Result.fail(
         UserErrors.CannotDeleteSelf,
         `user ${actor.id} attempted to delete itself`
       );
     }
 
     if (!hasAllPermissions(actor, target.permissions)) {
-      return fail(
+      return Result.fail(
         UserErrors.PermissionEscalation,
         `user ${actor.id} (permissions=${actor.permissions}) cannot delete user ${target.id} (permissions=${target.permissions})`
       );
@@ -440,12 +440,12 @@ export class UserService {
 
     const deleted = await deleteUsers(target.id);
     if (deleted === 0) {
-      return fail(
+      return Result.fail(
         UserErrors.UserNotFound,
         `user ${target.id} vanished before delete for clientId=${clientId.value}`
       );
     }
 
-    return ok();
+    return Result.ok();
   }
 }

@@ -1,6 +1,7 @@
 import { sign, verify } from "hono/jwt";
 import { JwtTokenExpired } from "hono/utils/jwt/types";
 import { z } from "zod";
+import { Outcome } from "../common/result.ts";
 import { env } from "./env.ts";
 
 const TOKEN_TTL_SECONDS = 2 * 60 * 60;
@@ -20,17 +21,8 @@ function extractBearerToken(
   return parts[1];
 }
 
-export type TokenOutcome =
-  | {
-      readonly ok: true;
-      readonly userId: number;
-      readonly clientId: string | null;
-    }
-  | {
-      readonly ok: false;
-      readonly reason: "missing_token" | "expired" | "invalid";
-      readonly cause?: unknown;
-    };
+export type TokenPayload = z.infer<typeof tokenPayloadSchema>;
+export type TokenFailureReason = "missing_token" | "expired" | "invalid";
 
 export async function issueToken(
   userId: number,
@@ -50,35 +42,29 @@ export async function issueToken(
 
 export async function authenticateToken(
   authorizationHeader: string | undefined
-): Promise<TokenOutcome> {
+): Promise<Outcome<TokenPayload, TokenFailureReason>> {
   const token = extractBearerToken(authorizationHeader);
   if (!token) {
-    return {
-      ok: false,
-      reason: "missing_token",
-      cause: "missing or malformed bearer token",
-    };
+    return Outcome.fail("missing_token", "missing or malformed bearer token");
   }
 
   let rawPayload: unknown;
   try {
     rawPayload = await verify(token, env.jwtSecret, "HS256");
   } catch (err) {
-    return {
-      ok: false,
-      reason: err instanceof JwtTokenExpired ? "expired" : "invalid",
-      cause: err,
-    };
+    return Outcome.fail(
+      err instanceof JwtTokenExpired ? "expired" : "invalid",
+      err
+    );
   }
 
   const parsed = tokenPayloadSchema.safeParse(rawPayload);
   if (!parsed.success) {
-    return { ok: false, reason: "invalid", cause: parsed.error };
+    return Outcome.fail("invalid", parsed.error);
   }
 
-  return {
-    ok: true,
+  return Outcome.ok({
     userId: parsed.data.userId,
     clientId: parsed.data.clientId,
-  };
+  });
 }

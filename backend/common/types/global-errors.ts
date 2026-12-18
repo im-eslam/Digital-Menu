@@ -1,6 +1,4 @@
-import type { AppError, ErrorCategory } from "./result.ts";
-
-export type { ErrorCategory };
+import type { AppError } from "../result.ts";
 
 export const GLOBAL_ERRORS = {
   NotFound: { type: "NotFound", code: "GLOBAL_NOT_FOUND" },

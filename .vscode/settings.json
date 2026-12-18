@@ -12,6 +12,12 @@
     "bac[!k]*/**": true,
     "back[!e]*/**": true,
     "backe[!n]*/**": true,
-    "backen[!d]*/**": true
+    "backen[!d]*/**": true,
+    "backend/[!c]*/**": true,
+    "backend/c[!o]*/**": true,
+    "backend/co[!m]*/**": true,
+    "backend/com[!m]*/**": true,
+    "backend/comm[!o]*/**": true,
+    "backend/commo[!n]*/**": true
   }
 }
