@@ -30,18 +30,8 @@ app.use(
   })
 );
 
-app.use(
-  "/api/*",
-  except(
-    [
-      "/api/:clientId/admin/menu/config/image",
-      "/api/:clientId/admin/menu/products/:id/image",
-    ],
-    limitBody(1 * 1024 * 1024)
-  )
-);
+app.use("/api/*", limitBody(1 * 1024 * 1024));
 
-app.use("/api/:clientId/menu", compress());
 app.use("/api/:clientPath/admin/reviews", compress());
 
 app.route("/api", DatabaseController.routes());

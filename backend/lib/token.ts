@@ -1,7 +1,7 @@
 import { sign, verify } from "hono/jwt";
 import { JwtTokenExpired } from "hono/utils/jwt/types";
 import { z } from "zod";
-import { Outcome, type Result } from "../common/return.ts";
+import { Outcome } from "../common/return.ts";
 import { env } from "./env.ts";
 
 const TOKEN_TTL_SECONDS = 2 * 60 * 60;
@@ -24,25 +24,9 @@ function extractBearerToken(
 export type TokenPayload = z.infer<typeof tokenPayloadSchema>;
 export type TokenFailureReason = "missing_token" | "expired" | "invalid";
 
-export async function issueToken(
-  userId: number,
-  clientId: string | null
-): Promise<string> {
-  const now = Math.floor(Date.now() / 1000);
-  return sign(
-    {
-      userId,
-      clientId,
-      exp: now + TOKEN_TTL_SECONDS,
-    },
-    env.jwtSecret,
-    "HS256"
-  );
-}
-
 export async function authenticateToken(
   authorizationHeader: string | undefined
-): Promise<Result<TokenPayload, TokenFailureReason>> {
+): Promise<Outcome<TokenPayload, TokenFailureReason>> {
   const token = extractBearerToken(authorizationHeader);
   if (!token) {
     return Outcome.fail("missing_token", "missing or malformed bearer token");
@@ -67,4 +51,20 @@ export async function authenticateToken(
     userId: parsed.data.userId,
     clientId: parsed.data.clientId,
   });
+}
+
+export async function issueToken(
+  userId: number,
+  clientId: string | null
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  return sign(
+    {
+      userId,
+      clientId,
+      exp: now + TOKEN_TTL_SECONDS,
+    },
+    env.jwtSecret,
+    "HS256"
+  );
 }
