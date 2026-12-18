@@ -1,4 +1,4 @@
-import { Result } from "../../common/result.ts";
+import { Result } from "../../common/return.ts";
 import { checkConnection } from "../../repositories/database.ts";
 
 export class DatabaseService {

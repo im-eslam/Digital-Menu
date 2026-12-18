@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { logger } from "../lib/logger.ts";
-import { Result, type AppError } from "./result.ts";
+import { Result, type AppError } from "./return.ts";
 import type { ErrorCategory } from "./types/error-category.ts";
 
 const HTTP_ERROR_STATUS: Record<ErrorCategory, ContentfulStatusCode> = {

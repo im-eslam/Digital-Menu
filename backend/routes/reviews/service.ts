@@ -8,7 +8,7 @@ import {
   or,
   type SQL,
 } from "drizzle-orm";
-import { Result } from "../../common/result.ts";
+import { Result } from "../../common/return.ts";
 import { db } from "../../lib/db.ts";
 import { clients } from "../../models/clients.ts";
 import { reviews } from "../../models/reviews.ts";

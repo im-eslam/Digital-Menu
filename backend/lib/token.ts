@@ -1,7 +1,7 @@
 import { sign, verify } from "hono/jwt";
 import { JwtTokenExpired } from "hono/utils/jwt/types";
 import { z } from "zod";
-import { Outcome } from "../common/result.ts";
+import { Outcome, type Result } from "../common/return.ts";
 import { env } from "./env.ts";
 
 const TOKEN_TTL_SECONDS = 2 * 60 * 60;
@@ -42,7 +42,7 @@ export async function issueToken(
 
 export async function authenticateToken(
   authorizationHeader: string | undefined
-): Promise<Outcome<TokenPayload, TokenFailureReason>> {
+): Promise<Result<TokenPayload, TokenFailureReason>> {
   const token = extractBearerToken(authorizationHeader);
   if (!token) {
     return Outcome.fail("missing_token", "missing or malformed bearer token");

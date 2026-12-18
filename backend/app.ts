@@ -6,7 +6,7 @@ import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import { handleResult } from "./common/http.ts";
 import { GLOBAL_ERRORS } from "./common/types/global-errors.ts";
-import { Result } from "./common/result.ts";
+import { Result } from "./common/return.ts";
 import { env } from "./lib/env.ts";
 import { limitBody } from "./middlewere/body-limit.ts";
 import { DatabaseController } from "./routes/database/controller.ts";
