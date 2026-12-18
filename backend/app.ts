@@ -9,7 +9,7 @@ import { rateLimiter } from "hono-rate-limiter";
 import { handleResult } from "./common/controller.ts";
 import { GLOBAL_ERRORS } from "./common/errors.ts";
 import { fail } from "./common/result.ts";
-import { HealthController } from "./features/health/controller.ts";
+import { DatabaseController } from "./features/database/controller.ts";
 import { ReviewsController } from "./features/reviews/controller.ts";
 import { UsersController } from "./features/users/controller.ts";
 import { env } from "./lib/env.ts";
@@ -65,7 +65,7 @@ app.use(
 app.use("/api/:clientId/menu", compress());
 app.use("/api/:clientPath/admin/reviews", compress());
 
-app.route("/api", HealthController.routes());
+app.route("/api", DatabaseController.routes());
 app.route(
   "/api",
   UsersController.routes(rateLimit({ windowMs: 15 * 60 * 1000, limit: 10 }))

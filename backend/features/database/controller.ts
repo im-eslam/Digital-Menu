@@ -1,11 +1,11 @@
 import { Hono, type Context } from "hono";
 import { handleResult } from "../../common/controller.ts";
-import { HealthService } from "./service.ts";
+import { DatabaseService } from "./service.ts";
 
-export class HealthController {
+export class DatabaseController {
   static routes(): Hono {
     const router = new Hono();
-    router.get("/health", HealthController.check);
+    router.get("/health", DatabaseController.health);
     return router;
   }
 
@@ -13,8 +13,8 @@ export class HealthController {
    * @name GET /api/health
    * @returns {Response} 204 - No Content
    */
-  static async check(c: Context): Promise<Response> {
-    const result = await HealthService.check();
+  static async health(c: Context): Promise<Response> {
+    const result = await DatabaseService.health();
     return handleResult(c, result);
   }
 }

@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import path from "node:path";
-import pg from "pg";
 import { env } from "../lib/env.ts";
+import { resetSchema } from "../repositories/database.ts";
 import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
 import { ScriptError } from "./lib/error-shape.ts";
 
@@ -85,21 +85,10 @@ async function reset(): Promise<void> {
   const target = new URL(env.databaseUrl);
   console.log(`Resetting ${target.hostname}${target.pathname}`);
 
-  const client = new pg.Client({ connectionString: env.databaseUrl });
-  await client.connect();
-
-  try {
-    await client.query(`
-      DROP SCHEMA IF EXISTS drizzle CASCADE;
-      DROP SCHEMA IF EXISTS public CASCADE;
-      CREATE SCHEMA public;
-    `);
-    console.log(
-      "Done. Run npm run script:database -- migrate to rebuild the tables."
-    );
-  } finally {
-    await client.end();
-  }
+  await resetSchema(env.databaseUrl);
+  console.log(
+    "Done. Run npm run script:database -- migrate to rebuild the tables."
+  );
 }
 
 async function main(): Promise<number> {
