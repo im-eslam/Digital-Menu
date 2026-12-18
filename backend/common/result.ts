@@ -1,4 +1,12 @@
-import type { ErrorCategory } from "./errors.ts";
+export type ErrorCategory =
+  | "Validation"
+  | "Unauthorized"
+  | "Forbidden"
+  | "NotFound"
+  | "Conflict"
+  | "PayloadTooLarge"
+  | "TooManyRequests"
+  | "InternalServerError";
 
 export interface AppError {
   readonly type: ErrorCategory;
@@ -20,5 +28,7 @@ export function ok(value?: unknown): Result<unknown> {
 }
 
 export function fail<T = never>(error: AppError, cause?: unknown): Result<T> {
-  return { isSuccess: false, error, cause };
+  return cause !== undefined
+    ? { isSuccess: false, error, cause }
+    : { isSuccess: false, error };
 }

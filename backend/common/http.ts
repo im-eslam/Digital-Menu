@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { logger } from "../lib/logger.ts";
-import type { ErrorCategory } from "./errors.ts";
+import type { ErrorCategory } from "./result.ts";
 import { fail, ok, type AppError, type Result } from "./result.ts";
 
 const HTTP_ERROR_STATUS: Record<ErrorCategory, ContentfulStatusCode> = {
@@ -32,19 +32,8 @@ function logError(
   if (statusCode >= 500) {
     logger.error({ ...fields, err: cause }, "Server error");
   } else {
-    logger.warn({ ...fields, cause }, "Request rejected");
-  }
-}
-
-export async function readJsonBody(
-  c: Context,
-  invalidInputError: AppError
-): Promise<Result<unknown>> {
-  try {
-    const body: unknown = await c.req.json();
-    return ok(body);
-  } catch (err) {
-    return fail(invalidInputError, err);
+    const err = cause instanceof Error ? cause : undefined;
+    logger.warn({ ...fields, err }, "Request rejected");
   }
 }
 
@@ -62,4 +51,16 @@ export function handleResult<T>(c: Context, result: Result<T>): Response {
   }
 
   return c.json(result.value, 200);
+}
+
+export async function readJsonBody(
+  c: Context,
+  invalidInputError: AppError
+): Promise<Result<unknown>> {
+  try {
+    const body: unknown = await c.req.json();
+    return ok(body);
+  } catch (err) {
+    return fail(invalidInputError, err);
+  }
 }

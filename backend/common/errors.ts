@@ -1,14 +1,6 @@
-import type { AppError } from "./result.ts";
+import type { AppError, ErrorCategory } from "./result.ts";
 
-export type ErrorCategory =
-  | "Validation"
-  | "Unauthorized"
-  | "Forbidden"
-  | "NotFound"
-  | "Conflict"
-  | "PayloadTooLarge"
-  | "TooManyRequests"
-  | "InternalServerError";
+export type { ErrorCategory };
 
 export const GLOBAL_ERRORS = {
   NotFound: { type: "NotFound", code: "GLOBAL_NOT_FOUND" },
