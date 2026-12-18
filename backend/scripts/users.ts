@@ -1,23 +1,30 @@
-import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import {
-  userPasswordSchema,
-  userUsernameSchema,
-} from "../features/users/dtos/user-write-dto.ts";
-import { hashPassword } from "../features/users/password.ts";
 import { db } from "../lib/db.ts";
 import {
   ALL_USER_PERMISSIONS,
   LANGUAGES,
   USER_LIMITS,
   USER_PERMISSIONS,
-  users,
-} from "../schema/_index.ts";
+} from "../models/_index.ts";
 import { getClientById, type Client } from "../repositories/clients.ts";
+import {
+  deleteUsers,
+  getAllUsers,
+  getMasterUser,
+  getUserByClientAndUsername,
+  getUsersByClient,
+  insertUser,
+  updateUser,
+  type User,
+} from "../repositories/users.ts";
+import {
+  userPasswordSchema,
+  userUsernameSchema,
+} from "../routes/users/dtos/user-write-dto.ts";
+import { hashPassword } from "../routes/users/password.ts";
 import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
 import { ScriptError } from "./lib/error-shape.ts";
 
-type User = typeof users.$inferSelect;
 type Language = (typeof LANGUAGES)[number];
 type PermissionName = keyof typeof USER_PERMISSIONS;
 
@@ -216,82 +223,6 @@ class Validate {
   }
 }
 
-class UserRepository {
-  static async getAll(scope?: string | null): Promise<User[]> {
-    return db
-      .select()
-      .from(users)
-      .where(
-        scope !== undefined ? UserRepository.scopeFilter(scope) : undefined
-      )
-      .orderBy(desc(users.isMaster), asc(users.clientId), asc(users.username));
-  }
-
-  static async getMaster(): Promise<User | null> {
-    const [row] = await db
-      .select()
-      .from(users)
-      .where(eq(users.isMaster, true))
-      .limit(1);
-    return row ?? null;
-  }
-
-  static async getByClientAndUsername(
-    clientId: string,
-    username: string
-  ): Promise<User | null> {
-    const [row] = await db
-      .select()
-      .from(users)
-      .where(and(eq(users.clientId, clientId), eq(users.username, username)))
-      .limit(1);
-    return row ?? null;
-  }
-
-  static async insert(values: {
-    isMaster?: boolean;
-    clientId: string | null;
-    username: string;
-    passwordHash: string;
-    language: Language;
-    permissions?: number;
-  }): Promise<User> {
-    const [row] = await db.insert(users).values(values).returning();
-    return row;
-  }
-
-  static async update(
-    id: number,
-    patch: {
-      username?: string;
-      passwordHash?: string;
-      language?: Language;
-    }
-  ): Promise<void> {
-    await db
-      .update(users)
-      .set({ ...patch, updatedAt: new Date() })
-      .where(eq(users.id, id));
-  }
-
-  static async setPermissions(id: number, permissions: number): Promise<void> {
-    await db
-      .update(users)
-      .set({ permissions, updatedAt: new Date() })
-      .where(eq(users.id, id));
-  }
-
-  static async delete(id: number): Promise<void> {
-    await db.delete(users).where(eq(users.id, id));
-  }
-
-  private static scopeFilter(scope: string | null) {
-    return scope === null
-      ? eq(users.isMaster, true)
-      : eq(users.clientId, scope);
-  }
-}
-
 function parseTargetScope(options: {
   client?: string;
   master?: boolean;
@@ -345,7 +276,7 @@ async function assertScopeAvailable(
   username: string
 ): Promise<void> {
   if (scope === null) {
-    const existing = await UserRepository.getMaster();
+    const existing = await getMasterUser();
     if (existing !== null) {
       throw new ScriptError(
         `A master user ("${existing.username}") already exists. Edit or delete it first.`,
@@ -356,7 +287,7 @@ async function assertScopeAvailable(
     return;
   }
 
-  const existing = await UserRepository.getByClientAndUsername(scope, username);
+  const existing = await getUserByClientAndUsername(scope, username);
   if (existing !== null) {
     throw new ScriptError(
       `Client "${scope}" already has a user named "${username}".`,
@@ -379,7 +310,7 @@ async function requireUser(
       );
     }
 
-    const master = await UserRepository.getMaster();
+    const master = await getMasterUser();
     if (master === null) {
       throw new ScriptError(
         `No user for ${formatScope(scope)}`,
@@ -394,10 +325,7 @@ async function requireUser(
 
   if (rawTargetUsername !== undefined) {
     const targetUsername = Validate.username(rawTargetUsername);
-    const user = await UserRepository.getByClientAndUsername(
-      scope,
-      targetUsername
-    );
+    const user = await getUserByClientAndUsername(scope, targetUsername);
     if (user === null) {
       throw new ScriptError(
         `No user "${targetUsername}" for client "${scope}"`,
@@ -408,7 +336,7 @@ async function requireUser(
     return user;
   }
 
-  const rows = await UserRepository.getAll(scope);
+  const rows = await getUsersByClient(scope);
   if (rows.length === 0) {
     throw new ScriptError(
       `No user for ${formatScope(scope)}`,
@@ -437,11 +365,16 @@ async function list(options: {
       ? undefined
       : parseTargetScope(options);
 
-  if (scope !== undefined && scope !== null) {
+  let rows: User[];
+  if (scope === undefined) {
+    rows = await getAllUsers();
+  } else if (scope === null) {
+    const master = await getMasterUser();
+    rows = master ? [master] : [];
+  } else {
     await requireClient(scope);
+    rows = await getUsersByClient(scope);
   }
-
-  const rows = await UserRepository.getAll(scope);
   if (rows.length === 0) {
     console.log(
       "No users found. Create one with: create <username> <password> (--master | --client <id>)"
@@ -481,7 +414,7 @@ async function create(
   await assertScopeAvailable(scope, username);
 
   const passwordHash = await hashPassword(password);
-  const created = await UserRepository.insert(
+  const created = await insertUser(
     scope === null
       ? {
           isMaster: true,
@@ -542,7 +475,7 @@ async function edit(options: {
   const passwordHash =
     password !== undefined ? await hashPassword(password) : undefined;
 
-  await UserRepository.update(current.id, {
+  await updateUser(current.id, {
     username: newUsername,
     passwordHash,
     language,
@@ -571,7 +504,7 @@ async function setPermissions(
   const permissions = Validate.permissions(rawPermissions);
   const current = await requireUser(scope, username);
 
-  await UserRepository.setPermissions(current.id, permissions);
+  await updateUser(current.id, { permissions });
   console.log(
     `Updated permissions for ${formatTarget(scope, current.username)} (id: ${current.id}, permissions: ${formatPermissions(permissions)})`
   );
@@ -585,7 +518,7 @@ async function remove(options: {
   const scope = parseTargetScope(options);
   const current = await requireUser(scope, options.user);
 
-  await UserRepository.delete(current.id);
+  await deleteUsers(current.id);
   console.log(
     `Deleted ${formatTarget(scope, current.username)} (id: ${current.id})`
   );

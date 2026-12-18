@@ -1,7 +1,15 @@
-import { and, asc, eq } from "drizzle-orm";
 import { fail, ok, type Result } from "../../common/result.ts";
-import { db } from "../../lib/db.ts";
-import { clients, users } from "../../schema/_index.ts";
+import { getClientByPath, type Client } from "../../repositories/clients.ts";
+import {
+  deleteUsers,
+  getUserByClientAndUsername,
+  getUserById,
+  getUsersByClient,
+  getUsersByUsername,
+  insertUser,
+  updateUser,
+  type User,
+} from "../../repositories/users.ts";
 import type { UserLoginResponse, UserProfile } from "./dtos/user-read-dto.ts";
 import type {
   CreateUserInput,
@@ -13,124 +21,8 @@ import { UserErrors } from "./errors.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
 import { authenticateToken, issueToken } from "./token.ts";
 
-export type UserRow = typeof users.$inferSelect;
-export type ClientRow = typeof clients.$inferSelect;
-
-class UserRepository {
-  static async getClientByPath(path: string): Promise<ClientRow | null> {
-    const [row] = await db.select().from(clients).where(eq(clients.path, path));
-
-    return row ?? null;
-  }
-
-  static async getById(id: number): Promise<UserRow | null> {
-    const [row] = await db
-      .select()
-      .from(users)
-      .where(eq(users.id, id))
-      .limit(1);
-
-    return row ?? null;
-  }
-
-  static async getByUsername(username: string): Promise<UserRow[]> {
-    return db.select().from(users).where(eq(users.username, username));
-  }
-
-  static async getByClientAndUsername(
-    clientId: string,
-    username: string
-  ): Promise<UserRow | null> {
-    const [row] = await db
-      .select()
-      .from(users)
-      .where(
-        and(
-          eq(users.clientId, clientId),
-          eq(users.username, username),
-          eq(users.isMaster, false)
-        )
-      )
-      .limit(1);
-
-    return row ?? null;
-  }
-
-  static async listByClient(clientId: string): Promise<UserRow[]> {
-    return db
-      .select()
-      .from(users)
-      .where(and(eq(users.clientId, clientId), eq(users.isMaster, false)))
-      .orderBy(asc(users.username), asc(users.id));
-  }
-
-  static async getTenantById(
-    clientId: string,
-    id: number
-  ): Promise<UserRow | null> {
-    const [row] = await db
-      .select()
-      .from(users)
-      .where(
-        and(
-          eq(users.clientId, clientId),
-          eq(users.id, id),
-          eq(users.isMaster, false)
-        )
-      )
-      .limit(1);
-
-    return row ?? null;
-  }
-
-  static async insertTenant(values: {
-    clientId: string;
-    username: string;
-    passwordHash: string;
-    language: string;
-    permissions: number;
-  }): Promise<UserRow> {
-    const [row] = await db
-      .insert(users)
-      .values({ ...values, isMaster: false })
-      .returning();
-
-    return row;
-  }
-
-  static async updateById(
-    id: number,
-    patch: Partial<
-      Pick<UserRow, "username" | "language" | "passwordHash" | "permissions">
-    >
-  ): Promise<UserRow | null> {
-    const [row] = await db
-      .update(users)
-      .set({ ...patch, updatedAt: new Date() })
-      .where(eq(users.id, id))
-      .returning();
-
-    return row ?? null;
-  }
-
-  static async deleteTenantById(
-    clientId: string,
-    id: number
-  ): Promise<boolean> {
-    const rows = await db
-      .delete(users)
-      .where(
-        and(
-          eq(users.clientId, clientId),
-          eq(users.id, id),
-          eq(users.isMaster, false)
-        )
-      )
-      .returning({ id: users.id });
-
-    return rows.length > 0;
-  }
-}
+export type UserRow = User;
+export type ClientRow = Client;
 
 function hasAllPermissions(actor: UserRow, required: number): boolean {
   return actor.isMaster || (actor.permissions & required) === required;
@@ -180,7 +72,7 @@ export class UserService {
       return ok(actor.clientId);
     }
 
-    const client = await UserRepository.getClientByPath(clientPath);
+    const client = await getClientByPath(clientPath);
     if (!client) {
       return fail(UserErrors.ClientNotFound, `clientPath=${clientPath}`);
     }
@@ -188,14 +80,26 @@ export class UserService {
     return ok(client.id);
   }
 
+  private static async getClientUser(
+    clientId: string,
+    id: number
+  ): Promise<Result<UserRow>> {
+    const target = await getUserById(id);
+    if (!target || target.isMaster || target.clientId !== clientId) {
+      return fail(
+        UserErrors.UserNotFound,
+        `user ${id} not found for clientId=${clientId}`
+      );
+    }
+
+    return ok(target);
+  }
+
   private static async assertUsernameAvailable(
     clientId: string,
     username: string
   ): Promise<Result> {
-    const existing = await UserRepository.getByClientAndUsername(
-      clientId,
-      username
-    );
+    const existing = await getUserByClientAndUsername(clientId, username);
     if (existing) {
       return fail(
         UserErrors.UsernameTaken,
@@ -220,7 +124,7 @@ export class UserService {
       );
     }
 
-    const user = await UserRepository.getById(token.userId);
+    const user = await getUserById(token.userId);
     if (!user || user.clientId !== token.clientId) {
       return fail(
         UserErrors.Unauthorized,
@@ -232,7 +136,7 @@ export class UserService {
       return ok(user);
     }
 
-    const client = await UserRepository.getClientByPath(clientPath);
+    const client = await getClientByPath(clientPath);
     if (!client || client.id !== user.clientId) {
       return fail(
         UserErrors.Unauthorized,
@@ -265,11 +169,11 @@ export class UserService {
     clientPath: string,
     input: LoginInput
   ): Promise<Result<UserLoginResponse>> {
-    const candidates = await UserRepository.getByUsername(input.username);
+    const candidates = await getUsersByUsername(input.username);
     const hasTenantCandidate = candidates.some((row) => !row.isMaster);
 
     const client = hasTenantCandidate
-      ? await UserRepository.getClientByPath(clientPath)
+      ? await getClientByPath(clientPath)
       : null;
 
     const user = await matchLoginUser(
@@ -338,7 +242,7 @@ export class UserService {
       }
     }
 
-    const updated = await UserRepository.updateById(current.id, {
+    const updated = await updateUser(current.id, {
       username: usernameChanged ? input.username : undefined,
       language: languageChanged ? input.language : undefined,
       passwordHash: passwordChanged
@@ -365,7 +269,7 @@ export class UserService {
       return clientId;
     }
 
-    const rows = await UserRepository.listByClient(clientId.value);
+    const rows = await getUsersByClient(clientId.value);
     return ok(rows.map(toProfile));
   }
 
@@ -379,13 +283,11 @@ export class UserService {
       return clientId;
     }
 
-    const target = await UserRepository.getTenantById(clientId.value, id);
-    if (!target) {
-      return fail(
-        UserErrors.UserNotFound,
-        `user ${id} not found for clientId=${clientId.value}`
-      );
+    const targetResult = await UserService.getClientUser(clientId.value, id);
+    if (!targetResult.isSuccess) {
+      return targetResult;
     }
+    const target = targetResult.value;
 
     return ok(toProfile(target));
   }
@@ -416,7 +318,8 @@ export class UserService {
     }
 
     const passwordHash = await hashPassword(input.password);
-    const created = await UserRepository.insertTenant({
+    const created = await insertUser({
+      isMaster: false,
       clientId: clientId.value,
       username: input.username,
       passwordHash,
@@ -438,13 +341,11 @@ export class UserService {
       return clientId;
     }
 
-    const target = await UserRepository.getTenantById(clientId.value, id);
-    if (!target) {
-      return fail(
-        UserErrors.UserNotFound,
-        `user ${id} not found for clientId=${clientId.value}`
-      );
+    const targetResult = await UserService.getClientUser(clientId.value, id);
+    if (!targetResult.isSuccess) {
+      return targetResult;
     }
+    const target = targetResult.value;
 
     if (!hasAllPermissions(actor, target.permissions)) {
       return fail(
@@ -491,7 +392,7 @@ export class UserService {
       }
     }
 
-    const updated = await UserRepository.updateById(target.id, {
+    const updated = await updateUser(target.id, {
       username: usernameChanged ? input.username : undefined,
       language: languageChanged ? input.language : undefined,
       permissions: permissionsChanged ? input.permissions : undefined,
@@ -520,13 +421,11 @@ export class UserService {
       return clientId;
     }
 
-    const target = await UserRepository.getTenantById(clientId.value, id);
-    if (!target) {
-      return fail(
-        UserErrors.UserNotFound,
-        `user ${id} not found for clientId=${clientId.value}`
-      );
+    const targetResult = await UserService.getClientUser(clientId.value, id);
+    if (!targetResult.isSuccess) {
+      return targetResult;
     }
+    const target = targetResult.value;
 
     if (target.id === actor.id) {
       return fail(
@@ -542,11 +441,8 @@ export class UserService {
       );
     }
 
-    const deleted = await UserRepository.deleteTenantById(
-      clientId.value,
-      target.id
-    );
-    if (!deleted) {
+    const deleted = await deleteUsers(target.id);
+    if (deleted === 0) {
       return fail(
         UserErrors.UserNotFound,
         `user ${target.id} vanished before delete for clientId=${clientId.value}`
