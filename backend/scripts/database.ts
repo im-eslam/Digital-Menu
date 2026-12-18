@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import path from "node:path";
+import { db } from "../lib/db.ts";
 import { env } from "../lib/env.ts";
 import { resetSchema } from "../repositories/database.ts";
 import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
@@ -85,7 +86,7 @@ async function reset(): Promise<void> {
   const target = new URL(env.databaseUrl);
   console.log(`Resetting ${target.hostname}${target.pathname}`);
 
-  await resetSchema(env.databaseUrl);
+  await resetSchema();
   console.log(
     "Done. Run npm run script:database -- migrate to rebuild the tables."
   );
@@ -144,4 +145,5 @@ main()
     }
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = EXIT_CODE.unexpectedError;
-  });
+  })
+  .finally(() => db.$client.end());

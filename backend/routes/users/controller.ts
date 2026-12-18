@@ -1,8 +1,9 @@
-import { Hono, type Context, type MiddlewareHandler } from "hono";
+import { Hono, type Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { handleResult, readJsonBody } from "../../common/controller.ts";
 import { ok } from "../../common/result.ts";
 import { parseInput } from "../../common/validation.ts";
+import { rateLimit } from "../../middlewere/rate-limiter.ts";
 import { USER_PERMISSIONS } from "../../schema/_index.ts";
 import {
   createUserInputSchema,
@@ -24,11 +25,11 @@ type UserContext = Context<UserContextEnv, "/:clientPath/*">;
 type UserItemContext = Context<UserContextEnv, "/:clientPath/admin/users/:id">;
 
 export class UsersController {
-  static routes(loginLimiter: MiddlewareHandler): Hono<UserContextEnv> {
+  static routes(): Hono<UserContextEnv> {
     const router = new Hono<UserContextEnv>();
     router.post(
       "/:clientPath/admin/login",
-      loginLimiter,
+      rateLimit({ windowMs: 15 * 60 * 1000, limit: 10 }),
       UsersController.login
     );
     router.post("/:clientPath/admin/logout", UsersController.logout);

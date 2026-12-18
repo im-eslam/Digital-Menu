@@ -1,7 +1,8 @@
-import { Hono, type Context, type Env, type MiddlewareHandler } from "hono";
+import { Hono, type Context, type Env } from "hono";
 import { handleResult, readJsonBody } from "../../common/controller.ts";
 import { ok } from "../../common/result.ts";
 import { parseInput } from "../../common/validation.ts";
+import { rateLimit } from "../../middlewere/rate-limiter.ts";
 import { USER_PERMISSIONS } from "../../schema/_index.ts";
 import { UsersController } from "../users/controller.ts";
 import {
@@ -17,9 +18,13 @@ type ClientContext = Context<Env, "/:clientPath/*">;
 type ReviewContext = Context<Env, "/:clientPath/admin/reviews/:id">;
 
 export class ReviewsController {
-  static routes(reviewLimiter: MiddlewareHandler): Hono {
+  static routes(): Hono {
     const router = new Hono();
-    router.post("/:clientPath/review", reviewLimiter, ReviewsController.create);
+    router.post(
+      "/:clientPath/review",
+      rateLimit({ windowMs: 10 * 60 * 1000, limit: 10 }),
+      ReviewsController.create
+    );
     router.get(
       "/:clientPath/admin/reviews",
       UsersController.requireAuth,
