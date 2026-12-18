@@ -3,9 +3,8 @@ import { z } from "zod";
 import { db } from "../lib/db.ts";
 import { CLIENT_LIMITS, clients } from "../schema/_index.ts";
 import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
+import { getClientById, type Client } from "./lib/clients.ts";
 import { ScriptError } from "./lib/error-shape.ts";
-
-type Client = typeof clients.$inferSelect;
 
 const USAGE = `npm run script:clients -- <command>
 
@@ -143,15 +142,6 @@ class ClientRepository {
     return db.select().from(clients).orderBy(asc(clients.id));
   }
 
-  static async getById(id: string): Promise<Client | null> {
-    const [row] = await db
-      .select()
-      .from(clients)
-      .where(eq(clients.id, id))
-      .limit(1);
-    return row ?? null;
-  }
-
   static async getByPath(path: string): Promise<Client | null> {
     const [row] = await db
       .select()
@@ -188,7 +178,7 @@ class ClientRepository {
 }
 
 async function assertIdAvailable(id: string): Promise<void> {
-  if ((await ClientRepository.getById(id)) !== null) {
+  if ((await getClientById(id)) !== null) {
     throw new ScriptError(
       `ID "${id}" is already taken`,
       EXIT_CODE.duplicateId,
@@ -208,7 +198,7 @@ async function assertPathAvailable(path: string): Promise<void> {
 }
 
 async function requireClient(id: string): Promise<Client> {
-  const client = await ClientRepository.getById(id);
+  const client = await getClientById(id);
   if (client === null) {
     throw new ScriptError(`No client "${id}"`, EXIT_CODE.clientNotFound, {
       id,

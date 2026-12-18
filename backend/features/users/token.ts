@@ -7,7 +7,7 @@ import { CLIENT_LIMITS } from "../../schema/_index.ts";
 const TOKEN_TTL_SECONDS = 2 * 60 * 60;
 
 const tokenPayloadSchema = z.object({
-  adminId: z.number().int().min(1),
+  userId: z.number().int().min(1),
   clientId: z.string().max(CLIENT_LIMITS.id.max).nullable(),
 });
 
@@ -24,7 +24,7 @@ function extractBearerToken(
 export type TokenOutcome =
   | {
       readonly ok: true;
-      readonly adminId: number;
+      readonly userId: number;
       readonly clientId: string | null;
     }
   | {
@@ -34,13 +34,13 @@ export type TokenOutcome =
     };
 
 export async function issueToken(
-  adminId: number,
+  userId: number,
   clientId: string | null
 ): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   return sign(
     {
-      adminId,
+      userId,
       clientId,
       exp: now + TOKEN_TTL_SECONDS,
     },
@@ -79,7 +79,7 @@ export async function authenticateToken(
 
   return {
     ok: true,
-    adminId: parsed.data.adminId,
+    userId: parsed.data.userId,
     clientId: parsed.data.clientId,
   };
 }

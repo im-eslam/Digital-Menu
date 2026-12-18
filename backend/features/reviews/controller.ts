@@ -2,8 +2,8 @@ import { Hono, type Context, type Env, type MiddlewareHandler } from "hono";
 import { handleResult, readJsonBody } from "../../common/controller.ts";
 import { ok } from "../../common/result.ts";
 import { parseInput } from "../../common/validation.ts";
-import { ADMIN_PERMISSIONS } from "../../schema/_index.ts";
-import { AdminController } from "../admin/controller.ts";
+import { USER_PERMISSIONS } from "../../schema/_index.ts";
+import { UsersController } from "../users/controller.ts";
 import {
   createReviewInputSchema,
   deleteReviewsInputSchema,
@@ -22,26 +22,26 @@ export class ReviewsController {
     router.post("/:clientPath/review", reviewLimiter, ReviewsController.create);
     router.get(
       "/:clientPath/admin/reviews",
-      AdminController.requireAdmin,
-      AdminController.requirePermission(ADMIN_PERMISSIONS.reviews),
+      UsersController.requireAuth,
+      UsersController.requirePermission(USER_PERMISSIONS.reviews),
       ReviewsController.list
     );
     router.get(
       "/:clientPath/admin/reviews/:id",
-      AdminController.requireAdmin,
-      AdminController.requirePermission(ADMIN_PERMISSIONS.reviews),
+      UsersController.requireAuth,
+      UsersController.requirePermission(USER_PERMISSIONS.reviews),
       ReviewsController.getById
     );
     router.post(
       "/:clientPath/admin/reviews/delete",
-      AdminController.requireAdmin,
-      AdminController.requirePermission(ADMIN_PERMISSIONS.reviews),
+      UsersController.requireAuth,
+      UsersController.requirePermission(USER_PERMISSIONS.reviews),
       ReviewsController.deleteByIds
     );
     router.post(
       "/:clientPath/admin/reviews/delete-all",
-      AdminController.requireAdmin,
-      AdminController.requirePermission(ADMIN_PERMISSIONS.reviews),
+      UsersController.requireAuth,
+      UsersController.requirePermission(USER_PERMISSIONS.reviews),
       ReviewsController.deleteAll
     );
     return router;
