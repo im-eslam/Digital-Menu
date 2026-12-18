@@ -1,14 +1,13 @@
 import { sign, verify } from "hono/jwt";
 import { JwtTokenExpired } from "hono/utils/jwt/types";
 import { z } from "zod";
-import { env } from "../../../lib/env.ts";
-import { CLIENT_LIMITS } from "../../../models/clients.ts";
+import { env } from "./env.ts";
 
 const TOKEN_TTL_SECONDS = 2 * 60 * 60;
 
 const tokenPayloadSchema = z.object({
   userId: z.number().int().min(1),
-  clientId: z.string().max(CLIENT_LIMITS.id.max).nullable(),
+  clientId: z.string().nullable(),
 });
 
 function extractBearerToken(
