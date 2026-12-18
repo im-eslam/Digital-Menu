@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "../lib/db.ts";
-import { CLIENT_LIMITS } from "../models/_index.ts";
+import { CLIENT_LIMITS } from "../models/clients.ts";
 import {
   deleteClient,
   getAllClients,

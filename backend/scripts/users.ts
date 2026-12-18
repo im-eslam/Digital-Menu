@@ -5,7 +5,7 @@ import {
   LANGUAGES,
   USER_LIMITS,
   USER_PERMISSIONS,
-} from "../models/_index.ts";
+} from "../models/users.ts";
 import { getClientById, type Client } from "../repositories/clients.ts";
 import {
   deleteUsers,

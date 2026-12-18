@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../lib/db.ts";
-import { users } from "../models/_index.ts";
+import { users } from "../models/users.ts";
 
 export type User = typeof users.$inferSelect;
 

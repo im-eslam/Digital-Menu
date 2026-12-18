@@ -3,7 +3,7 @@ import {
   ALL_USER_PERMISSIONS,
   LANGUAGES,
   USER_LIMITS,
-} from "../../../models/_index.ts";
+} from "../../../models/users.ts";
 
 const PG_INT_MAX = 2_147_483_647;
 

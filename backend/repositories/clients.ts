@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { db } from "../lib/db.ts";
-import { clients } from "../models/_index.ts";
+import { clients } from "../models/clients.ts";
 
 export type Client = typeof clients.$inferSelect;
 

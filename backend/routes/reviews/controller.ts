@@ -3,7 +3,7 @@ import { handleResult, readJsonBody } from "../../common/controller.ts";
 import { ok } from "../../common/result.ts";
 import { parseInput } from "../../common/validation.ts";
 import { rateLimit } from "../../middlewere/rate-limiter.ts";
-import { USER_PERMISSIONS } from "../../schema/_index.ts";
+import { USER_PERMISSIONS } from "../../models/users.ts";
 import { UsersController } from "../users/controller.ts";
 import {
   createReviewInputSchema,

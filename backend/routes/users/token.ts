@@ -2,7 +2,7 @@ import { sign, verify } from "hono/jwt";
 import { JwtTokenExpired } from "hono/utils/jwt/types";
 import { z } from "zod";
 import { env } from "../../lib/env.ts";
-import { CLIENT_LIMITS } from "../../schema/_index.ts";
+import { CLIENT_LIMITS } from "../../models/clients.ts";
 
 const TOKEN_TTL_SECONDS = 2 * 60 * 60;
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { REVIEW_LIMITS } from "../../../schema/_index.ts";
+import { REVIEW_LIMITS } from "../../../models/reviews.ts";
 
 const PG_INT_MAX = 2_147_483_647;
 
