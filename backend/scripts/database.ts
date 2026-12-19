@@ -36,6 +36,8 @@ const COMMANDS = {
 type DatabaseFailureReason =
   CliFailureReason | "reset_without_confirmation" | "drizzle_kit_failed";
 
+const SUCCESS = 0;
+const UNEXPECTED_ERROR = 255;
 const EXIT_CODE: Record<DatabaseFailureReason, number> = {
   no_command: 101,
   invalid_options: 102,
@@ -44,9 +46,6 @@ const EXIT_CODE: Record<DatabaseFailureReason, number> = {
   reset_without_confirmation: 201,
   drizzle_kit_failed: 202,
 };
-
-const SUCCESS = 0;
-const UNEXPECTED_ERROR = 255;
 
 function runDrizzleKit(
   command: "generate" | "migrate" | "studio"

@@ -6,7 +6,7 @@ import {
   USER_LIMITS,
   USER_PERMISSIONS,
 } from "../models/users.ts";
-import { getClientById, type Client } from "../repositories/clients.ts";
+import { ClientRepository, type Client } from "../repositories/clients.ts";
 import {
   deleteUsers,
   getAllUsers,
@@ -262,7 +262,7 @@ function formatPermissions(permissions: number): string {
 }
 
 async function requireClient(clientId: string): Promise<Client> {
-  const client = await getClientById(clientId);
+  const client = await ClientRepository.getClientById(clientId);
   if (client === null) {
     throw new ScriptError(`No client "${clientId}"`, EXIT_CODE.clientNotFound, {
       clientId,

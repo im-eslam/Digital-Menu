@@ -1,18 +1,13 @@
 import { z } from "zod";
+import { Outcome } from "../common/returns.ts";
 import { db } from "../lib/db.ts";
 import { CLIENT_LIMITS } from "../models/clients.ts";
+import { ClientRepository, type Client } from "../repositories/clients.ts";
 import {
-  deleteClient,
-  getAllClients,
-  getClientById,
-  getClientByPath,
-  insertClient,
-  setClientActive,
-  updateClient,
-  type Client,
-} from "../repositories/clients.ts";
-import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
-import { ScriptError } from "./lib/error-shape.ts";
+  parseCliCommand,
+  type CliFailureReason,
+  type CommandSpec,
+} from "./lib/cli-args.ts";
 
 const USAGE = `npm run script:clients -- <command>
 
@@ -72,22 +67,33 @@ const COMMANDS = {
   },
 } satisfies Record<string, CommandSpec>;
 
-const EXIT_CODE = {
-  success: 0,
-  noCommand: 101,
-  invalidOptions: 102,
-  unknownCommand: 103,
-  wrongArguments: 104,
-  editWithoutOptions: 201,
-  deleteWithoutConfirmation: 202,
-  invalidId: 203,
-  invalidPath: 204,
-  invalidName: 205,
-  clientNotFound: 206,
-  duplicateId: 207,
-  duplicatePath: 208,
-  unexpectedError: 255,
-} as const;
+type ClientsFailureReason =
+  | CliFailureReason
+  | "edit_without_options"
+  | "delete_without_confirmation"
+  | "invalid_id"
+  | "invalid_path"
+  | "invalid_name"
+  | "client_not_found"
+  | "duplicate_id"
+  | "duplicate_path";
+
+const SUCCESS = 0;
+const UNEXPECTED_ERROR = 255;
+const EXIT_CODE: Record<ClientsFailureReason, number> = {
+  no_command: 101,
+  invalid_options: 102,
+  unknown_command: 103,
+  wrong_arguments: 104,
+  edit_without_options: 201,
+  delete_without_confirmation: 202,
+  invalid_id: 203,
+  invalid_path: 204,
+  invalid_name: 205,
+  client_not_found: 206,
+  duplicate_id: 207,
+  duplicate_path: 208,
+};
 
 class Validate {
   static idSchema = z
@@ -108,75 +114,70 @@ class Validate {
     .min(CLIENT_LIMITS.name.min)
     .max(CLIENT_LIMITS.name.max);
 
-  static id(raw: string): string {
+  static id(raw: string): Outcome<string, ClientsFailureReason> {
     const result = Validate.idSchema.safeParse(raw);
     if (!result.success) {
-      throw new ScriptError(
-        `Invalid ID "${raw}". Use ${CLIENT_LIMITS.id.min}–${CLIENT_LIMITS.id.max} lowercase letters or digits, separated by single hyphens.`,
-        EXIT_CODE.invalidId,
-        { value: raw, error: result.error }
+      return Outcome.fail(
+        "invalid_id",
+        `Invalid ID "${raw}". Use ${CLIENT_LIMITS.id.min}–${CLIENT_LIMITS.id.max} lowercase letters or digits, separated by single hyphens.`
       );
     }
-    return result.data;
+    return Outcome.ok(result.data);
   }
 
-  static path(raw: string): string {
+  static path(raw: string): Outcome<string, ClientsFailureReason> {
     const result = Validate.pathSchema.safeParse(raw);
     if (!result.success) {
-      throw new ScriptError(
-        `Invalid path "${raw}". Use ${CLIENT_LIMITS.path.min}–${CLIENT_LIMITS.path.max} lowercase letters or digits, separated by single hyphens.`,
-        EXIT_CODE.invalidPath,
-        { value: raw, error: result.error }
+      return Outcome.fail(
+        "invalid_path",
+        `Invalid path "${raw}". Use ${CLIENT_LIMITS.path.min}–${CLIENT_LIMITS.path.max} lowercase letters or digits, separated by single hyphens.`
       );
     }
-    return result.data;
+    return Outcome.ok(result.data);
   }
 
-  static name(raw: string): string {
+  static name(raw: string): Outcome<string, ClientsFailureReason> {
     const result = Validate.nameSchema.safeParse(raw);
     if (!result.success) {
-      throw new ScriptError(
-        `Invalid name "${raw}". Use ${CLIENT_LIMITS.name.min}–${CLIENT_LIMITS.name.max} characters.`,
-        EXIT_CODE.invalidName,
-        { value: raw, error: result.error }
+      return Outcome.fail(
+        "invalid_name",
+        `Invalid name "${raw}". Use ${CLIENT_LIMITS.name.min}–${CLIENT_LIMITS.name.max} characters.`
       );
     }
-    return result.data;
+    return Outcome.ok(result.data);
   }
 }
 
-async function assertIdAvailable(id: string): Promise<void> {
-  if ((await getClientById(id)) !== null) {
-    throw new ScriptError(
-      `ID "${id}" is already taken`,
-      EXIT_CODE.duplicateId,
-      { id }
-    );
+async function assertIdAvailable(
+  id: string
+): Promise<Outcome<void, ClientsFailureReason>> {
+  if ((await ClientRepository.getClientById(id)) !== null) {
+    return Outcome.fail("duplicate_id", `ID "${id}" is already taken`);
   }
+  return Outcome.ok();
 }
 
-async function assertPathAvailable(path: string): Promise<void> {
-  if ((await getClientByPath(path)) !== null) {
-    throw new ScriptError(
-      `Path "${path}" is already taken`,
-      EXIT_CODE.duplicatePath,
-      { path }
-    );
+async function assertPathAvailable(
+  path: string
+): Promise<Outcome<void, ClientsFailureReason>> {
+  if ((await ClientRepository.getClientByPath(path)) !== null) {
+    return Outcome.fail("duplicate_path", `Path "${path}" is already taken`);
   }
+  return Outcome.ok();
 }
 
-async function requireClient(id: string): Promise<Client> {
-  const client = await getClientById(id);
+async function requireClient(
+  id: string
+): Promise<Outcome<Client, ClientsFailureReason>> {
+  const client = await ClientRepository.getClientById(id);
   if (client === null) {
-    throw new ScriptError(`No client "${id}"`, EXIT_CODE.clientNotFound, {
-      id,
-    });
+    return Outcome.fail("client_not_found", `No client "${id}"`);
   }
-  return client;
+  return Outcome.ok(client);
 }
 
 async function list(): Promise<void> {
-  const rows = await getAllClients();
+  const rows = await ClientRepository.getAllClients();
 
   if (rows.length === 0) {
     console.log("No clients yet. Create one with: create <id> <path> <name>");
@@ -190,82 +191,166 @@ async function create(
   rawId: string,
   rawPath: string,
   rawName: string
-): Promise<void> {
-  const id = Validate.id(rawId);
-  const path = Validate.path(rawPath);
-  const name = Validate.name(rawName);
+): Promise<Outcome<void, ClientsFailureReason>> {
+  const idResult = Validate.id(rawId);
+  if (!idResult.isSuccess) {
+    return Outcome.fail(idResult.error, idResult.cause);
+  }
+  const pathResult = Validate.path(rawPath);
+  if (!pathResult.isSuccess) {
+    return Outcome.fail(pathResult.error, pathResult.cause);
+  }
+  const nameResult = Validate.name(rawName);
+  if (!nameResult.isSuccess) {
+    return Outcome.fail(nameResult.error, nameResult.cause);
+  }
 
-  await assertIdAvailable(id);
-  await assertPathAvailable(path);
+  const id = idResult.value;
+  const path = pathResult.value;
+  const name = nameResult.value;
 
-  await insertClient(id, name, path);
+  const idAvailable = await assertIdAvailable(id);
+  if (!idAvailable.isSuccess) {
+    return Outcome.fail(idAvailable.error, idAvailable.cause);
+  }
+  const pathAvailable = await assertPathAvailable(path);
+  if (!pathAvailable.isSuccess) {
+    return Outcome.fail(pathAvailable.error, pathAvailable.cause);
+  }
+
+  await ClientRepository.insertClient(id, name, path);
   console.log(`Created "${id}" (path: "${path}")`);
+  return Outcome.ok();
 }
 
 async function edit(
   rawId: string,
   options: { name?: string; newId?: string; newPath?: string }
-): Promise<void> {
-  const name =
-    options.name !== undefined ? Validate.name(options.name) : undefined;
-  const newId =
-    options.newId !== undefined ? Validate.id(options.newId) : undefined;
-  const newPath =
-    options.newPath !== undefined ? Validate.path(options.newPath) : undefined;
+): Promise<Outcome<void, ClientsFailureReason>> {
+  let name: string | undefined;
+  if (options.name !== undefined) {
+    const nameResult = Validate.name(options.name);
+    if (!nameResult.isSuccess) {
+      return Outcome.fail(nameResult.error, nameResult.cause);
+    }
+    name = nameResult.value;
+  }
 
-  const client = await requireClient(rawId);
+  let newId: string | undefined;
+  if (options.newId !== undefined) {
+    const newIdResult = Validate.id(options.newId);
+    if (!newIdResult.isSuccess) {
+      return Outcome.fail(newIdResult.error, newIdResult.cause);
+    }
+    newId = newIdResult.value;
+  }
+
+  let newPath: string | undefined;
+  if (options.newPath !== undefined) {
+    const newPathResult = Validate.path(options.newPath);
+    if (!newPathResult.isSuccess) {
+      return Outcome.fail(newPathResult.error, newPathResult.cause);
+    }
+    newPath = newPathResult.value;
+  }
+
+  const clientResult = await requireClient(rawId);
+  if (!clientResult.isSuccess) {
+    return Outcome.fail(clientResult.error, clientResult.cause);
+  }
+  const client = clientResult.value;
 
   if (newId !== undefined && newId !== client.id) {
-    await assertIdAvailable(newId);
+    const idAvailable = await assertIdAvailable(newId);
+    if (!idAvailable.isSuccess) {
+      return Outcome.fail(idAvailable.error, idAvailable.cause);
+    }
   }
 
   if (newPath !== undefined && newPath !== client.path) {
-    await assertPathAvailable(newPath);
+    const pathAvailable = await assertPathAvailable(newPath);
+    if (!pathAvailable.isSuccess) {
+      return Outcome.fail(pathAvailable.error, pathAvailable.cause);
+    }
   }
 
-  await updateClient(rawId, { name, id: newId, path: newPath });
+  const patch: { name?: string; id?: string; path?: string } = {};
+  if (name !== undefined) patch.name = name;
+  if (newId !== undefined) patch.id = newId;
+  if (newPath !== undefined) patch.path = newPath;
+
+  await ClientRepository.updateClient(rawId, patch);
   console.log(`Updated "${newId ?? rawId}"`);
+  return Outcome.ok();
 }
 
-async function enable(rawId: string): Promise<void> {
-  await requireClient(rawId);
+async function enable(
+  rawId: string
+): Promise<Outcome<void, ClientsFailureReason>> {
+  const clientResult = await requireClient(rawId);
+  if (!clientResult.isSuccess) {
+    return Outcome.fail(clientResult.error, clientResult.cause);
+  }
 
-  await setClientActive(rawId, true);
+  await ClientRepository.updateClient(rawId, { isActive: true });
   console.log(`Enabled "${rawId}" (isActive: true)`);
+  return Outcome.ok();
 }
 
-async function disable(rawId: string): Promise<void> {
-  await requireClient(rawId);
+async function disable(
+  rawId: string
+): Promise<Outcome<void, ClientsFailureReason>> {
+  const clientResult = await requireClient(rawId);
+  if (!clientResult.isSuccess) {
+    return Outcome.fail(clientResult.error, clientResult.cause);
+  }
 
-  await setClientActive(rawId, false);
+  await ClientRepository.updateClient(rawId, { isActive: false });
   console.log(`Disabled "${rawId}" (isActive: false)`);
+  return Outcome.ok();
 }
 
-async function remove(rawId: string): Promise<void> {
-  await requireClient(rawId);
+async function remove(
+  rawId: string
+): Promise<Outcome<void, ClientsFailureReason>> {
+  const clientResult = await requireClient(rawId);
+  if (!clientResult.isSuccess) {
+    return Outcome.fail(clientResult.error, clientResult.cause);
+  }
 
-  await deleteClient(rawId);
+  await ClientRepository.deleteClient(rawId);
   console.log(`Deleted "${rawId}" and all of its data`);
+  return Outcome.ok();
 }
 
 async function main(): Promise<number> {
-  const { command, positionals, values } = parseCliCommand(COMMANDS, EXIT_CODE);
+  const parsedCommand = parseCliCommand(COMMANDS);
+  if (!parsedCommand.isSuccess) {
+    console.error(`${parsedCommand.cause}\n\n${USAGE}`);
+    return EXIT_CODE[parsedCommand.error];
+  }
+
+  const { command, positionals, values } = parsedCommand.value;
 
   switch (command) {
     case "help": {
       console.log(USAGE);
-      return EXIT_CODE.success;
+      return SUCCESS;
     }
 
     case "list": {
       await list();
-      return EXIT_CODE.success;
+      return SUCCESS;
     }
 
     case "create": {
       const [id, path, name] = positionals;
-      await create(id, path, name);
-      return EXIT_CODE.success;
+      const result = await create(id, path, name);
+      if (!result.isSuccess) {
+        console.error(`${result.cause}\n\n${USAGE}`);
+        return EXIT_CODE[result.error];
+      }
+      return SUCCESS;
     }
 
     case "edit": {
@@ -275,45 +360,57 @@ async function main(): Promise<number> {
       const newPath = values["path"] as string | undefined;
 
       if (name === undefined && newId === undefined && newPath === undefined) {
-        throw new ScriptError(
-          "edit needs at least one option: --name, --id, or --path",
-          EXIT_CODE.editWithoutOptions,
-          { id }
+        console.error(
+          `edit needs at least one option: --name, --id, or --path\n\n${USAGE}`
         );
+        return EXIT_CODE.edit_without_options;
       }
 
-      await edit(id, { name, newId, newPath });
-      return EXIT_CODE.success;
+      const result = await edit(id, { name, newId, newPath });
+      if (!result.isSuccess) {
+        console.error(`${result.cause}\n\n${USAGE}`);
+        return EXIT_CODE[result.error];
+      }
+      return SUCCESS;
     }
 
     case "enable": {
       const [id] = positionals;
-      await enable(id);
-      return EXIT_CODE.success;
+      const result = await enable(id);
+      if (!result.isSuccess) {
+        console.error(`${result.cause}\n\n${USAGE}`);
+        return EXIT_CODE[result.error];
+      }
+      return SUCCESS;
     }
 
     case "disable": {
       const [id] = positionals;
-      await disable(id);
-      return EXIT_CODE.success;
+      const result = await disable(id);
+      if (!result.isSuccess) {
+        console.error(`${result.cause}\n\n${USAGE}`);
+        return EXIT_CODE[result.error];
+      }
+      return SUCCESS;
     }
 
     case "delete": {
       const [id] = positionals;
       if (!values.yes) {
-        throw new ScriptError(
-          "delete is permanent. Add --yes to confirm.",
-          EXIT_CODE.deleteWithoutConfirmation,
-          { id }
-        );
+        console.error(`delete is permanent. Add --yes to confirm.\n\n${USAGE}`);
+        return EXIT_CODE.delete_without_confirmation;
       }
 
-      await remove(id);
-      return EXIT_CODE.success;
+      const result = await remove(id);
+      if (!result.isSuccess) {
+        console.error(`${result.cause}\n\n${USAGE}`);
+        return EXIT_CODE[result.error];
+      }
+      return SUCCESS;
     }
 
     default:
-      return EXIT_CODE.unknownCommand;
+      return UNEXPECTED_ERROR;
   }
 }
 
@@ -322,12 +419,7 @@ main()
     process.exitCode = code;
   })
   .catch((error: unknown) => {
-    if (error instanceof ScriptError) {
-      console.error(`${error.message}\n\n${USAGE}`);
-      process.exitCode = error.exitCode;
-      return;
-    }
     console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = EXIT_CODE.unexpectedError;
+    process.exitCode = UNEXPECTED_ERROR;
   })
   .finally(() => db.$client.end());

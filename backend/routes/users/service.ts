@@ -1,5 +1,5 @@
 import { Result } from "../../common/returns.ts";
-import { getClientByPath } from "../../repositories/clients.ts";
+import { ClientRepository } from "../../repositories/clients.ts";
 import {
   deleteUsers,
   getUserByClientAndUsername,
@@ -69,7 +69,7 @@ export class UserService {
       return Result.ok(actor.clientId);
     }
 
-    const client = await getClientByPath(clientPath);
+    const client = await ClientRepository.getClientByPath(clientPath);
     if (!client) {
       return Result.fail(UserErrors.ClientNotFound, `clientPath=${clientPath}`);
     }
@@ -133,7 +133,7 @@ export class UserService {
       return Result.ok(user);
     }
 
-    const client = await getClientByPath(clientPath);
+    const client = await ClientRepository.getClientByPath(clientPath);
     if (!client || client.id !== user.clientId) {
       return Result.fail(
         UserErrors.Unauthorized,
@@ -170,7 +170,7 @@ export class UserService {
     const hasTenantCandidate = candidates.some((row) => !row.isMaster);
 
     const client = hasTenantCandidate
-      ? await getClientByPath(clientPath)
+      ? await ClientRepository.getClientByPath(clientPath)
       : null;
 
     const user = await matchLoginUser(
