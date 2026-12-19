@@ -250,7 +250,15 @@ export class UserService {
     return Result.ok({ token, user: toProfile(user) });
   }
 
-  static getProfile(user: User): Result<UserProfile> {
+  static async getProfile(id: number): Promise<Result<UserProfile>> {
+    const user = await UserRepository.getById(id);
+    if (!user) {
+      return Result.fail(
+        UserErrors.Unauthorized,
+        `user ${id} not found or deleted`
+      );
+    }
+
     return Result.ok(toProfile(user));
   }
 

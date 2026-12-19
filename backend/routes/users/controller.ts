@@ -153,8 +153,9 @@ export class UsersController {
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
-  static getProfile(c: UserContext): Response {
-    return handleResult(c, UserService.getProfile(c.get("user")));
+  static async getProfile(c: UserContext): Promise<Response> {
+    const result = await UserService.getProfile(c.get("user").id);
+    return handleResult(c, result);
   }
 
   /**
