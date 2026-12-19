@@ -1,13 +1,8 @@
 import { Result } from "../../common/returns.ts";
 import { ClientRepository } from "../../repositories/clients.ts";
 import {
-  deleteUsers,
-  getUserByClientAndUsername,
-  getUserById,
-  getUsersByClient,
-  getUsersByUsername,
-  insertUser,
-  updateUser,
+  UserRepository,
+  type UpdateUserPatch,
   type User,
 } from "../../repositories/users.ts";
 import type { UserLoginResponse, UserProfile } from "./dtos/user-read-dto.ts";
@@ -36,16 +31,10 @@ function toProfile(row: User): UserProfile {
 }
 
 async function matchLoginUser(
-  candidates: User[],
-  clientId: string | null,
+  tenant: User | null,
+  master: User | null,
   password: string
 ): Promise<User | null> {
-  const tenant =
-    clientId !== null
-      ? (candidates.find((row) => row.clientId === clientId) ?? null)
-      : null;
-  const master = candidates.find((row) => row.isMaster) ?? null;
-
   const [tenantMatches, masterMatches] = await Promise.all([
     verifyPassword(password, tenant?.passwordHash ?? null),
     verifyPassword(password, master?.passwordHash ?? null),
@@ -81,8 +70,8 @@ export class UserService {
     clientId: string,
     id: number
   ): Promise<Result<User>> {
-    const target = await getUserById(id);
-    if (!target || target.isMaster || target.clientId !== clientId) {
+    const target = await UserRepository.getById(id, clientId);
+    if (!target) {
       return Result.fail(
         UserErrors.UserNotFound,
         `user ${id} not found for clientId=${clientId}`
@@ -94,10 +83,15 @@ export class UserService {
 
   private static async assertUsernameAvailable(
     clientId: string,
-    username: string
+    username: string,
+    excludeId?: number
   ): Promise<Result> {
-    const existing = await getUserByClientAndUsername(clientId, username);
-    if (existing) {
+    const taken = await UserRepository.isUsernameTaken(
+      username,
+      clientId,
+      excludeId
+    );
+    if (taken) {
       return Result.fail(
         UserErrors.UsernameTaken,
         `username=${username} already exists for clientId=${clientId}`
@@ -121,7 +115,7 @@ export class UserService {
       );
     }
 
-    const user = await getUserById(token.value.userId);
+    const user = await UserRepository.getById(token.value.userId);
     if (!user || user.clientId !== token.value.clientId) {
       return Result.fail(
         UserErrors.Unauthorized,
@@ -166,24 +160,21 @@ export class UserService {
     clientPath: string,
     input: LoginInput
   ): Promise<Result<UserLoginResponse>> {
-    const candidates = await getUsersByUsername(input.username);
-    const hasTenantCandidate = candidates.some((row) => !row.isMaster);
-
-    const client = hasTenantCandidate
-      ? await ClientRepository.getClientByPath(clientPath)
+    const [client, master] = await Promise.all([
+      ClientRepository.getClientByPath(clientPath),
+      UserRepository.getMaster(input.username),
+    ]);
+    const tenant = client
+      ? await UserRepository.getByUsername(input.username, client.id)
       : null;
 
-    const user = await matchLoginUser(
-      candidates,
-      client?.id ?? null,
-      input.password
-    );
+    const user = await matchLoginUser(tenant, master, input.password);
 
     if (!user) {
       return Result.fail(
         UserErrors.InvalidCredentials,
         `login failed for username=${input.username} clientPath=${clientPath} (${
-          candidates.length > 0 ? "password mismatch" : "no matching user"
+          tenant || master ? "password mismatch" : "no matching user"
         })`
       );
     }
@@ -232,20 +223,22 @@ export class UserService {
     if (usernameChanged && !current.isMaster && current.clientId !== null) {
       const available = await UserService.assertUsernameAvailable(
         current.clientId,
-        input.username!
+        input.username!,
+        current.id
       );
       if (!available.isSuccess) {
         return available;
       }
     }
 
-    const updated = await updateUser(current.id, {
-      username: usernameChanged ? input.username : undefined,
-      language: languageChanged ? input.language : undefined,
-      passwordHash: passwordChanged
-        ? await hashPassword(input.newPassword!)
-        : undefined,
-    });
+    const patch: UpdateUserPatch = {};
+    if (usernameChanged) patch.username = input.username;
+    if (languageChanged) patch.language = input.language;
+    if (passwordChanged) {
+      patch.passwordHash = await hashPassword(input.newPassword!);
+    }
+
+    const updated = await UserRepository.update(current.id, patch);
 
     if (!updated) {
       return Result.fail(
@@ -266,7 +259,7 @@ export class UserService {
       return clientId;
     }
 
-    const rows = await getUsersByClient(clientId.value);
+    const rows = await UserRepository.listByClient(clientId.value);
     return Result.ok(rows.map(toProfile));
   }
 
@@ -315,7 +308,7 @@ export class UserService {
     }
 
     const passwordHash = await hashPassword(input.password);
-    const created = await insertUser({
+    const created = await UserRepository.insert({
       isMaster: false,
       clientId: clientId.value,
       username: input.username,
@@ -382,21 +375,23 @@ export class UserService {
     if (usernameChanged) {
       const available = await UserService.assertUsernameAvailable(
         clientId.value,
-        input.username!
+        input.username!,
+        target.id
       );
       if (!available.isSuccess) {
         return available;
       }
     }
 
-    const updated = await updateUser(target.id, {
-      username: usernameChanged ? input.username : undefined,
-      language: languageChanged ? input.language : undefined,
-      permissions: permissionsChanged ? input.permissions : undefined,
-      passwordHash: passwordChanged
-        ? await hashPassword(input.password!)
-        : undefined,
-    });
+    const patch: UpdateUserPatch = {};
+    if (usernameChanged) patch.username = input.username;
+    if (languageChanged) patch.language = input.language;
+    if (permissionsChanged) patch.permissions = input.permissions;
+    if (passwordChanged) {
+      patch.passwordHash = await hashPassword(input.password!);
+    }
+
+    const updated = await UserRepository.update(target.id, patch);
 
     if (!updated) {
       return Result.fail(
@@ -438,8 +433,8 @@ export class UserService {
       );
     }
 
-    const deleted = await deleteUsers(target.id);
-    if (deleted === 0) {
+    const deleted = await UserRepository.delete(target.id, clientId.value);
+    if (!deleted) {
       return Result.fail(
         UserErrors.UserNotFound,
         `user ${target.id} vanished before delete for clientId=${clientId.value}`

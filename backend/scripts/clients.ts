@@ -2,7 +2,11 @@ import { z } from "zod";
 import { Outcome } from "../common/returns.ts";
 import { db } from "../lib/db.ts";
 import { CLIENT_LIMITS } from "../models/clients.ts";
-import { ClientRepository, type Client } from "../repositories/clients.ts";
+import {
+  ClientRepository,
+  type Client,
+  type UpdateClientPatch,
+} from "../repositories/clients.ts";
 import {
   parseCliCommand,
   type CliFailureReason,
@@ -218,7 +222,7 @@ async function create(
     return Outcome.fail(pathAvailable.error, pathAvailable.cause);
   }
 
-  await ClientRepository.insertClient(id, name, path);
+  await ClientRepository.insert({ id, name, path });
   console.log(`Created "${id}" (path: "${path}")`);
   return Outcome.ok();
 }
@@ -274,12 +278,12 @@ async function edit(
     }
   }
 
-  const patch: { name?: string; id?: string; path?: string } = {};
+  const patch: UpdateClientPatch = {};
   if (name !== undefined) patch.name = name;
   if (newId !== undefined) patch.id = newId;
   if (newPath !== undefined) patch.path = newPath;
 
-  await ClientRepository.updateClient(rawId, patch);
+  await ClientRepository.update(rawId, patch);
   console.log(`Updated "${newId ?? rawId}"`);
   return Outcome.ok();
 }
@@ -292,7 +296,7 @@ async function enable(
     return Outcome.fail(clientResult.error, clientResult.cause);
   }
 
-  await ClientRepository.updateClient(rawId, { isActive: true });
+  await ClientRepository.update(rawId, { isActive: true });
   console.log(`Enabled "${rawId}" (isActive: true)`);
   return Outcome.ok();
 }
@@ -305,7 +309,7 @@ async function disable(
     return Outcome.fail(clientResult.error, clientResult.cause);
   }
 
-  await ClientRepository.updateClient(rawId, { isActive: false });
+  await ClientRepository.update(rawId, { isActive: false });
   console.log(`Disabled "${rawId}" (isActive: false)`);
   return Outcome.ok();
 }

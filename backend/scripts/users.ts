@@ -7,16 +7,7 @@ import {
   USER_PERMISSIONS,
 } from "../models/users.ts";
 import { ClientRepository, type Client } from "../repositories/clients.ts";
-import {
-  deleteUsers,
-  getAllUsers,
-  getMasterUser,
-  getUserByClientAndUsername,
-  getUsersByClient,
-  insertUser,
-  updateUser,
-  type User,
-} from "../repositories/users.ts";
+import { UserRepository, type User } from "../repositories/users.ts";
 import {
   userPasswordSchema,
   userUsernameSchema,
@@ -276,7 +267,7 @@ async function assertScopeAvailable(
   username: string
 ): Promise<void> {
   if (scope === null) {
-    const existing = await getMasterUser();
+    const existing = await UserRepository.getMaster();
     if (existing !== null) {
       throw new ScriptError(
         `A master user ("${existing.username}") already exists. Edit or delete it first.`,
@@ -287,7 +278,7 @@ async function assertScopeAvailable(
     return;
   }
 
-  const existing = await getUserByClientAndUsername(scope, username);
+  const existing = await UserRepository.getByUsername(username, scope);
   if (existing !== null) {
     throw new ScriptError(
       `Client "${scope}" already has a user named "${username}".`,
@@ -310,7 +301,7 @@ async function requireUser(
       );
     }
 
-    const master = await getMasterUser();
+    const master = await UserRepository.getMaster();
     if (master === null) {
       throw new ScriptError(
         `No user for ${formatScope(scope)}`,
@@ -325,7 +316,7 @@ async function requireUser(
 
   if (rawTargetUsername !== undefined) {
     const targetUsername = Validate.username(rawTargetUsername);
-    const user = await getUserByClientAndUsername(scope, targetUsername);
+    const user = await UserRepository.getByUsername(targetUsername, scope);
     if (user === null) {
       throw new ScriptError(
         `No user "${targetUsername}" for client "${scope}"`,
@@ -336,7 +327,7 @@ async function requireUser(
     return user;
   }
 
-  const rows = await getUsersByClient(scope);
+  const rows = await UserRepository.listByClient(scope);
   if (rows.length === 0) {
     throw new ScriptError(
       `No user for ${formatScope(scope)}`,
@@ -367,13 +358,13 @@ async function list(options: {
 
   let rows: User[];
   if (scope === undefined) {
-    rows = await getAllUsers();
+    rows = await UserRepository.listAll();
   } else if (scope === null) {
-    const master = await getMasterUser();
+    const master = await UserRepository.getMaster();
     rows = master ? [master] : [];
   } else {
     await requireClient(scope);
-    rows = await getUsersByClient(scope);
+    rows = await UserRepository.listByClient(scope);
   }
   if (rows.length === 0) {
     console.log(
@@ -414,7 +405,7 @@ async function create(
   await assertScopeAvailable(scope, username);
 
   const passwordHash = await hashPassword(password);
-  const created = await insertUser(
+  const created = await UserRepository.insert(
     scope === null
       ? {
           isMaster: true,
@@ -475,7 +466,7 @@ async function edit(options: {
   const passwordHash =
     password !== undefined ? await hashPassword(password) : undefined;
 
-  await updateUser(current.id, {
+  await UserRepository.update(current.id, {
     username: newUsername,
     passwordHash,
     language,
@@ -504,7 +495,7 @@ async function setPermissions(
   const permissions = Validate.permissions(rawPermissions);
   const current = await requireUser(scope, username);
 
-  await updateUser(current.id, { permissions });
+  await UserRepository.update(current.id, { permissions });
   console.log(
     `Updated permissions for ${formatTarget(scope, current.username)} (id: ${current.id}, permissions: ${formatPermissions(permissions)})`
   );
@@ -518,7 +509,7 @@ async function remove(options: {
   const scope = parseTargetScope(options);
   const current = await requireUser(scope, options.user);
 
-  await deleteUsers(current.id);
+  await UserRepository.delete(current.id);
   console.log(
     `Deleted ${formatTarget(scope, current.username)} (id: ${current.id})`
   );

@@ -4,6 +4,17 @@ import { clients } from "../models/clients.ts";
 
 export type Client = typeof clients.$inferSelect;
 
+export type InsertClientValues = {
+  id: string;
+  name: string;
+  path: string;
+  isActive?: boolean;
+};
+
+export type UpdateClientPatch = Partial<
+  Pick<Client, "id" | "name" | "path" | "isActive">
+>;
+
 export class ClientRepository {
   static async getAllClients(): Promise<Client[]> {
     return db.select().from(clients).orderBy(asc(clients.id));
@@ -27,22 +38,21 @@ export class ClientRepository {
     return row ?? null;
   }
 
-  static async insertClient(
-    id: string,
-    name: string,
-    path: string
-  ): Promise<void> {
-    await db.insert(clients).values({ id, name, path });
+  static async insert(values: InsertClientValues): Promise<Client> {
+    const [row] = await db.insert(clients).values(values).returning();
+    return row;
   }
 
-  static async updateClient(
+  static async update(
     currentId: string,
-    patch: { name?: string; id?: string; path?: string; isActive?: boolean }
-  ): Promise<void> {
-    await db
+    patch: UpdateClientPatch
+  ): Promise<Client | null> {
+    const [row] = await db
       .update(clients)
       .set({ ...patch, updatedAt: new Date() })
-      .where(eq(clients.id, currentId));
+      .where(eq(clients.id, currentId))
+      .returning();
+    return row ?? null;
   }
 
   static async deleteClient(id: string): Promise<void> {
