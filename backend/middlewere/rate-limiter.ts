@@ -3,7 +3,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import { rateLimiter } from "hono-rate-limiter";
 import { handleResult } from "../common/http.ts";
 import { GLOBAL_ERRORS } from "../common/types/global-errors.ts";
-import { Result } from "../common/return.ts";
+import { Result } from "../common/returns.ts";
 import { env } from "../lib/env.ts";
 
 function hasIncoming(value: unknown): value is { incoming: unknown } {

@@ -1,4 +1,4 @@
-import type { AppError } from "../../common/return.ts";
+import type { AppError } from "../../common/returns.ts";
 import type { FieldErrorMap } from "../../common/validation.ts";
 
 export const UserErrors = {

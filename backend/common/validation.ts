@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { Result, type AppError } from "./return.ts";
+import { Result, type AppError } from "./returns.ts";
 
 export type FieldErrorMap = Record<string, Record<string, AppError>>;
 

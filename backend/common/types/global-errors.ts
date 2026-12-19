@@ -1,4 +1,4 @@
-import type { AppError } from "../return.ts";
+import type { AppError } from "../returns.ts";
 
 export const GLOBAL_ERRORS = {
   NotFound: { type: "NotFound", code: "GLOBAL_NOT_FOUND" },

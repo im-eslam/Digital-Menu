@@ -1,17 +1,13 @@
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
-import { ScriptError } from "./error-shape.ts";
+import { Outcome } from "../../common/returns.ts";
 
 export interface CommandSpec {
   readonly args: number;
   readonly options: ParseArgsOptionsConfig;
 }
 
-export interface CliParseExitCodes {
-  readonly noCommand: number;
-  readonly invalidOptions: number;
-  readonly unknownCommand: number;
-  readonly wrongArguments: number;
-}
+export type CliFailureReason =
+  "no_command" | "invalid_options" | "unknown_command" | "wrong_arguments";
 
 export interface ParsedCommand {
   readonly command: string;
@@ -20,30 +16,23 @@ export interface ParsedCommand {
 }
 
 export function parseCliCommand(
-  commands: Record<string, CommandSpec>,
-  exitCodes: CliParseExitCodes
-): ParsedCommand {
+  commands: Record<string, CommandSpec>
+): Outcome<ParsedCommand, CliFailureReason> {
   const [commandName, ...rest] = process.argv.slice(2);
 
   if (!commandName) {
-    throw new ScriptError("No command given", exitCodes.noCommand);
+    return Outcome.fail("no_command", "no command given");
   }
 
   if (commandName.startsWith("-")) {
-    throw new ScriptError(
-      `Unknown option "${commandName}"`,
-      exitCodes.invalidOptions
-    );
+    return Outcome.fail("invalid_options", `unknown option "${commandName}"`);
   }
 
   const command = Object.hasOwn(commands, commandName)
     ? commands[commandName]
     : undefined;
   if (!command) {
-    throw new ScriptError(
-      `Unknown command "${commandName}"`,
-      exitCodes.unknownCommand
-    );
+    return Outcome.fail("unknown_command", `unknown command "${commandName}"`);
   }
 
   let parsed;
@@ -54,23 +43,19 @@ export function parseCliCommand(
       options: command.options,
     });
   } catch (error) {
-    throw new ScriptError(
-      error instanceof Error ? error.message : String(error),
-      exitCodes.invalidOptions,
-      error
-    );
+    return Outcome.fail("invalid_options", error);
   }
 
   if (parsed.positionals.length !== command.args) {
-    throw new ScriptError(
-      `Wrong number of arguments for "${commandName}"`,
-      exitCodes.wrongArguments
+    return Outcome.fail(
+      "wrong_arguments",
+      `wrong number of arguments for "${commandName}"`
     );
   }
 
-  return {
+  return Outcome.ok({
     command: commandName,
     positionals: parsed.positionals,
     values: parsed.values as ParsedCommand["values"],
-  };
+  });
 }

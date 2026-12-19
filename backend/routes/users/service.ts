@@ -1,4 +1,4 @@
-import { Result } from "../../common/return.ts";
+import { Result } from "../../common/returns.ts";
 import { getClientByPath } from "../../repositories/clients.ts";
 import {
   deleteUsers,
