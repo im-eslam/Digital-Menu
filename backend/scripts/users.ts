@@ -253,7 +253,7 @@ function formatPermissions(permissions: number): string {
 }
 
 async function requireClient(clientId: string): Promise<Client> {
-  const client = await ClientRepository.getClientById(clientId);
+  const client = await ClientRepository.getById(clientId);
   if (client === null) {
     throw new ScriptError(`No client "${clientId}"`, EXIT_CODE.clientNotFound, {
       clientId,

@@ -16,11 +16,11 @@ export type UpdateClientPatch = Partial<
 >;
 
 export class ClientRepository {
-  static async getAllClients(): Promise<Client[]> {
+  static async listAll(): Promise<Client[]> {
     return db.select().from(clients).orderBy(asc(clients.id));
   }
 
-  static async getClientById(id: string): Promise<Client | null> {
+  static async getById(id: string): Promise<Client | null> {
     const [row] = await db
       .select()
       .from(clients)
@@ -29,7 +29,7 @@ export class ClientRepository {
     return row ?? null;
   }
 
-  static async getClientByPath(path: string): Promise<Client | null> {
+  static async getByPath(path: string): Promise<Client | null> {
     const [row] = await db
       .select()
       .from(clients)
@@ -55,7 +55,7 @@ export class ClientRepository {
     return row ?? null;
   }
 
-  static async deleteClient(id: string): Promise<void> {
+  static async delete(id: string): Promise<void> {
     await db.delete(clients).where(eq(clients.id, id));
   }
 }

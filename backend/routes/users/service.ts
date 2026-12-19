@@ -30,19 +30,6 @@ function toProfile(row: User): UserProfile {
   };
 }
 
-async function matchLoginUser(
-  tenant: User | null,
-  master: User | null,
-  password: string
-): Promise<User | null> {
-  const [tenantMatches, masterMatches] = await Promise.all([
-    verifyPassword(password, tenant?.passwordHash ?? null),
-    verifyPassword(password, master?.passwordHash ?? null),
-  ]);
-
-  return tenantMatches ? tenant : masterMatches ? master : null;
-}
-
 async function resolveTargetClientId(
   actor: User,
   clientPath: string
@@ -57,7 +44,7 @@ async function resolveTargetClientId(
     return Result.ok(actor.clientId);
   }
 
-  const client = await ClientRepository.getClientByPath(clientPath);
+  const client = await ClientRepository.getByPath(clientPath);
   if (!client) {
     return Result.fail(UserErrors.ClientNotFound, `clientPath=${clientPath}`);
   }
@@ -187,7 +174,7 @@ export class UserService {
       );
     }
 
-    const client = await ClientRepository.getClientByPath(clientPath);
+    const client = await ClientRepository.getByPath(clientPath);
     if (!client || client.id !== user.clientId) {
       return Result.fail(
         UserErrors.Unauthorized,
@@ -220,16 +207,23 @@ export class UserService {
     clientPath: string,
     input: LoginInput
   ): Promise<Result<UserLoginResponse>> {
-    const [client, master] = await Promise.all([
-      ClientRepository.getClientByPath(clientPath),
-      UserRepository.getMaster(input.username),
+    const [client, masterRow] = await Promise.all([
+      ClientRepository.getByPath(clientPath),
+      UserRepository.getMaster(),
     ]);
+
+    const master = masterRow?.username === input.username ? masterRow : null;
     const tenant = client
       ? await UserRepository.getByUsername(input.username, client.id)
       : null;
 
-    const user = await matchLoginUser(tenant, master, input.password);
+    const [tenantMatches, masterMatches] = await Promise.all([
+      verifyPassword(input.password, tenant?.passwordHash ?? null),
+      verifyPassword(input.password, master?.passwordHash ?? null),
+    ]);
 
+    const user = tenantMatches ? tenant : masterMatches ? master : null;
+    
     if (!user) {
       return Result.fail(
         UserErrors.InvalidCredentials,

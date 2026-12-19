@@ -65,17 +65,12 @@ export class UserRepository {
     return row ?? null;
   }
 
-  static async getMaster(username?: string): Promise<User | null> {
-    const where =
-      username !== undefined
-        ? and(
-            eq(users.isMaster, true),
-            isNull(users.clientId),
-            eq(users.username, username)
-          )
-        : and(eq(users.isMaster, true), isNull(users.clientId));
-
-    const [row] = await db.select().from(users).where(where).limit(1);
+  static async getMaster(): Promise<User | null> {
+    const [row] = await db
+      .select()
+      .from(users)
+      .where(and(eq(users.isMaster, true), isNull(users.clientId)))
+      .limit(1);
     return row ?? null;
   }
 

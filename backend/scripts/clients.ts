@@ -155,7 +155,7 @@ class Validate {
 async function assertIdAvailable(
   id: string
 ): Promise<Outcome<void, ClientsFailureReason>> {
-  if ((await ClientRepository.getClientById(id)) !== null) {
+  if ((await ClientRepository.getById(id)) !== null) {
     return Outcome.fail("duplicate_id", `ID "${id}" is already taken`);
   }
   return Outcome.ok();
@@ -164,7 +164,7 @@ async function assertIdAvailable(
 async function assertPathAvailable(
   path: string
 ): Promise<Outcome<void, ClientsFailureReason>> {
-  if ((await ClientRepository.getClientByPath(path)) !== null) {
+  if ((await ClientRepository.getByPath(path)) !== null) {
     return Outcome.fail("duplicate_path", `Path "${path}" is already taken`);
   }
   return Outcome.ok();
@@ -173,7 +173,7 @@ async function assertPathAvailable(
 async function requireClient(
   id: string
 ): Promise<Outcome<Client, ClientsFailureReason>> {
-  const client = await ClientRepository.getClientById(id);
+  const client = await ClientRepository.getById(id);
   if (client === null) {
     return Outcome.fail("client_not_found", `No client "${id}"`);
   }
@@ -181,7 +181,7 @@ async function requireClient(
 }
 
 async function list(): Promise<void> {
-  const rows = await ClientRepository.getAllClients();
+  const rows = await ClientRepository.listAll();
 
   if (rows.length === 0) {
     console.log("No clients yet. Create one with: create <id> <path> <name>");
@@ -322,7 +322,7 @@ async function remove(
     return Outcome.fail(clientResult.error, clientResult.cause);
   }
 
-  await ClientRepository.deleteClient(rawId);
+  await ClientRepository.delete(rawId);
   console.log(`Deleted "${rawId}" and all of its data`);
   return Outcome.ok();
 }
