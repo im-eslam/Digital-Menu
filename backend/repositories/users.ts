@@ -104,6 +104,28 @@ export class UserRepository {
     return row !== undefined;
   }
 
+  static async isUsernameTakenByAnyTenant(
+    username: string,
+    excludeId?: number
+  ): Promise<boolean> {
+    const conditions = [
+      eq(users.username, username),
+      eq(users.isMaster, false),
+    ];
+    if (excludeId !== undefined) {
+      conditions.push(ne(users.id, excludeId));
+    }
+
+    const where = and(...conditions);
+
+    const [row] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(where)
+      .limit(1);
+    return row !== undefined;
+  }
+
   static async insert(values: InsertUserValues): Promise<User> {
     const [row] = await db.insert(users).values(values).returning();
     return row;

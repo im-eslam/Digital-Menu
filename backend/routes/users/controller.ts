@@ -9,6 +9,7 @@ import {
 } from "../auth/controller.ts";
 import {
   createUserInputSchema,
+  updateProfileInputSchema,
   updateUserInputSchema,
   userIdParamSchema,
 } from "./dtos/user-write-dto.ts";
@@ -91,7 +92,7 @@ export class UsersController {
     }
 
     const parsed = parseInput(
-      updateUserInputSchema,
+      updateProfileInputSchema,
       body.value,
       USER_FIELD_ERROR_MAP,
       UserFieldErrors.InvalidInput
@@ -178,7 +179,7 @@ export class UsersController {
   /**
    * @name PATCH /api/:clientPath/admin/users/:id
    * @returns {Response} 200 - UserProfile
-   * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "PERMISSIONS_INVALID" | "INVALID_INPUT" }
+   * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "CURRENT_PASSWORD_REQUIRED" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "PERMISSIONS_INVALID" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "USER_NOT_FOUND" }

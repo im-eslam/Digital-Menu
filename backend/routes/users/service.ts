@@ -10,6 +10,7 @@ import { AuthService } from "../auth/service.ts";
 import type { UserProfile } from "./dtos/user-read-dto.ts";
 import type {
   CreateUserInput,
+  UpdateProfileInput,
   UpdateUserInput,
 } from "./dtos/user-write-dto.ts";
 import { UserErrors, UserFieldErrors } from "./errors.ts";
@@ -61,18 +62,21 @@ async function getClientUser(
 }
 
 async function assertUsernameAvailable(
-  clientId: string,
+  clientId: string | null,
   username: string,
   excludeId?: number
 ): Promise<Result<void>> {
-  const taken = await UserRepository.isUsernameTaken(username, clientId, {
-    excludeId,
-    includeMaster: true,
-  });
+  const taken =
+    clientId === null
+      ? await UserRepository.isUsernameTakenByAnyTenant(username, excludeId)
+      : await UserRepository.isUsernameTaken(username, clientId, {
+          excludeId,
+          includeMaster: true,
+        });
   if (taken) {
     return Result.fail(
       UserErrors.UsernameTaken,
-      `username=${username} is unavailable for clientId=${clientId}`
+      `username=${username} is unavailable for clientId=${clientId ?? "null"}`
     );
   }
 
@@ -145,16 +149,26 @@ export class UsersService {
 
   static async updateUser(
     actor: User,
+    input: UpdateProfileInput
+  ): Promise<Result<UserProfile>>;
+  static async updateUser(
+    actor: User,
     input: UpdateUserInput,
+    target: { clientId: string; id: number }
+  ): Promise<Result<UserProfile>>;
+  static async updateUser(
+    actor: User,
+    input: UpdateProfileInput | UpdateUserInput,
     target?: { clientId: string; id: number }
   ): Promise<Result<UserProfile>> {
     const isSelf = target === undefined;
+    const permissions = "permissions" in input ? input.permissions : undefined;
 
     // 1. Resolve target user & check authorization
     let current: User;
 
     if (isSelf) {
-      if (input.permissions !== undefined) {
+      if (permissions !== undefined) {
         return Result.fail(
           UserFieldErrors.InvalidInput,
           `user ${actor.id} cannot modify permissions via profile update`
@@ -178,11 +192,8 @@ export class UsersService {
         return modifyCheck;
       }
 
-      if (input.permissions !== undefined) {
-        const grantCheck = AuthService.authorizePermission(
-          actor,
-          input.permissions
-        );
+      if (permissions !== undefined) {
+        const grantCheck = AuthService.authorizePermission(actor, permissions);
         if (!grantCheck.isSuccess) {
           return grantCheck;
         }
@@ -193,7 +204,7 @@ export class UsersService {
     const patch = diffUserFields(current, {
       username: input.username,
       language: input.language,
-      permissions: input.permissions,
+      permissions,
     });
     if (Object.keys(patch).length === 0 && input.password === undefined) {
       return Result.ok(toProfile(current));
@@ -220,8 +231,8 @@ export class UsersService {
       }
     }
 
-    // 4. Enforce username availability for tenant users
-    if (patch.username !== undefined && current.clientId !== null) {
+    // 4. Enforce username availability
+    if (patch.username !== undefined) {
       const available = await assertUsernameAvailable(
         current.clientId,
         patch.username,

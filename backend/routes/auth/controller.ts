@@ -51,6 +51,11 @@ export class AuthController {
     return router;
   }
 
+  /**
+   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
+   */
   static readonly requireAuth = createMiddleware<AuthContextEnv>(
     async (c, next) => {
       const result = await AuthService.authenticate(
@@ -67,6 +72,10 @@ export class AuthController {
     }
   );
 
+  /**
+   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+   */
   static readonly requireUser = createMiddleware<AuthUserContextEnv>(
     async (c, next) => {
       const result = await AuthService.authenticate(
