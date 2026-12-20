@@ -42,24 +42,6 @@ export class UserRepository {
     return row ?? null;
   }
 
-  static async getTenantById(
-    id: number,
-    clientId: string
-  ): Promise<User | null> {
-    const [row] = await db
-      .select()
-      .from(users)
-      .where(
-        and(
-          eq(users.id, id),
-          eq(users.clientId, clientId),
-          eq(users.isMaster, false)
-        )
-      )
-      .limit(1);
-    return row ?? null;
-  }
-
   static async getByUsername(
     username: string,
     clientId: string,

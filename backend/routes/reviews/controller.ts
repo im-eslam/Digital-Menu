@@ -4,7 +4,7 @@ import { Result } from "../../common/returns.ts";
 import { parseInput } from "../../common/validation.ts";
 import { rateLimit } from "../../middlewere/rate-limiter.ts";
 import { USER_PERMISSIONS } from "../../models/users.ts";
-import { UsersController } from "../users/controller.ts";
+import { AuthController } from "../auth/controller.ts";
 import {
   createReviewInputSchema,
   deleteReviewsInputSchema,
@@ -27,26 +27,26 @@ export class ReviewsController {
     );
     router.get(
       "/:clientPath/admin/reviews",
-      UsersController.requireAuth,
-      UsersController.requirePermission(USER_PERMISSIONS.reviews),
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.reviews),
       ReviewsController.list
     );
     router.get(
       "/:clientPath/admin/reviews/:id",
-      UsersController.requireAuth,
-      UsersController.requirePermission(USER_PERMISSIONS.reviews),
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.reviews),
       ReviewsController.getById
     );
     router.post(
       "/:clientPath/admin/reviews/delete",
-      UsersController.requireAuth,
-      UsersController.requirePermission(USER_PERMISSIONS.reviews),
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.reviews),
       ReviewsController.deleteByIds
     );
     router.post(
       "/:clientPath/admin/reviews/delete-all",
-      UsersController.requireAuth,
-      UsersController.requirePermission(USER_PERMISSIONS.reviews),
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.reviews),
       ReviewsController.deleteAll
     );
     return router;

@@ -8,6 +8,7 @@ import { GLOBAL_ERRORS } from "./common/types/global-errors.ts";
 import { Result } from "./common/returns.ts";
 import { env } from "./lib/env.ts";
 import { limitBody } from "./middlewere/body-limit.ts";
+import { AuthController } from "./routes/auth/controller.ts";
 import { DatabaseController } from "./routes/database/controller.ts";
 import { ReviewsController } from "./routes/reviews/controller.ts";
 import { UsersController } from "./routes/users/controller.ts";
@@ -34,6 +35,7 @@ app.use("/api/*", limitBody(1 * 1024 * 1024));
 app.use("/api/:clientPath/admin/reviews", compress());
 
 app.route("/api", DatabaseController.routes());
+app.route("/api", AuthController.routes());
 app.route("/api", UsersController.routes());
 app.route("/api", ReviewsController.routes());
 

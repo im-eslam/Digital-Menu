@@ -38,11 +38,6 @@ export const userIdParamSchema = z.object({
     ),
 });
 
-export const loginInputSchema = z.object({
-  username: userUsernameSchema,
-  password: z.string().min(1).max(USER_LIMITS.password.max),
-});
-
 export const createUserInputSchema = z.object({
   username: userUsernameSchema,
   password: userPasswordSchema,
@@ -66,7 +61,6 @@ export const updateUserInputSchema = z
       input.permissions !== undefined
   );
 
-export type LoginInput = z.infer<typeof loginInputSchema>;
 export type CreateUserInput = z.infer<typeof createUserInputSchema>;
 export type UpdateUserInput = z.infer<typeof updateUserInputSchema>;
 export type UserIdParam = z.infer<typeof userIdParamSchema>;

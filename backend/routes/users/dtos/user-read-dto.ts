@@ -5,8 +5,3 @@ export interface UserProfile {
   readonly isMaster: boolean;
   readonly permissions: number;
 }
-
-export interface UserLoginResponse {
-  readonly token: string;
-  readonly user: UserProfile;
-}

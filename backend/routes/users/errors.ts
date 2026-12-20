@@ -2,29 +2,16 @@ import type { AppError } from "../../common/returns.ts";
 import type { FieldErrorMap } from "../../common/validation.ts";
 
 export const UserErrors = {
-  Unauthorized: { type: "Unauthorized", code: "UNAUTHORIZED" },
-  TokenExpired: { type: "Unauthorized", code: "TOKEN_EXPIRED" },
-  InvalidCredentials: { type: "Unauthorized", code: "INVALID_CREDENTIALS" },
   InvalidCurrentPassword: {
     type: "Unauthorized",
     code: "INVALID_CURRENT_PASSWORD",
   },
 
-  ClientInactive: { type: "Forbidden", code: "CLIENT_INACTIVE" },
-  InsufficientPermissions: {
-    type: "Forbidden",
-    code: "INSUFFICIENT_PERMISSIONS",
-  },
-  PermissionEscalation: {
-    type: "Forbidden",
-    code: "PERMISSION_ESCALATION",
-  },
   CannotDeleteSelf: {
     type: "Forbidden",
     code: "CANNOT_DELETE_SELF",
   },
 
-  ClientNotFound: { type: "NotFound", code: "CLIENT_NOT_FOUND" },
   UserNotFound: { type: "NotFound", code: "USER_NOT_FOUND" },
 
   UsernameTaken: { type: "Conflict", code: "USERNAME_TAKEN" },

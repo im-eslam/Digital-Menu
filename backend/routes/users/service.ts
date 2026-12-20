@@ -1,29 +1,20 @@
 import { Result } from "../../common/returns.ts";
 import { hashPassword, verifyPassword } from "../../lib/password.ts";
 import {
-  authenticateToken,
-  issueToken,
-  type TokenPayload,
-} from "../../lib/token.ts";
-import { ClientRepository, type Client } from "../../repositories/clients.ts";
-import {
   UserRepository,
   type UpdateUserPatch,
   type User,
 } from "../../repositories/users.ts";
-import type { UserLoginResponse, UserProfile } from "./dtos/user-read-dto.ts";
+import { AuthErrors } from "../auth/errors.ts";
+import { AuthService } from "../auth/service.ts";
+import type { UserProfile } from "./dtos/user-read-dto.ts";
 import type {
   CreateUserInput,
-  LoginInput,
   UpdateUserInput,
 } from "./dtos/user-write-dto.ts";
 import { UserErrors, UserFieldErrors } from "./errors.ts";
 
-// #region Shared helpers
-function hasNeededPermissions(user: User, required: number): boolean {
-  return user.isMaster || (user.permissions & required) === required;
-}
-
+// #region Helpers
 function toProfile(row: User): UserProfile {
   return {
     id: row.id,
@@ -53,91 +44,13 @@ function diffUserFields(
   }
   return patch;
 }
-// #endregion
 
-// #region Authenticate / Login
-async function decodeToken(
-  authorizationHeader: string | undefined
-): Promise<Result<TokenPayload>> {
-  const token = await authenticateToken(authorizationHeader);
-  if (!token.isSuccess) {
-    return Result.fail(
-      token.error === "expired"
-        ? UserErrors.TokenExpired
-        : UserErrors.Unauthorized,
-      token.cause
-    );
-  }
-
-  return Result.ok(token.value);
-}
-
-async function loadTokenUser(userId: number): Promise<Result<User>> {
-  const user = await UserRepository.getById(userId);
-  if (!user) {
-    return Result.fail(
-      UserErrors.Unauthorized,
-      `user ${userId} not found or deleted`
-    );
-  }
-
-  return Result.ok(user);
-}
-
-async function verifyTenantScope(
-  user: User,
-  token: TokenPayload,
-  clientPath: string
-): Promise<Result<void>> {
-  if (user.clientId !== token.clientId) {
-    return Result.fail(
-      UserErrors.Unauthorized,
-      `scope mismatch: user ${user.id} clientId=${user.clientId} token clientId=${token.clientId ?? "null"}`
-    );
-  }
-
-  const client = await ClientRepository.getByPath(clientPath);
-  if (!client || client.id !== user.clientId) {
-    return Result.fail(
-      UserErrors.Unauthorized,
-      `scope mismatch: token clientId=${user.clientId} path=${clientPath} (resolved=${client?.id ?? "null"})`
-    );
-  }
-
-  if (!client.isActive) {
-    return Result.fail(
-      UserErrors.ClientInactive,
-      `client ${user.clientId} inactive`
-    );
-  }
-
-  return Result.ok();
-}
-
-async function resolveLoginCandidate(
-  username: string,
-  client: Client | null,
-  master: User | null
-): Promise<User | null> {
-  if (master !== null && master.username === username) {
-    return master;
-  }
-
-  if (client !== null) {
-    return UserRepository.getByUsername(username, client.id);
-  }
-
-  return null;
-}
-// #endregion
-
-// #region Tenant resolution
 async function getClientUser(
   clientId: string,
   id: number
 ): Promise<Result<User>> {
-  const target = await UserRepository.getTenantById(id, clientId);
-  if (!target) {
+  const target = await UserRepository.getById(id);
+  if (!target || target.clientId !== clientId || target.isMaster) {
     return Result.fail(
       UserErrors.UserNotFound,
       `user ${id} not found for clientId=${clientId}`
@@ -146,9 +59,7 @@ async function getClientUser(
 
   return Result.ok(target);
 }
-// #endregion
 
-// #region Username & permission guards
 async function assertUsernameAvailable(
   clientId: string,
   username: string,
@@ -167,132 +78,14 @@ async function assertUsernameAvailable(
 
   return Result.ok();
 }
-
-function assertNoPermissionEscalation(
-  actor: User,
-  requiredPermissions: number,
-  action: string
-): Result<void> {
-  if (!hasNeededPermissions(actor, requiredPermissions)) {
-    return Result.fail(
-      UserErrors.PermissionEscalation,
-      `user ${actor.id} (permissions=${actor.permissions}) cannot ${action}`
-    );
-  }
-
-  return Result.ok();
-}
-
-function assertCanGrantPermissions(
-  actor: User,
-  permissions: number
-): Result<void> {
-  return assertNoPermissionEscalation(
-    actor,
-    permissions,
-    `grant permissions=${permissions}`
-  );
-}
 // #endregion
 
-export class UserService {
-  static async authenticate(
-    authorizationHeader: string | undefined,
-    clientPath: string
-  ): Promise<Result<User>> {
-    const token = await decodeToken(authorizationHeader);
-    if (!token.isSuccess) {
-      return token;
-    }
-
-    const user = await loadTokenUser(token.value.userId);
-    if (!user.isSuccess) {
-      return user;
-    }
-
-    if (user.value.isMaster) {
-      return Result.ok(user.value);
-    }
-
-    const scope = await verifyTenantScope(user.value, token.value, clientPath);
-    if (!scope.isSuccess) {
-      return scope;
-    }
-
-    return Result.ok(user.value);
-  }
-
-  static authorizePermission(user: User, flag: number): Result<void> {
-    if (!hasNeededPermissions(user, flag)) {
-      return Result.fail(
-        UserErrors.InsufficientPermissions,
-        `user ${user.id} (clientId=${user.clientId}, permissions=${user.permissions}) lacks permission flag ${flag}`
-      );
-    }
-
-    return Result.ok();
-  }
-
-  static async resolveTargetClientId(
-    user: User,
-    clientPath: string
-  ): Promise<Result<string>> {
-    if (user.clientId !== null) {
-      return Result.ok(user.clientId);
-    }
-
-    const client = await ClientRepository.getByPath(clientPath);
-    if (!client) {
-      return Result.fail(UserErrors.ClientNotFound, `clientPath=${clientPath}`);
-    }
-
-    return Result.ok(client.id);
-  }
-
-  static async login(
-    clientPath: string,
-    input: LoginInput
-  ): Promise<Result<UserLoginResponse>> {
-    const [client, master] = await Promise.all([
-      ClientRepository.getByPath(clientPath),
-      UserRepository.getMaster(),
-    ]);
-
-    const candidate = await resolveLoginCandidate(
-      input.username,
-      client,
-      master
-    );
-
-    const passwordMatches = await verifyPassword(
-      input.password,
-      candidate?.passwordHash ?? null
-    );
-    if (!candidate || !passwordMatches) {
-      return Result.fail(
-        UserErrors.InvalidCredentials,
-        `login failed for username=${input.username} clientPath=${clientPath} (${
-          candidate ? "password mismatch" : "no matching user"
-        })`
-      );
-    }
-
-    if (!candidate.isMaster && !client?.isActive) {
-      return Result.fail(
-        UserErrors.ClientInactive,
-        `client ${candidate.clientId} inactive`
-      );
-    }
-
-    const token = await issueToken(candidate.id, candidate.clientId);
-    return Result.ok({ token, user: toProfile(candidate) });
-  }
-
+export class UsersService {
   static async getUser(id: number): Promise<Result<UserProfile>> {
     const user = await UserRepository.getById(id);
     if (!user) {
       return Result.fail(
-        UserErrors.Unauthorized,
+        AuthErrors.Unauthorized,
         `user ${id} not found or deleted`
       );
     }
@@ -324,7 +117,10 @@ export class UserService {
     clientId: string,
     input: CreateUserInput
   ): Promise<Result<UserProfile>> {
-    const grantCheck = assertCanGrantPermissions(actor, input.permissions);
+    const grantCheck = AuthService.authorizePermission(
+      actor,
+      input.permissions
+    );
     if (!grantCheck.isSuccess) {
       return grantCheck;
     }
@@ -374,17 +170,19 @@ export class UserService {
 
       current = resolved.value;
 
-      const modifyCheck = assertNoPermissionEscalation(
+      const modifyCheck = AuthService.authorizePermission(
         actor,
-        current.permissions,
-        `modify user ${current.id} (permissions=${current.permissions})`
+        current.permissions
       );
       if (!modifyCheck.isSuccess) {
         return modifyCheck;
       }
 
       if (input.permissions !== undefined) {
-        const grantCheck = assertCanGrantPermissions(actor, input.permissions);
+        const grantCheck = AuthService.authorizePermission(
+          actor,
+          input.permissions
+        );
         if (!grantCheck.isSuccess) {
           return grantCheck;
         }
@@ -442,7 +240,7 @@ export class UserService {
     const updated = await UserRepository.update(current.id, patch);
     if (!updated) {
       return Result.fail(
-        isSelf ? UserErrors.Unauthorized : UserErrors.UserNotFound,
+        isSelf ? AuthErrors.Unauthorized : UserErrors.UserNotFound,
         isSelf
           ? `user ${current.id} (clientId=${current.clientId ?? "null"}) vanished before update`
           : `user ${current.id} vanished before update for clientId=${current.clientId}`
@@ -470,10 +268,9 @@ export class UserService {
       );
     }
 
-    const deleteCheck = assertNoPermissionEscalation(
+    const deleteCheck = AuthService.authorizePermission(
       actor,
-      target.permissions,
-      `delete user ${target.id} (permissions=${target.permissions})`
+      target.permissions
     );
     if (!deleteCheck.isSuccess) {
       return deleteCheck;

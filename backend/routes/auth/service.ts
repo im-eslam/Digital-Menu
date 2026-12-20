@@ -1,0 +1,137 @@
+import { Result } from "../../common/returns.ts";
+import { verifyPassword } from "../../lib/password.ts";
+import { authenticateToken, issueToken } from "../../lib/token.ts";
+import { ClientRepository } from "../../repositories/clients.ts";
+import { UserRepository, type User } from "../../repositories/users.ts";
+import type { UserProfile } from "../users/dtos/user-read-dto.ts";
+import type { UserLoginResponse } from "./dtos/auth-read-dto.ts";
+import type { LoginInput } from "./dtos/auth-write-dto.ts";
+import { AuthErrors } from "./errors.ts";
+
+function hasPermissions(user: User, required: number): boolean {
+  return user.isMaster || (user.permissions & required) === required;
+}
+
+function toProfile(row: User): UserProfile {
+  return {
+    id: row.id,
+    username: row.username,
+    language: row.language,
+    isMaster: row.isMaster,
+    permissions: row.permissions,
+  };
+}
+
+export class AuthService {
+  static async authenticate(
+    authorizationHeader: string | undefined,
+    clientPath: string
+  ): Promise<Result<{ user: User; clientId: string }>> {
+    const token = await authenticateToken(authorizationHeader);
+    if (!token.isSuccess) {
+      return Result.fail(
+        token.error === "expired"
+          ? AuthErrors.TokenExpired
+          : AuthErrors.Unauthorized,
+        token.cause
+      );
+    }
+
+    const [user, client] = await Promise.all([
+      UserRepository.getById(token.value.userId),
+      ClientRepository.getByPath(clientPath),
+    ]);
+
+    if (!user) {
+      return Result.fail(
+        AuthErrors.Unauthorized,
+        `user ${token.value.userId} not found or deleted`
+      );
+    }
+
+    if (user.isMaster) {
+      if (!client) {
+        return Result.fail(
+          AuthErrors.ClientNotFound,
+          `clientPath=${clientPath}`
+        );
+      }
+
+      return Result.ok({ user, clientId: client.id });
+    }
+
+    if (user.clientId !== token.value.clientId) {
+      return Result.fail(
+        AuthErrors.Unauthorized,
+        `scope mismatch: user ${user.id} clientId=${user.clientId} token clientId=${token.value.clientId ?? "null"}`
+      );
+    }
+
+    if (!client || client.id !== user.clientId) {
+      return Result.fail(
+        AuthErrors.Unauthorized,
+        `scope mismatch: token clientId=${user.clientId} path=${clientPath} (resolved=${client?.id ?? "null"})`
+      );
+    }
+
+    if (!client.isActive) {
+      return Result.fail(
+        AuthErrors.ClientInactive,
+        `client ${user.clientId} inactive`
+      );
+    }
+
+    return Result.ok({ user, clientId: client.id });
+  }
+
+  static authorizePermission(user: User, required: number): Result<void> {
+    if (!hasPermissions(user, required)) {
+      return Result.fail(
+        AuthErrors.InsufficientPermissions,
+        `user ${user.id} (clientId=${user.clientId}, permissions=${user.permissions}) lacks permissions ${required}`
+      );
+    }
+
+    return Result.ok();
+  }
+
+  static async login(
+    clientPath: string,
+    input: LoginInput
+  ): Promise<Result<UserLoginResponse>> {
+    const [client, master] = await Promise.all([
+      ClientRepository.getByPath(clientPath),
+      UserRepository.getMaster(),
+    ]);
+
+    let candidate: User | null = null;
+    if (master !== null && master.username === input.username) {
+      candidate = master;
+    } else if (client !== null) {
+      candidate = await UserRepository.getByUsername(input.username, client.id);
+    }
+
+    const passwordMatches = await verifyPassword(
+      input.password,
+      candidate?.passwordHash ?? null
+    );
+    if (!candidate || !passwordMatches) {
+      return Result.fail(
+        AuthErrors.InvalidCredentials,
+        `login failed for username=${input.username} clientPath=${clientPath} (${
+          candidate ? "password mismatch" : "no matching user"
+        })`
+      );
+    }
+
+    if (!candidate.isMaster && !client?.isActive) {
+      return Result.fail(
+        AuthErrors.ClientInactive,
+        `client ${candidate.clientId} inactive`
+      );
+    }
+
+    const token = await issueToken(candidate.id, candidate.clientId);
+    return Result.ok({ token, user: toProfile(candidate) });
+  }
+}
