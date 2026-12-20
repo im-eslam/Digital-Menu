@@ -21,12 +21,22 @@ type UserContextEnv = {
   };
 };
 
+type ManagedUserContextEnv = {
+  Variables: UserContextEnv["Variables"] & {
+    clientId: string;
+  };
+};
+
 type UserContext = Context<UserContextEnv, "/:clientPath/*">;
-type UserItemContext = Context<UserContextEnv, "/:clientPath/admin/users/:id">;
+type ManagedUserContext = Context<ManagedUserContextEnv, "/:clientPath/*">;
+type ManagedUserItemContext = Context<
+  ManagedUserContextEnv,
+  "/:clientPath/admin/users/:id"
+>;
 
 export class UsersController {
-  static routes(): Hono<UserContextEnv> {
-    const router = new Hono<UserContextEnv>();
+  static routes(): Hono<ManagedUserContextEnv> {
+    const router = new Hono<ManagedUserContextEnv>();
     router.post(
       "/:clientPath/admin/login",
       rateLimit({ windowMs: 15 * 60 * 1000, limit: 10 }),
@@ -47,30 +57,35 @@ export class UsersController {
       "/:clientPath/admin/users",
       UsersController.requireAuth,
       UsersController.requirePermission(USER_PERMISSIONS.manageUsers),
+      UsersController.requireTargetClient,
       UsersController.listUsers
     );
     router.get(
       "/:clientPath/admin/users/:id",
       UsersController.requireAuth,
       UsersController.requirePermission(USER_PERMISSIONS.manageUsers),
+      UsersController.requireTargetClient,
       UsersController.getUserById
     );
     router.post(
       "/:clientPath/admin/users",
       UsersController.requireAuth,
       UsersController.requirePermission(USER_PERMISSIONS.manageUsers),
+      UsersController.requireTargetClient,
       UsersController.createUser
     );
     router.patch(
       "/:clientPath/admin/users/:id",
       UsersController.requireAuth,
       UsersController.requirePermission(USER_PERMISSIONS.manageUsers),
+      UsersController.requireTargetClient,
       UsersController.updateUser
     );
     router.delete(
       "/:clientPath/admin/users/:id",
       UsersController.requireAuth,
       UsersController.requirePermission(USER_PERMISSIONS.manageUsers),
+      UsersController.requireTargetClient,
       UsersController.deleteUser
     );
     return router;
@@ -91,12 +106,6 @@ export class UsersController {
     }
   );
 
-  /**
-   * Must run after `UsersController.requireAuth`. Allows master unconditionally
-   * and rejects tenant users whose `permissions` bitmask does not include `flag`.
-   *
-   * @returns {Response} 403 - { errorCode: "INSUFFICIENT_PERMISSIONS" }
-   */
   static requirePermission(flag: number): MiddlewareHandler<UserContextEnv> {
     return createMiddleware<UserContextEnv>(async (c, next) => {
       const result = UserService.authorizePermission(c.get("user"), flag);
@@ -107,6 +116,21 @@ export class UsersController {
       await next();
     });
   }
+
+  static readonly requireTargetClient = createMiddleware<ManagedUserContextEnv>(
+    async (c, next) => {
+      const result = await UserService.resolveTargetClientId(
+        c.get("user"),
+        c.req.param("clientPath") ?? ""
+      );
+      if (!result.isSuccess) {
+        return handleResult(c, result);
+      }
+
+      c.set("clientId", result.value);
+      await next();
+    }
+  );
 
   /**
    * @name POST /api/:clientPath/admin/login
@@ -154,7 +178,7 @@ export class UsersController {
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
   static async getProfile(c: UserContext): Promise<Response> {
-    const result = await UserService.getProfile(c.get("user").id);
+    const result = await UserService.getUser(c.get("user").id);
     return handleResult(c, result);
   }
 
@@ -182,7 +206,7 @@ export class UsersController {
       return handleResult(c, parsed);
     }
 
-    const result = await UserService.updateProfile(c.get("user"), parsed.value);
+    const result = await UserService.updateUser(c.get("user"), parsed.value);
     return handleResult(c, result);
   }
 
@@ -193,11 +217,8 @@ export class UsersController {
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
-  static async listUsers(c: UserContext): Promise<Response> {
-    const result = await UserService.listUsers(
-      c.get("user"),
-      c.req.param("clientPath")
-    );
+  static async listUsers(c: ManagedUserContext): Promise<Response> {
+    const result = await UserService.listUsersForClient(c.get("clientId"));
     return handleResult(c, result);
   }
 
@@ -209,7 +230,7 @@ export class UsersController {
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "USER_NOT_FOUND" }
    */
-  static async getUserById(c: UserItemContext): Promise<Response> {
+  static async getUserById(c: ManagedUserItemContext): Promise<Response> {
     const parsed = parseInput(
       userIdParamSchema,
       { id: c.req.param("id") },
@@ -221,8 +242,7 @@ export class UsersController {
     }
 
     const result = await UserService.getUserById(
-      c.get("user"),
-      c.req.param("clientPath"),
+      c.get("clientId"),
       parsed.value.id
     );
     return handleResult(c, result);
@@ -237,7 +257,7 @@ export class UsersController {
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    * @returns {Response} 409 - { errorCode: "USERNAME_TAKEN" }
    */
-  static async createUser(c: UserContext): Promise<Response> {
+  static async createUser(c: ManagedUserContext): Promise<Response> {
     const body = await readJsonBody(c, UserFieldErrors.InvalidInput);
     if (!body.isSuccess) {
       return handleResult(c, body);
@@ -255,7 +275,7 @@ export class UsersController {
 
     const result = await UserService.createUser(
       c.get("user"),
-      c.req.param("clientPath"),
+      c.get("clientId"),
       parsed.value
     );
     return handleResult(c, result);
@@ -270,7 +290,7 @@ export class UsersController {
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "USER_NOT_FOUND" }
    * @returns {Response} 409 - { errorCode: "USERNAME_TAKEN" }
    */
-  static async updateUser(c: UserItemContext): Promise<Response> {
+  static async updateUser(c: ManagedUserItemContext): Promise<Response> {
     const parsedId = parseInput(
       userIdParamSchema,
       { id: c.req.param("id") },
@@ -298,9 +318,8 @@ export class UsersController {
 
     const result = await UserService.updateUser(
       c.get("user"),
-      c.req.param("clientPath"),
-      parsedId.value.id,
-      parsedBody.value
+      parsedBody.value,
+      { clientId: c.get("clientId"), id: parsedId.value.id }
     );
     return handleResult(c, result);
   }
@@ -313,7 +332,7 @@ export class UsersController {
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" | "PERMISSION_ESCALATION" | "CANNOT_DELETE_SELF" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "USER_NOT_FOUND" }
    */
-  static async deleteUser(c: UserItemContext): Promise<Response> {
+  static async deleteUser(c: ManagedUserItemContext): Promise<Response> {
     const parsed = parseInput(
       userIdParamSchema,
       { id: c.req.param("id") },
@@ -326,7 +345,7 @@ export class UsersController {
 
     const result = await UserService.deleteUser(
       c.get("user"),
-      c.req.param("clientPath"),
+      c.get("clientId"),
       parsed.value.id
     );
     return handleResult(c, result);
