@@ -75,48 +75,36 @@ export class UserRepository {
 
   static async isUsernameTaken(
     username: string,
-    clientId: string,
-    options?: { excludeId?: number; includeMaster?: boolean }
+    options?: {
+      clientId?: string | null;
+      excludeId?: number;
+      includeMaster?: boolean;
+    }
   ): Promise<boolean> {
     const tenantConditions = [
-      eq(users.clientId, clientId),
       eq(users.username, username),
       eq(users.isMaster, false),
     ];
+    if (options?.clientId != null) {
+      tenantConditions.push(eq(users.clientId, options.clientId));
+    }
     if (options?.excludeId !== undefined) {
       tenantConditions.push(ne(users.id, options.excludeId));
     }
 
-    const tenantMatch = and(...tenantConditions);
-    const masterMatch = and(
+    const masterConditions = [
       eq(users.isMaster, true),
-      eq(users.username, username)
-    );
+      eq(users.username, username),
+    ];
+    if (options?.excludeId !== undefined) {
+      masterConditions.push(ne(users.id, options.excludeId));
+    }
+
+    const tenantMatch = and(...tenantConditions);
+    const masterMatch = and(...masterConditions);
     const where = options?.includeMaster
       ? or(tenantMatch, masterMatch)
       : tenantMatch;
-
-    const [row] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(where)
-      .limit(1);
-    return row !== undefined;
-  }
-
-  static async isUsernameTakenByAnyTenant(
-    username: string,
-    excludeId?: number
-  ): Promise<boolean> {
-    const conditions = [
-      eq(users.username, username),
-      eq(users.isMaster, false),
-    ];
-    if (excludeId !== undefined) {
-      conditions.push(ne(users.id, excludeId));
-    }
-
-    const where = and(...conditions);
 
     const [row] = await db
       .select({ id: users.id })

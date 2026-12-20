@@ -66,13 +66,11 @@ async function assertUsernameAvailable(
   username: string,
   excludeId?: number
 ): Promise<Result<void>> {
-  const taken =
-    clientId === null
-      ? await UserRepository.isUsernameTakenByAnyTenant(username, excludeId)
-      : await UserRepository.isUsernameTaken(username, clientId, {
-          excludeId,
-          includeMaster: true,
-        });
+  const taken = await UserRepository.isUsernameTaken(username, {
+    clientId,
+    excludeId,
+    includeMaster: true,
+  });
   if (taken) {
     return Result.fail(
       UserErrors.UsernameTaken,
