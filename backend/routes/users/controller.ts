@@ -2,7 +2,11 @@ import { Hono, type Context } from "hono";
 import { handleResult, readJsonBody } from "../../common/http.ts";
 import { parseInput } from "../../common/validation.ts";
 import { USER_PERMISSIONS } from "../../models/users.ts";
-import { AuthController, type AuthContextEnv } from "../auth/controller.ts";
+import {
+  AuthController,
+  type AuthContextEnv,
+  type AuthUserContextEnv,
+} from "../auth/controller.ts";
 import {
   createUserInputSchema,
   updateUserInputSchema,
@@ -11,6 +15,7 @@ import {
 import { USER_FIELD_ERROR_MAP, UserFieldErrors } from "./errors.ts";
 import { UsersService } from "./service.ts";
 
+type ProfileContext = Context<AuthUserContextEnv, "/:clientPath/*">;
 type UserContext = Context<AuthContextEnv, "/:clientPath/*">;
 type UserItemContext = Context<AuthContextEnv, "/:clientPath/admin/users/:id">;
 
@@ -19,12 +24,12 @@ export class UsersController {
     const router = new Hono<AuthContextEnv>();
     router.get(
       "/:clientPath/admin/me",
-      AuthController.requireAuth,
+      AuthController.requireUser,
       UsersController.getProfile
     );
     router.patch(
       "/:clientPath/admin/me",
-      AuthController.requireAuth,
+      AuthController.requireUser,
       UsersController.updateProfile
     );
     router.get(
@@ -65,9 +70,8 @@ export class UsersController {
    * @returns {Response} 200 - UserProfile
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
-   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
-  static async getProfile(c: UserContext): Promise<Response> {
+  static async getProfile(c: ProfileContext): Promise<Response> {
     const result = await UsersService.getUser(c.get("user").id);
     return handleResult(c, result);
   }
@@ -78,10 +82,9 @@ export class UsersController {
    * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "CURRENT_PASSWORD_REQUIRED" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" | "INVALID_CURRENT_PASSWORD" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
-   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    * @returns {Response} 409 - { errorCode: "USERNAME_TAKEN" }
    */
-  static async updateProfile(c: UserContext): Promise<Response> {
+  static async updateProfile(c: ProfileContext): Promise<Response> {
     const body = await readJsonBody(c, UserFieldErrors.InvalidInput);
     if (!body.isSuccess) {
       return handleResult(c, body);

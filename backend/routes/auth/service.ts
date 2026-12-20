@@ -57,8 +57,19 @@ async function loadTokenUser(userId: number): Promise<Result<User>> {
 export class AuthService {
   static async authenticate(
     authorizationHeader: string | undefined,
-    clientPath: string
-  ): Promise<Result<{ user: User; clientId: string }>> {
+    clientPath: string,
+    options?: { requireClient?: true }
+  ): Promise<Result<{ user: User; clientId: string }>>;
+  static async authenticate(
+    authorizationHeader: string | undefined,
+    clientPath: string,
+    options: { requireClient: false }
+  ): Promise<Result<{ user: User; clientId: string | null }>>;
+  static async authenticate(
+    authorizationHeader: string | undefined,
+    clientPath: string,
+    options?: { requireClient?: boolean }
+  ): Promise<Result<{ user: User; clientId: string | null }>> {
     const token = await decodeToken(authorizationHeader);
     if (!token.isSuccess) {
       return token;
@@ -74,6 +85,10 @@ export class AuthService {
 
     if (user.value.isMaster) {
       if (!client) {
+        if (options?.requireClient === false) {
+          return Result.ok({ user: user.value, clientId: null });
+        }
+
         return Result.fail(
           AuthErrors.ClientNotFound,
           `clientPath=${clientPath}`
@@ -82,7 +97,7 @@ export class AuthService {
 
       return Result.ok({ user: user.value, clientId: client.id });
     }
-    
+
     if (user.value.clientId !== token.value.clientId) {
       return Result.fail(
         AuthErrors.Unauthorized,

@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { Outcome } from "../common/returns.ts";
 import { db } from "../lib/db.ts";
+import { hashPassword } from "../lib/password.ts";
 import {
   ALL_USER_PERMISSIONS,
   LANGUAGES,
@@ -12,9 +14,11 @@ import {
   userPasswordSchema,
   userUsernameSchema,
 } from "../routes/users/dtos/user-write-dto.ts";
-import { hashPassword } from "../routes/users/lib/password.ts";
-import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
-import { ScriptError } from "./lib/error-shape.ts";
+import {
+  parseCliCommand,
+  type CliFailureReason,
+  type CommandSpec,
+} from "./lib/cli-args.ts";
 
 type Language = (typeof LANGUAGES)[number];
 type PermissionName = keyof typeof USER_PERMISSIONS;
@@ -105,75 +109,88 @@ const COMMANDS = {
   },
 } satisfies Record<string, CommandSpec>;
 
-const EXIT_CODE = {
-  success: 0,
-  noCommand: 101,
-  invalidOptions: 102,
-  unknownCommand: 103,
-  wrongArguments: 104,
-  missingScope: 201,
-  invalidScope: 202,
-  editWithoutOptions: 203,
-  deleteWithoutConfirmation: 204,
-  invalidUsername: 205,
-  invalidPassword: 206,
-  invalidLanguage: 207,
-  clientNotFound: 208,
-  userNotFound: 209,
-  userAlreadyExists: 210,
-  masterAlreadyExists: 211,
-  invalidPermissions: 212,
-  masterPermissionsNotAllowed: 213,
-  ambiguousUser: 214,
-  unexpectedError: 255,
-} as const;
+type UsersFailureReason =
+  | CliFailureReason
+  | "missing_scope"
+  | "invalid_scope"
+  | "edit_without_options"
+  | "delete_without_confirmation"
+  | "invalid_username"
+  | "invalid_password"
+  | "invalid_language"
+  | "client_not_found"
+  | "user_not_found"
+  | "user_already_exists"
+  | "master_already_exists"
+  | "invalid_permissions"
+  | "master_permissions_not_allowed"
+  | "ambiguous_user";
+
+const SUCCESS = 0;
+const UNEXPECTED_ERROR = 255;
+const EXIT_CODE: Record<UsersFailureReason, number> = {
+  no_command: 101,
+  invalid_options: 102,
+  unknown_command: 103,
+  wrong_arguments: 104,
+  missing_scope: 201,
+  invalid_scope: 202,
+  edit_without_options: 203,
+  delete_without_confirmation: 204,
+  invalid_username: 205,
+  invalid_password: 206,
+  invalid_language: 207,
+  client_not_found: 208,
+  user_not_found: 209,
+  user_already_exists: 210,
+  master_already_exists: 211,
+  invalid_permissions: 212,
+  master_permissions_not_allowed: 213,
+  ambiguous_user: 214,
+};
 
 class Validate {
   static languageSchema = z.enum(LANGUAGES);
 
-  static username(raw: string): string {
+  static username(raw: string): Outcome<string, UsersFailureReason> {
     const result = userUsernameSchema.safeParse(raw);
     if (!result.success) {
-      throw new ScriptError(
-        `Invalid username "${raw}". Start with a letter or digit, and use ${USER_LIMITS.username.min}–${USER_LIMITS.username.max} letters, digits, ".", "_", or "-".`,
-        EXIT_CODE.invalidUsername,
-        { value: raw, error: result.error }
+      return Outcome.fail(
+        "invalid_username",
+        `Invalid username "${raw}". Start with a letter or digit, and use ${USER_LIMITS.username.min}–${USER_LIMITS.username.max} letters, digits, ".", "_", or "-".`
       );
     }
-    return result.data;
+    return Outcome.ok(result.data);
   }
 
-  static password(raw: string): string {
+  static password(raw: string): Outcome<string, UsersFailureReason> {
     const result = userPasswordSchema.safeParse(raw);
     if (!result.success) {
-      throw new ScriptError(
-        `Invalid password. Use ${USER_LIMITS.password.min}–${USER_LIMITS.password.max} characters.`,
-        EXIT_CODE.invalidPassword,
-        { error: result.error }
+      return Outcome.fail(
+        "invalid_password",
+        `Invalid password. Use ${USER_LIMITS.password.min}–${USER_LIMITS.password.max} characters.`
       );
     }
-    return result.data;
+    return Outcome.ok(result.data);
   }
 
-  static language(raw: string): Language {
+  static language(raw: string): Outcome<Language, UsersFailureReason> {
     const result = Validate.languageSchema.safeParse(raw);
     if (!result.success) {
-      throw new ScriptError(
-        `Invalid --language "${raw}". Use one of: ${LANGUAGES.join(", ")}.`,
-        EXIT_CODE.invalidLanguage,
-        { value: raw, expected: LANGUAGES, error: result.error }
+      return Outcome.fail(
+        "invalid_language",
+        `Invalid --language "${raw}". Use one of: ${LANGUAGES.join(", ")}.`
       );
     }
-    return result.data;
+    return Outcome.ok(result.data);
   }
 
-  static permissions(raw: string): number {
+  static permissions(raw: string): Outcome<number, UsersFailureReason> {
     const trimmed = raw.trim().toLowerCase();
     if (trimmed.length === 0) {
-      throw new ScriptError(
-        `Invalid permissions "${raw}". Use comma-separated names (${PERMISSION_NAMES.join(", ")}), "all", "none", or an integer bitmask (0–${ALL_USER_PERMISSIONS}).`,
-        EXIT_CODE.invalidPermissions,
-        { value: raw }
+      return Outcome.fail(
+        "invalid_permissions",
+        `Invalid permissions "${raw}". Use comma-separated names (${PERMISSION_NAMES.join(", ")}), "all", "none", or an integer bitmask (0–${ALL_USER_PERMISSIONS}).`
       );
     }
 
@@ -184,55 +201,48 @@ class Validate {
         mask < 0 ||
         mask > ALL_USER_PERMISSIONS
       ) {
-        throw new ScriptError(
-          `Invalid permissions bitmask "${raw}". Must be an integer between 0 and ${ALL_USER_PERMISSIONS}.`,
-          EXIT_CODE.invalidPermissions,
-          { value: raw, max: ALL_USER_PERMISSIONS }
+        return Outcome.fail(
+          "invalid_permissions",
+          `Invalid permissions bitmask "${raw}". Must be an integer between 0 and ${ALL_USER_PERMISSIONS}.`
         );
       }
-      return mask;
+      return Outcome.ok(mask);
     }
 
-    if (trimmed === "none") return 0;
-    if (trimmed === "all") return ALL_USER_PERMISSIONS;
+    if (trimmed === "none") return Outcome.ok(0);
+    if (trimmed === "all") return Outcome.ok(ALL_USER_PERMISSIONS);
 
     const parts = trimmed.split(",").map((part) => part.trim());
     let mask = 0;
     for (const part of parts) {
       const bit = PERMISSION_BY_LOWER.get(part);
       if (bit === undefined) {
-        throw new ScriptError(
-          `Unknown permission "${part}" in "${raw}". Valid permissions: ${PERMISSION_NAMES.join(", ")} (or "all", "none", or 0–${ALL_USER_PERMISSIONS}).`,
-          EXIT_CODE.invalidPermissions,
-          { value: raw, invalid: part, valid: PERMISSION_NAMES }
+        return Outcome.fail(
+          "invalid_permissions",
+          `Unknown permission "${part}" in "${raw}". Valid permissions: ${PERMISSION_NAMES.join(", ")} (or "all", "none", or 0–${ALL_USER_PERMISSIONS}).`
         );
       }
       mask |= bit;
     }
 
-    return mask;
+    return Outcome.ok(mask);
   }
 }
 
 function parseTargetScope(options: {
   client?: string;
   master?: boolean;
-}): string | null {
+}): Outcome<string | null, UsersFailureReason> {
   if (options.master && options.client !== undefined) {
-    throw new ScriptError(
-      "Use either --client <id> or --master, not both.",
-      EXIT_CODE.invalidScope,
-      options
+    return Outcome.fail(
+      "invalid_scope",
+      "Use either --client <id> or --master, not both."
     );
   }
-  if (options.master) return null;
-  if (options.client !== undefined) return options.client;
+  if (options.master) return Outcome.ok(null);
+  if (options.client !== undefined) return Outcome.ok(options.client);
 
-  throw new ScriptError(
-    "Specify --client <id> or --master.",
-    EXIT_CODE.missingScope,
-    options
-  );
+  return Outcome.fail("missing_scope", "Specify --client <id> or --master.");
 }
 
 function formatScope(scope: string | null): string {
@@ -252,109 +262,111 @@ function formatPermissions(permissions: number): string {
   return names.length > 0 ? `${names.join(", ")} (${permissions})` : "none (0)";
 }
 
-async function requireClient(clientId: string): Promise<Client> {
+async function requireClient(
+  clientId: string
+): Promise<Outcome<Client, UsersFailureReason>> {
   const client = await ClientRepository.getById(clientId);
   if (client === null) {
-    throw new ScriptError(`No client "${clientId}"`, EXIT_CODE.clientNotFound, {
-      clientId,
-    });
+    return Outcome.fail("client_not_found", `No client "${clientId}"`);
   }
-  return client;
+  return Outcome.ok(client);
 }
 
 async function assertScopeAvailable(
   scope: string | null,
   username: string
-): Promise<void> {
+): Promise<Outcome<void, UsersFailureReason>> {
   if (scope === null) {
     const existing = await UserRepository.getMaster();
     if (existing !== null) {
-      throw new ScriptError(
-        `A master user ("${existing.username}") already exists. Edit or delete it first.`,
-        EXIT_CODE.masterAlreadyExists,
-        { existingUsername: existing.username }
+      return Outcome.fail(
+        "master_already_exists",
+        `A master user ("${existing.username}") already exists. Edit or delete it first.`
       );
     }
-    return;
+    return Outcome.ok();
   }
 
   const existing = await UserRepository.getByUsername(username, scope);
   if (existing !== null) {
-    throw new ScriptError(
-      `Client "${scope}" already has a user named "${username}".`,
-      EXIT_CODE.userAlreadyExists,
-      { clientId: scope, username }
+    return Outcome.fail(
+      "user_already_exists",
+      `Client "${scope}" already has a user named "${username}".`
     );
   }
+  return Outcome.ok();
 }
 
 async function requireUser(
   scope: string | null,
   rawTargetUsername?: string
-): Promise<User> {
+): Promise<Outcome<User, UsersFailureReason>> {
   if (scope === null) {
     if (rawTargetUsername !== undefined) {
-      throw new ScriptError(
-        "Do not pass --user with --master; there is only one master user.",
-        EXIT_CODE.invalidScope,
-        { user: rawTargetUsername }
+      return Outcome.fail(
+        "invalid_scope",
+        "Do not pass --user with --master; there is only one master user."
       );
     }
 
     const master = await UserRepository.getMaster();
     if (master === null) {
-      throw new ScriptError(
-        `No user for ${formatScope(scope)}`,
-        EXIT_CODE.userNotFound,
-        { scope }
+      return Outcome.fail(
+        "user_not_found",
+        `No user for ${formatScope(scope)}`
       );
     }
-    return master;
+    return Outcome.ok(master);
   }
 
-  await requireClient(scope);
+  const clientResult = await requireClient(scope);
+  if (!clientResult.isSuccess) {
+    return clientResult;
+  }
 
   if (rawTargetUsername !== undefined) {
-    const targetUsername = Validate.username(rawTargetUsername);
+    const targetUsernameResult = Validate.username(rawTargetUsername);
+    if (!targetUsernameResult.isSuccess) {
+      return targetUsernameResult;
+    }
+    const targetUsername = targetUsernameResult.value;
     const user = await UserRepository.getByUsername(targetUsername, scope);
     if (user === null) {
-      throw new ScriptError(
-        `No user "${targetUsername}" for client "${scope}"`,
-        EXIT_CODE.userNotFound,
-        { clientId: scope, username: targetUsername }
+      return Outcome.fail(
+        "user_not_found",
+        `No user "${targetUsername}" for client "${scope}"`
       );
     }
-    return user;
+    return Outcome.ok(user);
   }
 
   const rows = await UserRepository.listByClient(scope);
   if (rows.length === 0) {
-    throw new ScriptError(
-      `No user for ${formatScope(scope)}`,
-      EXIT_CODE.userNotFound,
-      { scope }
-    );
+    return Outcome.fail("user_not_found", `No user for ${formatScope(scope)}`);
   }
   if (rows.length > 1) {
     const usernames = rows.map((row) => row.username);
-    throw new ScriptError(
-      `Client "${scope}" has multiple users (${usernames.join(", ")}). Specify one with --user <username>.`,
-      EXIT_CODE.ambiguousUser,
-      { clientId: scope, usernames }
+    return Outcome.fail(
+      "ambiguous_user",
+      `Client "${scope}" has multiple users (${usernames.join(", ")}). Specify one with --user <username>.`
     );
   }
 
-  return rows[0];
+  return Outcome.ok(rows[0]);
 }
 
 async function list(options: {
   client?: string;
   master?: boolean;
-}): Promise<void> {
-  const scope =
-    options.master === undefined && options.client === undefined
-      ? undefined
-      : parseTargetScope(options);
+}): Promise<Outcome<void, UsersFailureReason>> {
+  let scope: string | null | undefined;
+  if (options.master !== undefined || options.client !== undefined) {
+    const scopeResult = parseTargetScope(options);
+    if (!scopeResult.isSuccess) {
+      return scopeResult;
+    }
+    scope = scopeResult.value;
+  }
 
   let rows: User[];
   if (scope === undefined) {
@@ -363,14 +375,18 @@ async function list(options: {
     const master = await UserRepository.getMaster();
     rows = master ? [master] : [];
   } else {
-    await requireClient(scope);
+    const clientResult = await requireClient(scope);
+    if (!clientResult.isSuccess) {
+      return clientResult;
+    }
     rows = await UserRepository.listByClient(scope);
   }
+
   if (rows.length === 0) {
     console.log(
       "No users found. Create one with: create <username> <password> (--master | --client <id>)"
     );
-    return;
+    return Outcome.ok();
   }
 
   console.table(
@@ -384,25 +400,51 @@ async function list(options: {
       updatedAt: row.updatedAt,
     }))
   );
+  return Outcome.ok();
 }
 
 async function create(
   rawUsername: string,
   rawPassword: string,
   options: { client?: string; master?: boolean; language?: string }
-): Promise<void> {
-  const scope = parseTargetScope(options);
-  const username = Validate.username(rawUsername);
-  const password = Validate.password(rawPassword);
-  const language =
-    options.language !== undefined
-      ? Validate.language(options.language)
-      : LANGUAGES[0];
+): Promise<Outcome<void, UsersFailureReason>> {
+  const scopeResult = parseTargetScope(options);
+  if (!scopeResult.isSuccess) {
+    return scopeResult;
+  }
+  const usernameResult = Validate.username(rawUsername);
+  if (!usernameResult.isSuccess) {
+    return usernameResult;
+  }
+  const passwordResult = Validate.password(rawPassword);
+  if (!passwordResult.isSuccess) {
+    return passwordResult;
+  }
+
+  let language: Language = LANGUAGES[0];
+  if (options.language !== undefined) {
+    const languageResult = Validate.language(options.language);
+    if (!languageResult.isSuccess) {
+      return languageResult;
+    }
+    language = languageResult.value;
+  }
+
+  const scope = scopeResult.value;
+  const username = usernameResult.value;
+  const password = passwordResult.value;
 
   if (scope !== null) {
-    await requireClient(scope);
+    const clientResult = await requireClient(scope);
+    if (!clientResult.isSuccess) {
+      return clientResult;
+    }
   }
-  await assertScopeAvailable(scope, username);
+
+  const available = await assertScopeAvailable(scope, username);
+  if (!available.isSuccess) {
+    return available;
+  }
 
   const passwordHash = await hashPassword(password);
   const created = await UserRepository.insert(
@@ -428,6 +470,7 @@ async function create(
     ? `id: ${created.id}, language: ${created.language}`
     : `id: ${created.id}, language: ${created.language}, permissions: ${formatPermissions(created.permissions)}`;
   console.log(`Created ${formatTarget(scope, created.username)} (${details})`);
+  return Outcome.ok();
 }
 
 async function edit(options: {
@@ -437,22 +480,45 @@ async function edit(options: {
   username?: string;
   password?: string;
   language?: string;
-}): Promise<void> {
-  const scope = parseTargetScope(options);
-  const newUsername =
-    options.username !== undefined
-      ? Validate.username(options.username)
-      : undefined;
-  const password =
-    options.password !== undefined
-      ? Validate.password(options.password)
-      : undefined;
-  const language =
-    options.language !== undefined
-      ? Validate.language(options.language)
-      : undefined;
+}): Promise<Outcome<void, UsersFailureReason>> {
+  const scopeResult = parseTargetScope(options);
+  if (!scopeResult.isSuccess) {
+    return scopeResult;
+  }
 
-  const current = await requireUser(scope, options.user);
+  let newUsername: string | undefined;
+  if (options.username !== undefined) {
+    const usernameResult = Validate.username(options.username);
+    if (!usernameResult.isSuccess) {
+      return usernameResult;
+    }
+    newUsername = usernameResult.value;
+  }
+
+  let password: string | undefined;
+  if (options.password !== undefined) {
+    const passwordResult = Validate.password(options.password);
+    if (!passwordResult.isSuccess) {
+      return passwordResult;
+    }
+    password = passwordResult.value;
+  }
+
+  let language: Language | undefined;
+  if (options.language !== undefined) {
+    const languageResult = Validate.language(options.language);
+    if (!languageResult.isSuccess) {
+      return languageResult;
+    }
+    language = languageResult.value;
+  }
+
+  const scope = scopeResult.value;
+  const currentResult = await requireUser(scope, options.user);
+  if (!currentResult.isSuccess) {
+    return currentResult;
+  }
+  const current = currentResult.value;
   const nextUsername = newUsername ?? current.username;
 
   if (
@@ -460,7 +526,10 @@ async function edit(options: {
     newUsername !== undefined &&
     newUsername !== current.username
   ) {
-    await assertScopeAvailable(scope, newUsername);
+    const available = await assertScopeAvailable(scope, newUsername);
+    if (!available.isSuccess) {
+      return available;
+    }
   }
 
   const passwordHash =
@@ -475,61 +544,98 @@ async function edit(options: {
   console.log(
     `Updated ${formatTarget(scope, nextUsername)} (id: ${current.id}, language: ${language ?? current.language})`
   );
+  return Outcome.ok();
 }
 
 async function setPermissions(
   rawUsername: string,
   rawPermissions: string,
   options: { client?: string; master?: boolean }
-): Promise<void> {
-  const scope = parseTargetScope(options);
+): Promise<Outcome<void, UsersFailureReason>> {
+  const scopeResult = parseTargetScope(options);
+  if (!scopeResult.isSuccess) {
+    return scopeResult;
+  }
+  const scope = scopeResult.value;
   if (scope === null) {
-    throw new ScriptError(
-      "Cannot set permissions on the master user; permissions only apply to tenant users.",
-      EXIT_CODE.masterPermissionsNotAllowed,
-      options
+    return Outcome.fail(
+      "master_permissions_not_allowed",
+      "Cannot set permissions on the master user; permissions only apply to tenant users."
     );
   }
 
-  const username = Validate.username(rawUsername);
-  const permissions = Validate.permissions(rawPermissions);
-  const current = await requireUser(scope, username);
+  const usernameResult = Validate.username(rawUsername);
+  if (!usernameResult.isSuccess) {
+    return usernameResult;
+  }
+  const permissionsResult = Validate.permissions(rawPermissions);
+  if (!permissionsResult.isSuccess) {
+    return permissionsResult;
+  }
+
+  const currentResult = await requireUser(scope, usernameResult.value);
+  if (!currentResult.isSuccess) {
+    return currentResult;
+  }
+  const current = currentResult.value;
+  const permissions = permissionsResult.value;
 
   await UserRepository.update(current.id, { permissions });
   console.log(
     `Updated permissions for ${formatTarget(scope, current.username)} (id: ${current.id}, permissions: ${formatPermissions(permissions)})`
   );
+  return Outcome.ok();
 }
 
 async function remove(options: {
   client?: string;
   master?: boolean;
   user?: string;
-}): Promise<void> {
-  const scope = parseTargetScope(options);
-  const current = await requireUser(scope, options.user);
+}): Promise<Outcome<void, UsersFailureReason>> {
+  const scopeResult = parseTargetScope(options);
+  if (!scopeResult.isSuccess) {
+    return scopeResult;
+  }
+  const scope = scopeResult.value;
+
+  const currentResult = await requireUser(scope, options.user);
+  if (!currentResult.isSuccess) {
+    return currentResult;
+  }
+  const current = currentResult.value;
 
   await UserRepository.delete(current.id);
   console.log(
     `Deleted ${formatTarget(scope, current.username)} (id: ${current.id})`
   );
+  return Outcome.ok();
 }
 
 async function main(): Promise<number> {
-  const { command, positionals, values } = parseCliCommand(COMMANDS, EXIT_CODE);
+  const parsedCommand = parseCliCommand(COMMANDS);
+  if (!parsedCommand.isSuccess) {
+    console.error(`${parsedCommand.cause}\n\n${USAGE}`);
+    return EXIT_CODE[parsedCommand.error];
+  }
+
+  const { command, positionals, values } = parsedCommand.value;
 
   switch (command) {
     case "help": {
       console.log(USAGE);
-      return EXIT_CODE.success;
+      return SUCCESS;
     }
 
     case "list": {
       const client = values["client"] as string | undefined;
       const master = values["master"] as boolean | undefined;
 
-      await list({ client, master });
-      return EXIT_CODE.success;
+      const result = await list({ client, master });
+      if (!result.isSuccess) {
+        console.error(`${result.cause}\n\n${USAGE}`);
+        return EXIT_CODE[result.error];
+      }
+      return SUCCESS;
     }
 
     case "create": {
@@ -538,8 +644,16 @@ async function main(): Promise<number> {
       const master = values["master"] as boolean | undefined;
       const language = values["language"] as string | undefined;
 
-      await create(username, password, { client, master, language });
-      return EXIT_CODE.success;
+      const result = await create(username, password, {
+        client,
+        master,
+        language,
+      });
+      if (!result.isSuccess) {
+        console.error(`${result.cause}\n\n${USAGE}`);
+        return EXIT_CODE[result.error];
+      }
+      return SUCCESS;
     }
 
     case "edit": {
@@ -555,15 +669,25 @@ async function main(): Promise<number> {
         password === undefined &&
         language === undefined
       ) {
-        throw new ScriptError(
-          "edit needs at least one option: --username, --password, or --language",
-          EXIT_CODE.editWithoutOptions,
-          { client, master }
+        console.error(
+          `edit needs at least one option: --username, --password, or --language\n\n${USAGE}`
         );
+        return EXIT_CODE.edit_without_options;
       }
 
-      await edit({ client, master, user, username, password, language });
-      return EXIT_CODE.success;
+      const result = await edit({
+        client,
+        master,
+        user,
+        username,
+        password,
+        language,
+      });
+      if (!result.isSuccess) {
+        console.error(`${result.cause}\n\n${USAGE}`);
+        return EXIT_CODE[result.error];
+      }
+      return SUCCESS;
     }
 
     case "set-permissions": {
@@ -571,29 +695,39 @@ async function main(): Promise<number> {
       const client = values["client"] as string | undefined;
       const master = values["master"] as boolean | undefined;
 
-      await setPermissions(username, permissions, { client, master });
-      return EXIT_CODE.success;
+      const result = await setPermissions(username, permissions, {
+        client,
+        master,
+      });
+      if (!result.isSuccess) {
+        console.error(`${result.cause}\n\n${USAGE}`);
+        return EXIT_CODE[result.error];
+      }
+      return SUCCESS;
     }
 
     case "delete": {
       if (!values.yes) {
-        throw new ScriptError(
-          "delete requires confirmation. Add --yes to confirm.",
-          EXIT_CODE.deleteWithoutConfirmation,
-          values
+        console.error(
+          `delete requires confirmation. Add --yes to confirm.\n\n${USAGE}`
         );
+        return EXIT_CODE.delete_without_confirmation;
       }
 
       const client = values["client"] as string | undefined;
       const master = values["master"] as boolean | undefined;
       const user = values["user"] as string | undefined;
 
-      await remove({ client, master, user });
-      return EXIT_CODE.success;
+      const result = await remove({ client, master, user });
+      if (!result.isSuccess) {
+        console.error(`${result.cause}\n\n${USAGE}`);
+        return EXIT_CODE[result.error];
+      }
+      return SUCCESS;
     }
 
     default:
-      return EXIT_CODE.unknownCommand;
+      return UNEXPECTED_ERROR;
   }
 }
 
@@ -602,12 +736,7 @@ main()
     process.exitCode = code;
   })
   .catch((error: unknown) => {
-    if (error instanceof ScriptError) {
-      console.error(`${error.message}\n\n${USAGE}`);
-      process.exitCode = error.exitCode;
-      return;
-    }
     console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = EXIT_CODE.unexpectedError;
+    process.exitCode = UNEXPECTED_ERROR;
   })
   .finally(() => db.$client.end());

@@ -7,7 +7,7 @@ import { handleResult } from "./common/http.ts";
 import { GLOBAL_ERRORS } from "./common/types/global-errors.ts";
 import { Result } from "./common/returns.ts";
 import { env } from "./lib/env.ts";
-import { limitBody } from "./middlewere/body-limit.ts";
+import { limitBody } from "./middleware/body-limit.ts";
 import { AuthController } from "./routes/auth/controller.ts";
 import { DatabaseController } from "./routes/database/controller.ts";
 import { ReviewsController } from "./routes/reviews/controller.ts";

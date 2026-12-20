@@ -3,16 +3,21 @@ import { createMiddleware } from "hono/factory";
 import { handleResult, readJsonBody } from "../../common/http.ts";
 import { Result } from "../../common/returns.ts";
 import { parseInput } from "../../common/validation.ts";
-import { rateLimit } from "../../middlewere/rate-limiter.ts";
+import { rateLimit } from "../../middleware/rate-limiter.ts";
 import type { User } from "../../repositories/users.ts";
 import { UserFieldErrors } from "../users/errors.ts";
 import { loginInputSchema } from "./dtos/auth-write-dto.ts";
 import { AUTH_FIELD_ERROR_MAP } from "./errors.ts";
 import { AuthService } from "./service.ts";
 
-export type AuthContextEnv = {
+export type AuthUserContextEnv = {
   Variables: {
     user: User;
+  };
+};
+
+export type AuthContextEnv = {
+  Variables: AuthUserContextEnv["Variables"] & {
     clientId: string;
   };
 };
@@ -22,12 +27,27 @@ type PublicAuthContext = Context<Env, "/:clientPath/*">;
 export class AuthController {
   static routes(): Hono {
     const router = new Hono();
+
+    /**
+     * @name POST /api/:clientPath/admin/login
+     * @returns {Response} 200 - UserLoginResponse
+     * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "INVALID_CREDENTIALS" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+     * @returns {Response} 429 - { errorCode: "GLOBAL_TOO_MANY_REQUESTS" }
+     */
     router.post(
       "/:clientPath/admin/login",
       rateLimit({ windowMs: 15 * 60 * 1000, limit: 10 }),
       AuthController.login
     );
+
+    /**
+     * @name POST /api/:clientPath/admin/logout
+     * @returns {Response} 204 - No Content
+     */
     router.post("/:clientPath/admin/logout", AuthController.logout);
+
     return router;
   }
 
@@ -47,10 +67,23 @@ export class AuthController {
     }
   );
 
+  static readonly requireUser = createMiddleware<AuthUserContextEnv>(
+    async (c, next) => {
+      const result = await AuthService.authenticate(
+        c.req.header("Authorization"),
+        c.req.param("clientPath") ?? "",
+        { requireClient: false }
+      );
+      if (!result.isSuccess) {
+        return handleResult(c, result);
+      }
+
+      c.set("user", result.value.user);
+      await next();
+    }
+  );
+
   /**
-   * Must run after `AuthController.requireAuth`. Allows master unconditionally
-   * and rejects tenant users whose `permissions` bitmask does not include `flag`.
-   *
    * @returns {Response} 403 - { errorCode: "INSUFFICIENT_PERMISSIONS" }
    */
   static requirePermission(flag: number): MiddlewareHandler<AuthContextEnv> {
@@ -64,14 +97,6 @@ export class AuthController {
     });
   }
 
-  /**
-   * @name POST /api/:clientPath/admin/login
-   * @returns {Response} 200 - UserLoginResponse
-   * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "INVALID_INPUT" }
-   * @returns {Response} 401 - { errorCode: "INVALID_CREDENTIALS" }
-   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
-   * @returns {Response} 429 - { errorCode: "GLOBAL_TOO_MANY_REQUESTS" }
-   */
   static async login(c: PublicAuthContext): Promise<Response> {
     const body = await readJsonBody(c, UserFieldErrors.InvalidInput);
     if (!body.isSuccess) {
@@ -95,10 +120,6 @@ export class AuthController {
     return handleResult(c, result);
   }
 
-  /**
-   * @name POST /api/:clientPath/admin/logout
-   * @returns {Response} 204 - No Content
-   */
   static logout(c: PublicAuthContext): Response {
     return handleResult(c, Result.ok());
   }
