@@ -11,7 +11,6 @@ import {
   type CommandSpec,
 } from "./lib/cli-args.ts";
 
-// #region CLI setup
 setDefaultAutoSelectFamilyAttemptTimeout(2_000);
 
 const USAGE = `npm run script:database -- <command>
@@ -47,9 +46,7 @@ const EXIT_CODE: Record<DatabaseFailureReason, number> = {
   reset_without_confirmation: 201,
   drizzle_kit_failed: 202,
 };
-// #endregion
 
-// #region Commands
 function runDrizzleKit(
   command: "generate" | "migrate" | "studio"
 ): Outcome<void, "drizzle_kit_failed"> {
@@ -89,9 +86,7 @@ async function reset(): Promise<void> {
     "Done. Run npm run script:database -- migrate to rebuild the tables."
   );
 }
-// #endregion
 
-// #region Entry point
 async function main(): Promise<number> {
   const parsedCommand = parseCliCommand(COMMANDS);
   if (!parsedCommand.isSuccess) {
@@ -158,4 +153,3 @@ main()
     process.exitCode = UNEXPECTED_ERROR;
   })
   .finally(() => db.$client.end());
-// #endregion

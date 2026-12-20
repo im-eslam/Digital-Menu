@@ -1,6 +1,10 @@
 import { Result } from "../../common/returns.ts";
 import { verifyPassword } from "../../lib/password.ts";
-import { authenticateToken, issueToken } from "../../lib/token.ts";
+import {
+  authenticateToken,
+  issueToken,
+  type TokenPayload,
+} from "../../lib/token.ts";
 import { ClientRepository } from "../../repositories/clients.ts";
 import { UserRepository, type User } from "../../repositories/users.ts";
 import type { UserProfile } from "../users/dtos/user-read-dto.ts";
@@ -22,34 +26,53 @@ function toProfile(row: User): UserProfile {
   };
 }
 
+async function decodeToken(
+  authorizationHeader: string | undefined
+): Promise<Result<TokenPayload>> {
+  const token = await authenticateToken(authorizationHeader);
+  if (!token.isSuccess) {
+    return Result.fail(
+      token.error === "expired"
+        ? AuthErrors.TokenExpired
+        : AuthErrors.Unauthorized,
+      token.cause
+    );
+  }
+
+  return Result.ok(token.value);
+}
+
+async function loadTokenUser(userId: number): Promise<Result<User>> {
+  const user = await UserRepository.getById(userId);
+  if (!user) {
+    return Result.fail(
+      AuthErrors.Unauthorized,
+      `user ${userId} not found or deleted`
+    );
+  }
+
+  return Result.ok(user);
+}
+
 export class AuthService {
   static async authenticate(
     authorizationHeader: string | undefined,
     clientPath: string
   ): Promise<Result<{ user: User; clientId: string }>> {
-    const token = await authenticateToken(authorizationHeader);
+    const token = await decodeToken(authorizationHeader);
     if (!token.isSuccess) {
-      return Result.fail(
-        token.error === "expired"
-          ? AuthErrors.TokenExpired
-          : AuthErrors.Unauthorized,
-        token.cause
-      );
+      return token;
     }
 
     const [user, client] = await Promise.all([
-      UserRepository.getById(token.value.userId),
+      loadTokenUser(token.value.userId),
       ClientRepository.getByPath(clientPath),
     ]);
-
-    if (!user) {
-      return Result.fail(
-        AuthErrors.Unauthorized,
-        `user ${token.value.userId} not found or deleted`
-      );
+    if (!user.isSuccess) {
+      return user;
     }
 
-    if (user.isMaster) {
+    if (user.value.isMaster) {
       if (!client) {
         return Result.fail(
           AuthErrors.ClientNotFound,
@@ -57,31 +80,29 @@ export class AuthService {
         );
       }
 
-      return Result.ok({ user, clientId: client.id });
+      return Result.ok({ user: user.value, clientId: client.id });
     }
-
-    if (user.clientId !== token.value.clientId) {
+    
+    if (user.value.clientId !== token.value.clientId) {
       return Result.fail(
         AuthErrors.Unauthorized,
-        `scope mismatch: user ${user.id} clientId=${user.clientId} token clientId=${token.value.clientId ?? "null"}`
+        `scope mismatch: user ${user.value.id} clientId=${user.value.clientId} token clientId=${token.value.clientId ?? "null"}`
       );
     }
-
-    if (!client || client.id !== user.clientId) {
+    if (!client || client.id !== user.value.clientId) {
       return Result.fail(
         AuthErrors.Unauthorized,
-        `scope mismatch: token clientId=${user.clientId} path=${clientPath} (resolved=${client?.id ?? "null"})`
+        `scope mismatch: token clientId=${user.value.clientId} path=${clientPath} (resolved=${client?.id ?? "null"})`
       );
     }
-
     if (!client.isActive) {
       return Result.fail(
         AuthErrors.ClientInactive,
-        `client ${user.clientId} inactive`
+        `client ${user.value.clientId} inactive`
       );
     }
 
-    return Result.ok({ user, clientId: client.id });
+    return Result.ok({ user: user.value, clientId: client.id });
   }
 
   static authorizePermission(user: User, required: number): Result<void> {
@@ -115,6 +136,7 @@ export class AuthService {
       input.password,
       candidate?.passwordHash ?? null
     );
+
     if (!candidate || !passwordMatches) {
       return Result.fail(
         AuthErrors.InvalidCredentials,
