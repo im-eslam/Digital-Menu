@@ -13,6 +13,7 @@ import {
   type CommandSpec,
 } from "./lib/cli-args.ts";
 
+// #region CLI setup
 const USAGE = `npm run script:clients -- <command>
 
 Commands:
@@ -98,7 +99,9 @@ const EXIT_CODE: Record<ClientsFailureReason, number> = {
   duplicate_id: 207,
   duplicate_path: 208,
 };
+// #endregion
 
+// #region Validation & guards
 class Validate {
   static idSchema = z
     .string()
@@ -179,7 +182,9 @@ async function requireClient(
   }
   return Outcome.ok(client);
 }
+// #endregion
 
+// #region Commands
 async function list(): Promise<void> {
   const rows = await ClientRepository.listAll();
 
@@ -326,7 +331,9 @@ async function remove(
   console.log(`Deleted "${rawId}" and all of its data`);
   return Outcome.ok();
 }
+// #endregion
 
+// #region Entry point
 async function main(): Promise<number> {
   const parsedCommand = parseCliCommand(COMMANDS);
   if (!parsedCommand.isSuccess) {
@@ -427,3 +434,4 @@ main()
     process.exitCode = UNEXPECTED_ERROR;
   })
   .finally(() => db.$client.end());
+// #endregion

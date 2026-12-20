@@ -16,6 +16,7 @@ import { hashPassword } from "../routes/users/lib/password.ts";
 import { parseCliCommand, type CommandSpec } from "./lib/cli-args.ts";
 import { ScriptError } from "./lib/error-shape.ts";
 
+// #region CLI setup
 type Language = (typeof LANGUAGES)[number];
 type PermissionName = keyof typeof USER_PERMISSIONS;
 
@@ -127,7 +128,9 @@ const EXIT_CODE = {
   ambiguousUser: 214,
   unexpectedError: 255,
 } as const;
+// #endregion
 
+// #region Validation & formatting
 class Validate {
   static languageSchema = z.enum(LANGUAGES);
 
@@ -251,7 +254,9 @@ function formatPermissions(permissions: number): string {
   );
   return names.length > 0 ? `${names.join(", ")} (${permissions})` : "none (0)";
 }
+// #endregion
 
+// #region Guards & lookups
 async function requireClient(clientId: string): Promise<Client> {
   const client = await ClientRepository.getById(clientId);
   if (client === null) {
@@ -346,7 +351,9 @@ async function requireUser(
 
   return rows[0];
 }
+// #endregion
 
+// #region Commands
 async function list(options: {
   client?: string;
   master?: boolean;
@@ -514,7 +521,9 @@ async function remove(options: {
     `Deleted ${formatTarget(scope, current.username)} (id: ${current.id})`
   );
 }
+// #endregion
 
+// #region Entry point
 async function main(): Promise<number> {
   const { command, positionals, values } = parseCliCommand(COMMANDS, EXIT_CODE);
 
@@ -611,3 +620,4 @@ main()
     process.exitCode = EXIT_CODE.unexpectedError;
   })
   .finally(() => db.$client.end());
+// #endregion

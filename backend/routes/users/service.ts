@@ -1,7 +1,11 @@
 import { Result } from "../../common/returns.ts";
 import { hashPassword, verifyPassword } from "../../lib/password.ts";
-import { authenticateToken, issueToken } from "../../lib/token.ts";
-import { ClientRepository } from "../../repositories/clients.ts";
+import {
+  authenticateToken,
+  issueToken,
+  type TokenPayload,
+} from "../../lib/token.ts";
+import { ClientRepository, type Client } from "../../repositories/clients.ts";
 import {
   UserRepository,
   type UpdateUserPatch,
@@ -15,8 +19,9 @@ import type {
 } from "./dtos/user-write-dto.ts";
 import { UserErrors, UserFieldErrors } from "./errors.ts";
 
-function hasAllPermissions(actor: User, required: number): boolean {
-  return actor.isMaster || (actor.permissions & required) === required;
+// #region Shared helpers
+function hasNeededPermissions(user: User, required: number): boolean {
+  return user.isMaster || (user.permissions & required) === required;
 }
 
 function toProfile(row: User): UserProfile {
@@ -29,6 +34,104 @@ function toProfile(row: User): UserProfile {
   };
 }
 
+function diffUserFields(
+  current: User,
+  next: Pick<UpdateUserPatch, "username" | "language" | "permissions">
+): UpdateUserPatch {
+  const patch: UpdateUserPatch = {};
+  if (next.username !== undefined && next.username !== current.username) {
+    patch.username = next.username;
+  }
+  if (next.language !== undefined && next.language !== current.language) {
+    patch.language = next.language;
+  }
+  if (
+    next.permissions !== undefined &&
+    next.permissions !== current.permissions
+  ) {
+    patch.permissions = next.permissions;
+  }
+  return patch;
+}
+// #endregion
+
+// #region Authenticate / Login
+async function decodeToken(
+  authorizationHeader: string | undefined
+): Promise<Result<TokenPayload>> {
+  const token = await authenticateToken(authorizationHeader);
+  if (!token.isSuccess) {
+    return Result.fail(
+      token.error === "expired"
+        ? UserErrors.TokenExpired
+        : UserErrors.Unauthorized,
+      token.cause
+    );
+  }
+
+  return Result.ok(token.value);
+}
+
+async function loadTokenUser(userId: number): Promise<Result<User>> {
+  const user = await UserRepository.getById(userId);
+  if (!user) {
+    return Result.fail(
+      UserErrors.Unauthorized,
+      `user ${userId} not found or deleted`
+    );
+  }
+
+  return Result.ok(user);
+}
+
+async function verifyTenantScope(
+  user: User,
+  token: TokenPayload,
+  clientPath: string
+): Promise<Result<void>> {
+  if (user.clientId !== token.clientId) {
+    return Result.fail(
+      UserErrors.Unauthorized,
+      `scope mismatch: user ${user.id} clientId=${user.clientId ?? "null"} token clientId=${token.clientId ?? "null"}`
+    );
+  }
+
+  const client = await ClientRepository.getByPath(clientPath);
+  if (!client || client.id !== user.clientId) {
+    return Result.fail(
+      UserErrors.Unauthorized,
+      `scope mismatch: token clientId=${user.clientId} path=${clientPath} (resolved=${client?.id ?? "null"})`
+    );
+  }
+
+  if (!client.isActive) {
+    return Result.fail(
+      UserErrors.ClientInactive,
+      `client ${user.clientId} inactive`
+    );
+  }
+
+  return Result.ok();
+}
+
+async function resolveLoginCandidate(
+  username: string,
+  client: Client | null,
+  master: User | null
+): Promise<User | null> {
+  if (master !== null && master.username === username) {
+    return master;
+  }
+
+  if (client !== null) {
+    return UserRepository.getByUsername(username, client.id);
+  }
+
+  return null;
+}
+// #endregion
+
+// #region Tenant resolution
 async function resolveTargetClientId(
   actor: User,
   clientPath: string
@@ -83,7 +186,9 @@ async function resolveTargetUser(
 
   return Result.ok({ clientId: clientId.value, target: target.value });
 }
+// #endregion
 
+// #region Username & permission guards
 async function assertUsernameAvailable(
   clientId: string,
   username: string,
@@ -108,7 +213,7 @@ function assertNoPermissionEscalation(
   requiredPermissions: number,
   action: string
 ): Result<void> {
-  if (!hasAllPermissions(actor, requiredPermissions)) {
+  if (!hasNeededPermissions(actor, requiredPermissions)) {
     return Result.fail(
       UserErrors.PermissionEscalation,
       `user ${actor.id} (permissions=${actor.permissions}) cannot ${action}`
@@ -117,81 +222,37 @@ function assertNoPermissionEscalation(
 
   return Result.ok();
 }
-
-function diffUserFields(
-  current: User,
-  next: Pick<UpdateUserPatch, "username" | "language" | "permissions">
-): UpdateUserPatch {
-  const patch: UpdateUserPatch = {};
-  if (next.username !== undefined && next.username !== current.username) {
-    patch.username = next.username;
-  }
-  if (next.language !== undefined && next.language !== current.language) {
-    patch.language = next.language;
-  }
-  if (
-    next.permissions !== undefined &&
-    next.permissions !== current.permissions
-  ) {
-    patch.permissions = next.permissions;
-  }
-  return patch;
-}
+// #endregion
 
 export class UserService {
   static async authenticate(
     authorizationHeader: string | undefined,
     clientPath: string
   ): Promise<Result<User>> {
-    const token = await authenticateToken(authorizationHeader);
+    const token = await decodeToken(authorizationHeader);
     if (!token.isSuccess) {
-      return Result.fail(
-        token.error === "expired"
-          ? UserErrors.TokenExpired
-          : UserErrors.Unauthorized,
-        token.cause
-      );
+      return token;
     }
 
-    const user = await UserRepository.getById(token.value.userId);
-    if (!user) {
-      return Result.fail(
-        UserErrors.Unauthorized,
-        `user ${token.value.userId} not found or deleted`
-      );
+    const user = await loadTokenUser(token.value.userId);
+    if (!user.isSuccess) {
+      return user;
     }
 
-    if (user.isMaster) {
-      return Result.ok(user);
+    if (user.value.isMaster) {
+      return Result.ok(user.value);
     }
 
-    if (user.clientId !== token.value.clientId) {
-      return Result.fail(
-        UserErrors.Unauthorized,
-        `scope mismatch: user ${user.id} clientId=${user.clientId ?? "null"} token clientId=${token.value.clientId ?? "null"}`
-      );
+    const scope = await verifyTenantScope(user.value, token.value, clientPath);
+    if (!scope.isSuccess) {
+      return scope;
     }
 
-    const client = await ClientRepository.getByPath(clientPath);
-    if (!client || client.id !== user.clientId) {
-      return Result.fail(
-        UserErrors.Unauthorized,
-        `scope mismatch: token clientId=${user.clientId} path=${clientPath} (resolved=${client?.id ?? "null"})`
-      );
-    }
-
-    if (!client.isActive) {
-      return Result.fail(
-        UserErrors.ClientInactive,
-        `client ${user.clientId} inactive`
-      );
-    }
-
-    return Result.ok(user);
+    return Result.ok(user.value);
   }
 
   static authorizePermission(user: User, flag: number): Result<void> {
-    if (!hasAllPermissions(user, flag)) {
+    if (!hasNeededPermissions(user, flag)) {
       return Result.fail(
         UserErrors.InsufficientPermissions,
         `user ${user.id} (clientId=${user.clientId}, permissions=${user.permissions}) lacks permission flag ${flag}`
@@ -210,18 +271,16 @@ export class UserService {
       UserRepository.getMaster(),
     ]);
 
-    const candidate =
-      master !== null && master.username === input.username
-        ? master
-        : client !== null
-          ? await UserRepository.getByUsername(input.username, client.id)
-          : null;
+    const candidate = await resolveLoginCandidate(
+      input.username,
+      client,
+      master
+    );
 
     const passwordMatches = await verifyPassword(
       input.password,
       candidate?.passwordHash ?? null
     );
-
     if (!candidate || !passwordMatches) {
       return Result.fail(
         UserErrors.InvalidCredentials,
@@ -252,6 +311,75 @@ export class UserService {
     }
 
     return Result.ok(toProfile(user));
+  }
+
+  static async updateProfile(
+    actor: User,
+    input: UpdateUserInput
+  ): Promise<Result<UserProfile>> {
+    if (input.permissions !== undefined) {
+      return Result.fail(
+        UserFieldErrors.InvalidInput,
+        `user ${actor.id} cannot modify permissions via profile update`
+      );
+    }
+
+    const patch = diffUserFields(actor, {
+      username: input.username,
+      language: input.language,
+    });
+    if (Object.keys(patch).length === 0 && input.password === undefined) {
+      return Result.ok(toProfile(actor));
+    }
+
+    if (input.password !== undefined) {
+      if (input.currentPassword === undefined) {
+        return Result.fail(
+          UserFieldErrors.CurrentPasswordRequired,
+          `missing currentPassword for user ${actor.id} (clientId=${actor.clientId ?? "null"})`
+        );
+      }
+
+      const currentPasswordMatches = await verifyPassword(
+        input.currentPassword,
+        actor.passwordHash
+      );
+      if (!currentPasswordMatches) {
+        return Result.fail(
+          UserErrors.InvalidCurrentPassword,
+          `invalid currentPassword for user ${actor.id} (clientId=${actor.clientId ?? "null"})`
+        );
+      }
+    }
+
+    if (
+      patch.username !== undefined &&
+      !actor.isMaster &&
+      actor.clientId !== null
+    ) {
+      const available = await assertUsernameAvailable(
+        actor.clientId,
+        patch.username,
+        actor.id
+      );
+      if (!available.isSuccess) {
+        return available;
+      }
+    }
+
+    if (input.password !== undefined) {
+      patch.passwordHash = await hashPassword(input.password);
+    }
+
+    const updated = await UserRepository.update(actor.id, patch);
+    if (!updated) {
+      return Result.fail(
+        UserErrors.Unauthorized,
+        `user ${actor.id} (clientId=${actor.clientId ?? "null"}) vanished before update`
+      );
+    }
+
+    return Result.ok(toProfile(updated));
   }
 
   static async listUsers(
@@ -322,95 +450,50 @@ export class UserService {
 
   static async updateUser(
     actor: User,
-    input: UpdateUserInput,
-    target?: { clientPath: string; id: number }
+    clientPath: string,
+    id: number,
+    input: UpdateUserInput
   ): Promise<Result<UserProfile>> {
-    const isSelf = target === undefined;
+    const resolved = await resolveTargetUser(actor, clientPath, id);
+    if (!resolved.isSuccess) {
+      return resolved;
+    }
+    const { clientId, target } = resolved.value;
 
-    if (isSelf && input.permissions !== undefined) {
-      return Result.fail(
-        UserFieldErrors.InvalidInput,
-        `user ${actor.id} cannot modify permissions via profile update`
-      );
+    const modifyCheck = assertNoPermissionEscalation(
+      actor,
+      target.permissions,
+      `modify user ${target.id} (permissions=${target.permissions})`
+    );
+    if (!modifyCheck.isSuccess) {
+      return modifyCheck;
     }
 
-    let clientId: string | null;
-    let current: User;
-
-    if (isSelf) {
-      clientId = actor.clientId;
-      current = actor;
-    } else {
-      const resolved = await resolveTargetUser(
+    if (input.permissions !== undefined) {
+      const grantCheck = assertNoPermissionEscalation(
         actor,
-        target.clientPath,
-        target.id
+        input.permissions,
+        `grant permissions=${input.permissions}`
       );
-      if (!resolved.isSuccess) {
-        return resolved;
-      }
-      clientId = resolved.value.clientId;
-      current = resolved.value.target;
-
-      const modifyCheck = assertNoPermissionEscalation(
-        actor,
-        current.permissions,
-        `modify user ${current.id} (permissions=${current.permissions})`
-      );
-      if (!modifyCheck.isSuccess) {
-        return modifyCheck;
-      }
-
-      if (input.permissions !== undefined) {
-        const grantCheck = assertNoPermissionEscalation(
-          actor,
-          input.permissions,
-          `grant permissions=${input.permissions}`
-        );
-        if (!grantCheck.isSuccess) {
-          return grantCheck;
-        }
+      if (!grantCheck.isSuccess) {
+        return grantCheck;
       }
     }
 
-    const patch = diffUserFields(current, {
+    const patch = diffUserFields(target, {
       username: input.username,
       language: input.language,
       permissions: input.permissions,
     });
     if (Object.keys(patch).length === 0 && input.password === undefined) {
-      return Result.ok(toProfile(current));
+      return Result.ok(toProfile(target));
     }
 
-    if (isSelf && input.password !== undefined) {
-      if (input.currentPassword === undefined) {
-        return Result.fail(
-          UserFieldErrors.CurrentPasswordRequired,
-          `missing currentPassword for user ${current.id} (clientId=${clientId ?? "null"})`
-        );
-      }
-
-      const currentPasswordMatches = await verifyPassword(
-        input.currentPassword,
-        current.passwordHash
-      );
-      if (!currentPasswordMatches) {
-        return Result.fail(
-          UserErrors.InvalidCurrentPassword,
-          `invalid currentPassword for user ${current.id} (clientId=${clientId ?? "null"})`
-        );
-      }
-    }
-
-    if (
-      patch.username !== undefined &&
-      !current.isMaster &&
-      clientId !== null
-    ) {
+    if (patch.username !== undefined) {
       const available = await assertUsernameAvailable(
         clientId,
         patch.username,
-        current.id
+        target.id
       );
       if (!available.isSuccess) {
         return available;
@@ -421,13 +504,11 @@ export class UserService {
       patch.passwordHash = await hashPassword(input.password);
     }
 
-    const updated = await UserRepository.update(current.id, patch);
+    const updated = await UserRepository.update(target.id, patch);
     if (!updated) {
       return Result.fail(
-        isSelf ? UserErrors.Unauthorized : UserErrors.UserNotFound,
-        isSelf
-          ? `user ${current.id} (clientId=${clientId ?? "null"}) vanished before update`
-          : `user ${current.id} vanished before update for clientId=${clientId}`
+        UserErrors.UserNotFound,
+        `user ${target.id} vanished before update for clientId=${clientId}`
       );
     }
 

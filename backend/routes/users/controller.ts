@@ -182,7 +182,7 @@ export class UsersController {
       return handleResult(c, parsed);
     }
 
-    const result = await UserService.updateUser(c.get("user"), parsed.value);
+    const result = await UserService.updateProfile(c.get("user"), parsed.value);
     return handleResult(c, result);
   }
 
@@ -298,8 +298,9 @@ export class UsersController {
 
     const result = await UserService.updateUser(
       c.get("user"),
-      parsedBody.value,
-      { clientPath: c.req.param("clientPath"), id: parsedId.value.id }
+      c.req.param("clientPath"),
+      parsedId.value.id,
+      parsedBody.value
     );
     return handleResult(c, result);
   }
