@@ -5,19 +5,19 @@ import { Result } from "../../common/returns.ts";
 import { parseInput } from "../../common/validation.ts";
 import { rateLimit } from "../../middlewere/rate-limiter.ts";
 import { USER_PERMISSIONS } from "../../models/users.ts";
+import type { User } from "../../repositories/users.ts";
 import {
   createUserInputSchema,
   loginInputSchema,
-  updateProfileInputSchema,
   updateUserInputSchema,
   userIdParamSchema,
 } from "./dtos/user-write-dto.ts";
 import { USER_FIELD_ERROR_MAP, UserFieldErrors } from "./errors.ts";
-import { UserService, type UserRow } from "./service.ts";
+import { UserService } from "./service.ts";
 
 type UserContextEnv = {
   Variables: {
-    user: UserRow;
+    user: User;
   };
 };
 
@@ -173,7 +173,7 @@ export class UsersController {
     }
 
     const parsed = parseInput(
-      updateProfileInputSchema,
+      updateUserInputSchema,
       body.value,
       USER_FIELD_ERROR_MAP,
       UserFieldErrors.InvalidInput
@@ -182,7 +182,7 @@ export class UsersController {
       return handleResult(c, parsed);
     }
 
-    const result = await UserService.updateProfile(c.get("user"), parsed.value);
+    const result = await UserService.updateUser(c.get("user"), parsed.value);
     return handleResult(c, result);
   }
 
@@ -298,9 +298,8 @@ export class UsersController {
 
     const result = await UserService.updateUser(
       c.get("user"),
-      c.req.param("clientPath"),
-      parsedId.value.id,
-      parsedBody.value
+      parsedBody.value,
+      { clientPath: c.req.param("clientPath"), id: parsedId.value.id }
     );
     return handleResult(c, result);
   }

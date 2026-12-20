@@ -43,25 +43,6 @@ export const loginInputSchema = z.object({
   password: z.string().min(1).max(USER_LIMITS.password.max),
 });
 
-export const updateProfileInputSchema = z
-  .object({
-    username: userUsernameSchema.optional(),
-    newPassword: userPasswordSchema.optional(),
-    language: userLanguageSchema.optional(),
-    currentPassword: z.string().min(1).max(USER_LIMITS.password.max).optional(),
-  })
-  .refine(
-    (input) =>
-      input.username !== undefined ||
-      input.newPassword !== undefined ||
-      input.language !== undefined
-  )
-  .refine(
-    (input) =>
-      input.newPassword === undefined || input.currentPassword !== undefined,
-    { path: ["currentPassword"] }
-  );
-
 export const createUserInputSchema = z.object({
   username: userUsernameSchema,
   password: userPasswordSchema,
@@ -73,6 +54,7 @@ export const updateUserInputSchema = z
   .object({
     username: userUsernameSchema.optional(),
     password: userPasswordSchema.optional(),
+    currentPassword: z.string().min(1).max(USER_LIMITS.password.max).optional(),
     language: userLanguageSchema.optional(),
     permissions: userPermissionsSchema.optional(),
   })
@@ -85,7 +67,6 @@ export const updateUserInputSchema = z
   );
 
 export type LoginInput = z.infer<typeof loginInputSchema>;
-export type UpdateProfileInput = z.infer<typeof updateProfileInputSchema>;
 export type CreateUserInput = z.infer<typeof createUserInputSchema>;
 export type UpdateUserInput = z.infer<typeof updateUserInputSchema>;
 export type UserIdParam = z.infer<typeof userIdParamSchema>;

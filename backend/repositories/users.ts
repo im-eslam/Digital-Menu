@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, ne, or } from "drizzle-orm";
 import { db } from "../lib/db.ts";
 import { users } from "../models/users.ts";
 
@@ -33,22 +33,17 @@ export class UserRepository {
       .orderBy(asc(users.username), asc(users.id));
   }
 
-  static async getById(id: number, clientId?: string): Promise<User | null> {
-    const where =
-      clientId !== undefined
-        ? and(
-            eq(users.id, id),
-            eq(users.clientId, clientId),
-            eq(users.isMaster, false)
-          )
-        : eq(users.id, id);
-
-    const [row] = await db.select().from(users).where(where).limit(1);
+  static async getById(id: number): Promise<User | null> {
+    const [row] = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, id))
+      .limit(1);
     return row ?? null;
   }
 
-  static async getByUsername(
-    username: string,
+  static async getTenantById(
+    id: number,
     clientId: string
   ): Promise<User | null> {
     const [row] = await db
@@ -56,8 +51,8 @@ export class UserRepository {
       .from(users)
       .where(
         and(
+          eq(users.id, id),
           eq(users.clientId, clientId),
-          eq(users.username, username),
           eq(users.isMaster, false)
         )
       )
@@ -65,11 +60,33 @@ export class UserRepository {
     return row ?? null;
   }
 
+  static async getByUsername(
+    username: string,
+    clientId: string,
+    options?: { includeMaster?: boolean }
+  ): Promise<User | null> {
+    const tenantMatch = and(
+      eq(users.clientId, clientId),
+      eq(users.username, username),
+      eq(users.isMaster, false)
+    );
+    const masterMatch = and(
+      eq(users.isMaster, true),
+      eq(users.username, username)
+    );
+    const where = options?.includeMaster
+      ? or(tenantMatch, masterMatch)
+      : tenantMatch;
+
+    const [row] = await db.select().from(users).where(where).limit(1);
+    return row ?? null;
+  }
+
   static async getMaster(): Promise<User | null> {
     const [row] = await db
       .select()
       .from(users)
-      .where(and(eq(users.isMaster, true), isNull(users.clientId)))
+      .where(eq(users.isMaster, true))
       .limit(1);
     return row ?? null;
   }
@@ -77,21 +94,30 @@ export class UserRepository {
   static async isUsernameTaken(
     username: string,
     clientId: string,
-    excludeId?: number
+    options?: { excludeId?: number; includeMaster?: boolean }
   ): Promise<boolean> {
-    const conditions = [
+    const tenantConditions = [
       eq(users.clientId, clientId),
       eq(users.username, username),
       eq(users.isMaster, false),
     ];
-    if (excludeId !== undefined) {
-      conditions.push(ne(users.id, excludeId));
+    if (options?.excludeId !== undefined) {
+      tenantConditions.push(ne(users.id, options.excludeId));
     }
+
+    const tenantMatch = and(...tenantConditions);
+    const masterMatch = and(
+      eq(users.isMaster, true),
+      eq(users.username, username)
+    );
+    const where = options?.includeMaster
+      ? or(tenantMatch, masterMatch)
+      : tenantMatch;
 
     const [row] = await db
       .select({ id: users.id })
       .from(users)
-      .where(and(...conditions))
+      .where(where)
       .limit(1);
     return row !== undefined;
   }
@@ -114,14 +140,12 @@ export class UserRepository {
   }
 
   static async delete(id: number, clientId?: string): Promise<boolean> {
-    const where =
-      clientId !== undefined
-        ? and(
-            eq(users.id, id),
-            eq(users.clientId, clientId),
-            eq(users.isMaster, false)
-          )
-        : eq(users.id, id);
+    const conditions = [eq(users.id, id)];
+    if (clientId !== undefined) {
+      conditions.push(eq(users.clientId, clientId), eq(users.isMaster, false));
+    }
+
+    const where = and(...conditions);
 
     const rows = await db
       .delete(users)
