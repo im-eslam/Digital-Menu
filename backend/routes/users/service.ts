@@ -56,7 +56,6 @@ async function getClientUser(
       `user ${id} not found for clientId=${clientId}`
     );
   }
-
   return Result.ok(target);
 }
 
@@ -76,13 +75,11 @@ async function assertUsernameAvailable(
       `username=${username} is unavailable for clientId=${clientId ?? "null"}`
     );
   }
-
   return Result.ok();
 }
 
 export class UsersService {
-  // Self lookup: only safe with a token-derived caller id (no tenant check).
-  static async getOwnProfile(id: number): Promise<Result<UserProfile>> {
+  static async getProfile(id: number): Promise<Result<UserProfile>> {
     const user = await UserRepository.getById(id);
     if (!user) {
       return Result.fail(
@@ -90,66 +87,20 @@ export class UsersService {
         `user ${id} not found or deleted`
       );
     }
-
     return Result.ok(toProfile(user));
   }
 
-  static async listUsersForClient(
-    clientId: string
-  ): Promise<Result<UserProfile[]>> {
-    const rows = await UserRepository.listByClient(clientId);
-    return Result.ok(rows.map(toProfile));
-  }
-
-  // Tenant-scoped admin lookup: requires middleware-resolved clientId + param id.
-  static async getUserById(
-    clientId: string,
-    id: number
-  ): Promise<Result<UserProfile>> {
-    const target = await getClientUser(clientId, id);
-    if (!target.isSuccess) {
-      return target;
-    }
-
-    return Result.ok(toProfile(target.value));
-  }
-
-  static async createUser(
-    actor: User,
-    clientId: string,
-    input: CreateUserInput
-  ): Promise<Result<UserProfile>> {
-    const grantCheck = AuthService.authorizePermission(
-      actor,
-      input.permissions
-    );
-    if (!grantCheck.isSuccess) {
-      return grantCheck;
-    }
-
-    const available = await assertUsernameAvailable(clientId, input.username);
-    if (!available.isSuccess) {
-      return available;
-    }
-
-    const passwordHash = await hashPassword(input.password);
-    const created = await UserRepository.insert({
-      isMaster: false,
-      clientId,
-      username: input.username,
-      passwordHash,
-      language: input.language,
-      permissions: input.permissions,
-    });
-
-    return Result.ok(toProfile(created));
-  }
-
-  static async updateOwnProfile(
-    actor: User,
+  static async updateProfile(
+    id: number,
     input: UpdateProfileInput
   ): Promise<Result<UserProfile>> {
-    const current = actor;
+    const current = await UserRepository.getById(id);
+    if (!current) {
+      return Result.fail(
+        AuthErrors.Unauthorized,
+        `user ${id} not found or deleted`
+      );
+    }
 
     const patch = diffUserFields(current, {
       username: input.username,
@@ -167,7 +118,6 @@ export class UsersService {
           `missing currentPassword for user ${current.id} (clientId=${current.clientId ?? "null"})`
         );
       }
-
       const currentPasswordMatches = await verifyPassword(
         input.currentPassword,
         current.passwordHash
@@ -204,6 +154,55 @@ export class UsersService {
     }
 
     return Result.ok(toProfile(updated));
+  }
+
+  static async getUserById(
+    clientId: string,
+    id: number
+  ): Promise<Result<UserProfile>> {
+    const target = await getClientUser(clientId, id);
+    if (!target.isSuccess) {
+      return target;
+    }
+    return Result.ok(toProfile(target.value));
+  }
+
+  static async listUsersForClient(
+    clientId: string
+  ): Promise<Result<UserProfile[]>> {
+    const rows = await UserRepository.listByClient(clientId);
+    return Result.ok(rows.map(toProfile));
+  }
+
+  static async createUser(
+    actor: User,
+    clientId: string,
+    input: CreateUserInput
+  ): Promise<Result<UserProfile>> {
+    const grantCheck = AuthService.authorizePermission(
+      actor,
+      input.permissions
+    );
+    if (!grantCheck.isSuccess) {
+      return grantCheck;
+    }
+
+    const available = await assertUsernameAvailable(clientId, input.username);
+    if (!available.isSuccess) {
+      return available;
+    }
+
+    const passwordHash = await hashPassword(input.password);
+    const created = await UserRepository.insert({
+      isMaster: false,
+      clientId,
+      username: input.username,
+      passwordHash,
+      language: input.language,
+      permissions: input.permissions,
+    });
+
+    return Result.ok(toProfile(created));
   }
 
   static async updateUserForClient(

@@ -73,7 +73,8 @@ export class UsersController {
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
   static async getProfile(c: ProfileContext): Promise<Response> {
-    const result = await UsersService.getOwnProfile(c.get("user").id);
+    // id is token-derived via requireUser — never a route param
+    const result = await UsersService.getProfile(c.get("user").id);
     return handleResult(c, result);
   }
 
@@ -101,8 +102,9 @@ export class UsersController {
       return handleResult(c, parsed);
     }
 
-    const result = await UsersService.updateOwnProfile(
-      c.get("user"),
+    // id is token-derived via requireUser — never a route param
+    const result = await UsersService.updateProfile(
+      c.get("user").id,
       parsed.value
     );
     return handleResult(c, result);
