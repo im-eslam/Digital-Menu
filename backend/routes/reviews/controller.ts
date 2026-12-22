@@ -4,7 +4,7 @@ import { Result } from "../../common/returns.ts";
 import { parseInput } from "../../common/validation.ts";
 import { rateLimit } from "../../middleware/rate-limiter.ts";
 import { USER_PERMISSIONS } from "../../models/users.ts";
-import { AuthController } from "../auth/controller.ts";
+import { AuthController, type AuthContextEnv } from "../auth/controller.ts";
 import {
   createReviewInputSchema,
   deleteReviewsInputSchema,
@@ -12,14 +12,18 @@ import {
   reviewIdParamSchema,
 } from "./dtos/review-write-dto.ts";
 import { REVIEW_FIELD_ERROR_MAP, ReviewFieldErrors } from "./errors.ts";
-import { ReviewService } from "./service.ts";
+import { ReviewsService } from "./service.ts";
 
-type ClientContext = Context<Env, "/:clientPath/*">;
-type ReviewContext = Context<Env, "/:clientPath/admin/reviews/:id">;
+type PublicReviewContext = Context<Env, "/:clientPath/*">;
+type AdminReviewContext = Context<AuthContextEnv, "/:clientPath/*">;
+type AdminReviewItemContext = Context<
+  AuthContextEnv,
+  "/:clientPath/admin/reviews/:id"
+>;
 
 export class ReviewsController {
-  static routes(): Hono {
-    const router = new Hono();
+  static routes(): Hono<AuthContextEnv> {
+    const router = new Hono<AuthContextEnv>();
     router.post(
       "/:clientPath/review",
       rateLimit({ windowMs: 10 * 60 * 1000, limit: 10 }),
@@ -60,7 +64,7 @@ export class ReviewsController {
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    * @returns {Response} 429 - { errorCode: "GLOBAL_TOO_MANY_REQUESTS" }
    */
-  static async create(c: ClientContext): Promise<Response> {
+  static async create(c: PublicReviewContext): Promise<Response> {
     const body = await readJsonBody(c, ReviewFieldErrors.InvalidInput);
     if (!body.isSuccess) {
       return handleResult(c, body);
@@ -81,7 +85,10 @@ export class ReviewsController {
       return handleResult(c, Result.ok());
     }
 
-    const result = await ReviewService.create(c.req.param("clientPath"), input);
+    const result = await ReviewsService.create(
+      c.req.param("clientPath"),
+      input
+    );
     return handleResult(c, result);
   }
 
@@ -93,7 +100,7 @@ export class ReviewsController {
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
-  static async list(c: ClientContext): Promise<Response> {
+  static async list(c: AdminReviewContext): Promise<Response> {
     const parsed = parseInput(
       listReviewsQuerySchema,
       c.req.query(),
@@ -104,8 +111,8 @@ export class ReviewsController {
       return handleResult(c, parsed);
     }
 
-    const result = await ReviewService.list(
-      c.req.param("clientPath"),
+    const result = await ReviewsService.listForClient(
+      c.get("clientId"),
       parsed.value
     );
     return handleResult(c, result);
@@ -119,7 +126,7 @@ export class ReviewsController {
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "REVIEW_NOT_FOUND" }
    */
-  static async getById(c: ReviewContext): Promise<Response> {
+  static async getById(c: AdminReviewItemContext): Promise<Response> {
     const parsed = parseInput(
       reviewIdParamSchema,
       { id: c.req.param("id") },
@@ -130,8 +137,8 @@ export class ReviewsController {
       return handleResult(c, parsed);
     }
 
-    const result = await ReviewService.getById(
-      c.req.param("clientPath"),
+    const result = await ReviewsService.getByIdForClient(
+      c.get("clientId"),
       parsed.value.id
     );
     return handleResult(c, result);
@@ -139,13 +146,13 @@ export class ReviewsController {
 
   /**
    * @name POST /api/:clientPath/admin/reviews/delete
-   * @returns {Response} 200 - { deleted: number }
+   * @returns {Response} 200 - DeletedReviewsDto
    * @returns {Response} 400 - { errorCode: "NO_IDS_PROVIDED" | "TOO_MANY_IDS" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
-  static async deleteByIds(c: ClientContext): Promise<Response> {
+  static async deleteByIds(c: AdminReviewContext): Promise<Response> {
     const body = await readJsonBody(c, ReviewFieldErrors.InvalidInput);
     if (!body.isSuccess) {
       return handleResult(c, body);
@@ -161,8 +168,8 @@ export class ReviewsController {
       return handleResult(c, parsed);
     }
 
-    const result = await ReviewService.deleteByIds(
-      c.req.param("clientPath"),
+    const result = await ReviewsService.deleteByIdsForClient(
+      c.get("clientId"),
       parsed.value.ids
     );
     return handleResult(c, result);
@@ -170,13 +177,13 @@ export class ReviewsController {
 
   /**
    * @name POST /api/:clientPath/admin/reviews/delete-all
-   * @returns {Response} 200 - { deleted: number }
+   * @returns {Response} 200 - DeletedReviewsDto
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
-  static async deleteAll(c: ClientContext): Promise<Response> {
-    const result = await ReviewService.deleteAll(c.req.param("clientPath"));
+  static async deleteAll(c: AdminReviewContext): Promise<Response> {
+    const result = await ReviewsService.deleteAllForClient(c.get("clientId"));
     return handleResult(c, result);
   }
 }

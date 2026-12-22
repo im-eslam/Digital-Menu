@@ -36,12 +36,14 @@ export const reviewSearchSchema = z
   .max(REVIEW_LIMITS.search.max)
   .refine(hasNoNullBytes);
 
-export const createReviewInputSchema = z.object({
-  message: reviewMessageSchema,
-  name: reviewNameSchema.optional().default(""),
-  contact: reviewContactSchema.optional().default(""),
-  website: z.string().trim().optional().default(""),
-});
+export const createReviewInputSchema = z
+  .object({
+    message: reviewMessageSchema,
+    name: reviewNameSchema.optional().default(""),
+    contact: reviewContactSchema.optional().default(""),
+    website: z.string().trim().optional().default(""),
+  })
+  .strict();
 
 export const reviewIdParamSchema = z.object({ id: numericParam(PG_INT_MAX) });
 
@@ -55,13 +57,15 @@ export const listReviewsQuerySchema = z.object({
     .default(REVIEW_LIMITS.paging.defaultPerPage),
 });
 
-export const deleteReviewsInputSchema = z.object({
-  ids: z
-    .array(positiveInt(PG_INT_MAX))
-    .min(1)
-    .max(REVIEW_LIMITS.bulkDelete.maxIds)
-    .transform((ids) => [...new Set(ids)]),
-});
+export const deleteReviewsInputSchema = z
+  .object({
+    ids: z
+      .array(positiveInt(PG_INT_MAX))
+      .min(1)
+      .max(REVIEW_LIMITS.bulkDelete.maxIds)
+      .transform((ids) => [...new Set(ids)]),
+  })
+  .strict();
 
 export type CreateReviewInput = Omit<
   z.infer<typeof createReviewInputSchema>,
