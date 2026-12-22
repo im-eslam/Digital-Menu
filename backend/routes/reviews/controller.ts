@@ -24,46 +24,83 @@ type AdminReviewItemContext = Context<
 export class ReviewsController {
   static routes(): Hono<AuthContextEnv> {
     const router = new Hono<AuthContextEnv>();
+
+    /**
+     * @name POST /api/:clientPath/review
+     * @returns {Response} 204 - No Content
+     * @returns {Response} 400 - { errorCode: "MESSAGE_REQUIRED" | "MESSAGE_TOO_SHORT" | "MESSAGE_TOO_LONG" | "NAME_TOO_LONG" | "CONTACT_TOO_LONG" | "INVALID_INPUT" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
+     * @returns {Response} 429 - { errorCode: "GLOBAL_TOO_MANY_REQUESTS" }
+     */
     router.post(
       "/:clientPath/review",
       rateLimit({ windowMs: 10 * 60 * 1000, limit: 10 }),
       ReviewsController.create
     );
+
+    /**
+     * @name GET /api/:clientPath/admin/reviews
+     * @returns {Response} 200 - ReviewPageDto
+     * @returns {Response} 400 - { errorCode: "SEARCH_TOO_LONG" | "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
+     */
     router.get(
       "/:clientPath/admin/reviews",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.reviews),
       ReviewsController.list
     );
+
+    /**
+     * @name GET /api/:clientPath/admin/reviews/:id
+     * @returns {Response} 200 - ReviewDto
+     * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "REVIEW_NOT_FOUND" }
+     */
     router.get(
       "/:clientPath/admin/reviews/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.reviews),
       ReviewsController.getById
     );
+
+    /**
+     * @name POST /api/:clientPath/admin/reviews/delete
+     * @returns {Response} 200 - DeletedReviewsDto
+     * @returns {Response} 400 - { errorCode: "NO_IDS_PROVIDED" | "TOO_MANY_IDS" | "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
+     */
     router.post(
       "/:clientPath/admin/reviews/delete",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.reviews),
       ReviewsController.deleteByIds
     );
+
+    /**
+     * @name POST /api/:clientPath/admin/reviews/delete-all
+     * @returns {Response} 200 - DeletedReviewsDto
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
+     */
     router.post(
       "/:clientPath/admin/reviews/delete-all",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.reviews),
       ReviewsController.deleteAll
     );
+
     return router;
   }
 
-  /**
-   * @name POST /api/:clientPath/review
-   * @returns {Response} 204 - No Content
-   * @returns {Response} 400 - { errorCode: "MESSAGE_REQUIRED" | "MESSAGE_TOO_SHORT" | "MESSAGE_TOO_LONG" | "NAME_TOO_LONG" | "CONTACT_TOO_LONG" | "INVALID_INPUT" }
-   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
-   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
-   * @returns {Response} 429 - { errorCode: "GLOBAL_TOO_MANY_REQUESTS" }
-   */
   static async create(c: PublicReviewContext): Promise<Response> {
     const body = await readJsonBody(c, ReviewFieldErrors.InvalidInput);
     if (!body.isSuccess) {
@@ -92,14 +129,6 @@ export class ReviewsController {
     return handleResult(c, result);
   }
 
-  /**
-   * @name GET /api/:clientPath/admin/reviews
-   * @returns {Response} 200 - ReviewPageDto
-   * @returns {Response} 400 - { errorCode: "SEARCH_TOO_LONG" | "INVALID_INPUT" }
-   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
-   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
-   */
   static async list(c: AdminReviewContext): Promise<Response> {
     const parsed = parseInput(
       listReviewsQuerySchema,
@@ -115,14 +144,6 @@ export class ReviewsController {
     return handleResult(c, result);
   }
 
-  /**
-   * @name GET /api/:clientPath/admin/reviews/:id
-   * @returns {Response} 200 - ReviewDto
-   * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
-   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
-   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "REVIEW_NOT_FOUND" }
-   */
   static async getById(c: AdminReviewItemContext): Promise<Response> {
     const parsed = parseInput(
       reviewIdParamSchema,
@@ -141,14 +162,6 @@ export class ReviewsController {
     return handleResult(c, result);
   }
 
-  /**
-   * @name POST /api/:clientPath/admin/reviews/delete
-   * @returns {Response} 200 - DeletedReviewsDto
-   * @returns {Response} 400 - { errorCode: "NO_IDS_PROVIDED" | "TOO_MANY_IDS" | "INVALID_INPUT" }
-   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
-   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
-   */
   static async deleteByIds(c: AdminReviewContext): Promise<Response> {
     const body = await readJsonBody(c, ReviewFieldErrors.InvalidInput);
     if (!body.isSuccess) {
@@ -172,13 +185,6 @@ export class ReviewsController {
     return handleResult(c, result);
   }
 
-  /**
-   * @name POST /api/:clientPath/admin/reviews/delete-all
-   * @returns {Response} 200 - DeletedReviewsDto
-   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
-   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
-   */
   static async deleteAll(c: AdminReviewContext): Promise<Response> {
     const result = await ReviewsService.deleteAll(c.get("clientId"));
     return handleResult(c, result);

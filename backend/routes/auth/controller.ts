@@ -23,12 +23,24 @@ export class AuthController {
   static routes(): Hono {
     const router = new Hono();
 
+    /**
+     * @name POST /api/:clientPath/admin/login
+     * @returns {Response} 200 - UserLoginResponse
+     * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "INVALID_CREDENTIALS" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+     * @returns {Response} 429 - { errorCode: "GLOBAL_TOO_MANY_REQUESTS" }
+     */
     router.post(
       "/:clientPath/admin/login",
       rateLimit({ windowMs: 15 * 60 * 1000, limit: 10 }),
       AuthController.login
     );
 
+    /**
+     * @name POST /api/:clientPath/admin/logout
+     * @returns {Response} 204 - No Content
+     */
     router.post("/:clientPath/admin/logout", AuthController.logout);
 
     return router;
@@ -89,14 +101,6 @@ export class AuthController {
     });
   }
 
-  /**
-   * @name POST /api/:clientPath/admin/login
-   * @returns {Response} 200 - UserLoginResponse
-   * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "INVALID_INPUT" }
-   * @returns {Response} 401 - { errorCode: "INVALID_CREDENTIALS" }
-   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
-   * @returns {Response} 429 - { errorCode: "GLOBAL_TOO_MANY_REQUESTS" }
-   */
   static async login(c: PublicAuthContext): Promise<Response> {
     const body = await readJsonBody(c, UserFieldErrors.InvalidInput);
     if (!body.isSuccess) {
@@ -120,10 +124,6 @@ export class AuthController {
     return handleResult(c, result);
   }
 
-  /**
-   * @name POST /api/:clientPath/admin/logout
-   * @returns {Response} 204 - No Content
-   */
   static logout(c: PublicAuthContext): Response {
     return handleResult(c, Result.ok());
   }
