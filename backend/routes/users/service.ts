@@ -146,7 +146,7 @@ export class UsersService {
     return Result.ok(toUser(updated));
   }
 
-  static async getByIdForClient(
+  static async getById(
     clientId: string,
     id: number
   ): Promise<Result<UserProfile>> {
@@ -157,14 +157,12 @@ export class UsersService {
     return Result.ok(toUser(target.value));
   }
 
-  static async listForClient(
-    clientId: string
-  ): Promise<Result<UserProfile[]>> {
+  static async list(clientId: string): Promise<Result<UserProfile[]>> {
     const rows = await UserRepository.listByClient(clientId);
     return Result.ok(rows.map(toUser));
   }
 
-  static async createForClient(
+  static async create(
     actor: User,
     clientId: string,
     input: CreateUserInput
@@ -195,7 +193,7 @@ export class UsersService {
     return Result.ok(toUser(created));
   }
 
-  static async updateForClient(
+  static async update(
     actor: User,
     clientId: string,
     id: number,
@@ -267,7 +265,7 @@ export class UsersService {
     return Result.ok(toUser(updated));
   }
 
-  static async deleteForClient(
+  static async delete(
     actor: User,
     clientId: string,
     id: number

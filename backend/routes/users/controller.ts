@@ -129,7 +129,7 @@ export class UsersController {
       return handleResult(c, parsed);
     }
 
-    const result = await UsersService.getByIdForClient(
+    const result = await UsersService.getById(
       c.get("clientId"),
       parsed.value.id
     );
@@ -144,7 +144,7 @@ export class UsersController {
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
   static async listUsers(c: UserContext): Promise<Response> {
-    const result = await UsersService.listForClient(c.get("clientId"));
+    const result = await UsersService.list(c.get("clientId"));
     return handleResult(c, result);
   }
 
@@ -173,7 +173,7 @@ export class UsersController {
       return handleResult(c, parsed);
     }
 
-    const result = await UsersService.createForClient(
+    const result = await UsersService.create(
       c.get("user"),
       c.get("clientId"),
       parsed.value
@@ -216,7 +216,7 @@ export class UsersController {
       return handleResult(c, parsedBody);
     }
 
-    const result = await UsersService.updateForClient(
+    const result = await UsersService.update(
       c.get("user"),
       c.get("clientId"),
       parsedId.value.id,
@@ -244,7 +244,7 @@ export class UsersController {
       return handleResult(c, parsed);
     }
 
-    const result = await UsersService.deleteForClient(
+    const result = await UsersService.delete(
       c.get("user"),
       c.get("clientId"),
       parsed.value.id

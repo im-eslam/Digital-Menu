@@ -111,10 +111,7 @@ export class ReviewsController {
       return handleResult(c, parsed);
     }
 
-    const result = await ReviewsService.listForClient(
-      c.get("clientId"),
-      parsed.value
-    );
+    const result = await ReviewsService.list(c.get("clientId"), parsed.value);
     return handleResult(c, result);
   }
 
@@ -137,7 +134,7 @@ export class ReviewsController {
       return handleResult(c, parsed);
     }
 
-    const result = await ReviewsService.getByIdForClient(
+    const result = await ReviewsService.getById(
       c.get("clientId"),
       parsed.value.id
     );
@@ -168,7 +165,7 @@ export class ReviewsController {
       return handleResult(c, parsed);
     }
 
-    const result = await ReviewsService.deleteByIdsForClient(
+    const result = await ReviewsService.deleteByIds(
       c.get("clientId"),
       parsed.value.ids
     );
@@ -183,7 +180,7 @@ export class ReviewsController {
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
    */
   static async deleteAll(c: AdminReviewContext): Promise<Response> {
-    const result = await ReviewsService.deleteAllForClient(c.get("clientId"));
+    const result = await ReviewsService.deleteAll(c.get("clientId"));
     return handleResult(c, result);
   }
 }

@@ -38,7 +38,7 @@ export class ReviewsService {
     return Result.ok();
   }
 
-  static async listForClient(
+  static async list(
     clientId: string,
     query: ListReviewsQuery
   ): Promise<Result<ReviewPageDto>> {
@@ -57,7 +57,7 @@ export class ReviewsService {
     });
   }
 
-  static async getByIdForClient(
+  static async getById(
     clientId: string,
     id: ReviewIdParam["id"]
   ): Promise<Result<ReviewDto>> {
@@ -71,7 +71,7 @@ export class ReviewsService {
     return Result.ok(toReview(row));
   }
 
-  static async deleteByIdsForClient(
+  static async deleteByIds(
     clientId: string,
     ids: DeleteReviewsInput["ids"]
   ): Promise<Result<DeletedReviewsDto>> {
@@ -79,9 +79,7 @@ export class ReviewsService {
     return Result.ok({ deleted });
   }
 
-  static async deleteAllForClient(
-    clientId: string
-  ): Promise<Result<DeletedReviewsDto>> {
+  static async deleteAll(clientId: string): Promise<Result<DeletedReviewsDto>> {
     const deleted = await ReviewRepository.deleteAll(clientId);
     return Result.ok({ deleted });
   }
