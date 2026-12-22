@@ -61,7 +61,6 @@ export const USER_FIELD_ERROR_MAP: FieldErrorMap = {
     too_small: UserFieldErrors.CurrentPasswordRequired,
     too_big: UserFieldErrors.PasswordTooLong,
     invalid_type: UserFieldErrors.CurrentPasswordRequired,
-    custom: UserFieldErrors.CurrentPasswordRequired,
   },
   language: {
     invalid_value: UserFieldErrors.LanguageInvalid,

@@ -130,8 +130,8 @@ export class UsersController {
     }
 
     const result = await UsersService.getByIdForClient(
-      parsed.value.id,
-      c.get("clientId")
+      c.get("clientId"),
+      parsed.value.id
     );
     return handleResult(c, result);
   }
@@ -218,7 +218,8 @@ export class UsersController {
 
     const result = await UsersService.updateUserForClient(
       c.get("user"),
-      { clientId: c.get("clientId"), id: parsedId.value.id },
+      c.get("clientId"),
+      parsedId.value.id,
       parsedBody.value
     );
     return handleResult(c, result);

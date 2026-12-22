@@ -113,7 +113,7 @@ export class AuthService {
         `scope mismatch: token clientId=${user.value.clientId} path=${clientPath} (resolved=${client?.id ?? "null"})`
       );
     }
-    
+
     if (!client.isActive) {
       return Result.fail(
         AuthErrors.ClientInactive,
