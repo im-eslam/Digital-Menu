@@ -52,7 +52,6 @@ const baseUpdateUserSchema = z.object({
   language: userLanguageSchema.optional(),
 });
 
-// `.strict()` violations (`unrecognized_keys`) intentionally fall through to `UserFieldErrors.InvalidInput`.
 export const updateProfileInputSchema = baseUpdateUserSchema
   .strict()
   .refine(
