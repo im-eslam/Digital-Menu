@@ -101,7 +101,10 @@ export class UsersController {
       return handleResult(c, parsed);
     }
 
-    const result = await UsersService.updateUser(c.get("user"), parsed.value);
+    const result = await UsersService.updateOwnProfile(
+      c.get("user"),
+      parsed.value
+    );
     return handleResult(c, result);
   }
 
@@ -211,10 +214,10 @@ export class UsersController {
       return handleResult(c, parsedBody);
     }
 
-    const result = await UsersService.updateUser(
+    const result = await UsersService.updateUserForClient(
       c.get("user"),
-      parsedBody.value,
-      { clientId: c.get("clientId"), id: parsedId.value.id }
+      { clientId: c.get("clientId"), id: parsedId.value.id },
+      parsedBody.value
     );
     return handleResult(c, result);
   }

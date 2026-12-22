@@ -81,6 +81,7 @@ async function assertUsernameAvailable(
 }
 
 export class UsersService {
+  // Self lookup: only safe with a token-derived caller id (no tenant check).
   static async getOwnProfile(id: number): Promise<Result<UserProfile>> {
     const user = await UserRepository.getById(id);
     if (!user) {
@@ -100,6 +101,7 @@ export class UsersService {
     return Result.ok(rows.map(toProfile));
   }
 
+  // Tenant-scoped admin lookup: requires middleware-resolved clientId + param id.
   static async getUserById(
     clientId: string,
     id: number
@@ -143,73 +145,22 @@ export class UsersService {
     return Result.ok(toProfile(created));
   }
 
-  static async updateUser(
+  static async updateOwnProfile(
     actor: User,
     input: UpdateProfileInput
-  ): Promise<Result<UserProfile>>;
-  static async updateUser(
-    actor: User,
-    input: UpdateUserInput,
-    target: { clientId: string; id: number }
-  ): Promise<Result<UserProfile>>;
-  static async updateUser(
-    actor: User,
-    input: UpdateProfileInput | UpdateUserInput,
-    target?: { clientId: string; id: number }
   ): Promise<Result<UserProfile>> {
-    const isSelf = target === undefined;
-    const permissions = "permissions" in input ? input.permissions : undefined;
+    const current = actor;
 
-    // 1. Resolve target user & check authorization
-    let current: User;
-
-    if (isSelf) {
-      // Defense-in-depth: unreachable via HTTP (`updateProfileInputSchema` is
-      // `.strict()` and omits `permissions`), kept against direct internal callers.
-      if (permissions !== undefined) {
-        return Result.fail(
-          UserFieldErrors.InvalidInput,
-          `user ${actor.id} cannot modify permissions via profile update`
-        );
-      }
-
-      current = actor;
-    } else {
-      const resolved = await getClientUser(target.clientId, target.id);
-      if (!resolved.isSuccess) {
-        return resolved;
-      }
-
-      current = resolved.value;
-
-      const modifyCheck = AuthService.authorizePermission(
-        actor,
-        current.permissions
-      );
-      if (!modifyCheck.isSuccess) {
-        return modifyCheck;
-      }
-
-      if (permissions !== undefined) {
-        const grantCheck = AuthService.authorizePermission(actor, permissions);
-        if (!grantCheck.isSuccess) {
-          return grantCheck;
-        }
-      }
-    }
-
-    // 2. Compute diff & skip no-op updates
     const patch = diffUserFields(current, {
       username: input.username,
       language: input.language,
-      permissions,
+      permissions: undefined,
     });
     if (Object.keys(patch).length === 0 && input.password === undefined) {
       return Result.ok(toProfile(current));
     }
 
-    // 3. Verify currentPassword on self password changes
-    if (isSelf && input.password !== undefined) {
+    if (input.password !== undefined) {
       if (input.currentPassword === undefined) {
         return Result.fail(
           UserFieldErrors.CurrentPasswordRequired,
@@ -229,7 +180,6 @@ export class UsersService {
       }
     }
 
-    // 4. Enforce username availability
     if (patch.username !== undefined) {
       const available = await assertUsernameAvailable(
         current.clientId,
@@ -241,7 +191,6 @@ export class UsersService {
       }
     }
 
-    // 5. Hash new password & persist update
     if (input.password !== undefined) {
       patch.passwordHash = await hashPassword(input.password);
     }
@@ -249,10 +198,72 @@ export class UsersService {
     const updated = await UserRepository.update(current.id, patch);
     if (!updated) {
       return Result.fail(
-        isSelf ? AuthErrors.Unauthorized : UserErrors.UserNotFound,
-        isSelf
-          ? `user ${current.id} (clientId=${current.clientId ?? "null"}) vanished before update`
-          : `user ${current.id} vanished before update for clientId=${current.clientId}`
+        AuthErrors.Unauthorized,
+        `user ${current.id} (clientId=${current.clientId ?? "null"}) vanished before update`
+      );
+    }
+
+    return Result.ok(toProfile(updated));
+  }
+
+  static async updateUserForClient(
+    actor: User,
+    target: { clientId: string; id: number },
+    input: UpdateUserInput
+  ): Promise<Result<UserProfile>> {
+    const resolved = await getClientUser(target.clientId, target.id);
+    if (!resolved.isSuccess) {
+      return resolved;
+    }
+    const current = resolved.value;
+
+    const modifyCheck = AuthService.authorizePermission(
+      actor,
+      current.permissions
+    );
+    if (!modifyCheck.isSuccess) {
+      return modifyCheck;
+    }
+
+    if (input.permissions !== undefined) {
+      const grantCheck = AuthService.authorizePermission(
+        actor,
+        input.permissions
+      );
+      if (!grantCheck.isSuccess) {
+        return grantCheck;
+      }
+    }
+
+    const patch = diffUserFields(current, {
+      username: input.username,
+      language: input.language,
+      permissions: input.permissions,
+    });
+    if (Object.keys(patch).length === 0 && input.password === undefined) {
+      return Result.ok(toProfile(current));
+    }
+
+    if (patch.username !== undefined) {
+      const available = await assertUsernameAvailable(
+        current.clientId,
+        patch.username,
+        current.id
+      );
+      if (!available.isSuccess) {
+        return available;
+      }
+    }
+
+    if (input.password !== undefined) {
+      patch.passwordHash = await hashPassword(input.password);
+    }
+
+    const updated = await UserRepository.update(current.id, patch);
+    if (!updated) {
+      return Result.fail(
+        UserErrors.UserNotFound,
+        `user ${current.id} vanished before update for clientId=${current.clientId}`
       );
     }
 
