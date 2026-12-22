@@ -15,7 +15,6 @@ import type {
 } from "./dtos/user-write-dto.ts";
 import { UserErrors, UserFieldErrors } from "./errors.ts";
 
-// #region Helpers
 function toProfile(row: User): UserProfile {
   return {
     id: row.id,
@@ -80,10 +79,9 @@ async function assertUsernameAvailable(
 
   return Result.ok();
 }
-// #endregion
 
 export class UsersService {
-  static async getUser(id: number): Promise<Result<UserProfile>> {
+  static async getOwnProfile(id: number): Promise<Result<UserProfile>> {
     const user = await UserRepository.getById(id);
     if (!user) {
       return Result.fail(
@@ -166,6 +164,8 @@ export class UsersService {
     let current: User;
 
     if (isSelf) {
+      // Defense-in-depth: unreachable via HTTP (`updateProfileInputSchema` is
+      // `.strict()` and omits `permissions`), kept against direct internal callers.
       if (permissions !== undefined) {
         return Result.fail(
           UserFieldErrors.InvalidInput,

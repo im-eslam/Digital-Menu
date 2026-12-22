@@ -4,22 +4,17 @@ import { handleResult, readJsonBody } from "../../common/http.ts";
 import { Result } from "../../common/returns.ts";
 import { parseInput } from "../../common/validation.ts";
 import { rateLimit } from "../../middleware/rate-limiter.ts";
-import type { User } from "../../repositories/users.ts";
 import { UserFieldErrors } from "../users/errors.ts";
 import { loginInputSchema } from "./dtos/auth-write-dto.ts";
 import { AUTH_FIELD_ERROR_MAP } from "./errors.ts";
-import { AuthService } from "./service.ts";
+import { AuthService, type AuthContext } from "./service.ts";
 
 export type AuthUserContextEnv = {
-  Variables: {
-    user: User;
-  };
+  Variables: Pick<AuthContext, "user">;
 };
 
 export type AuthContextEnv = {
-  Variables: AuthUserContextEnv["Variables"] & {
-    clientId: string;
-  };
+  Variables: AuthContext;
 };
 
 type PublicAuthContext = Context<Env, "/:clientPath/*">;

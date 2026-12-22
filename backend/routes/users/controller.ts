@@ -73,7 +73,7 @@ export class UsersController {
    * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
    */
   static async getProfile(c: ProfileContext): Promise<Response> {
-    const result = await UsersService.getUser(c.get("user").id);
+    const result = await UsersService.getOwnProfile(c.get("user").id);
     return handleResult(c, result);
   }
 

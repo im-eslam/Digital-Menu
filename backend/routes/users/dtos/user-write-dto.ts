@@ -45,41 +45,25 @@ export const createUserInputSchema = z.object({
   permissions: userPermissionsSchema,
 });
 
-const rejectPermissionsOnProfile = (value: unknown): boolean =>
-  typeof value !== "object" ||
-  value === null ||
-  !("permissions" in value) ||
-  (value as { permissions?: unknown }).permissions === undefined;
+const baseUpdateUserSchema = z.object({
+  username: userUsernameSchema.optional(),
+  password: userPasswordSchema.optional(),
+  currentPassword: z.string().min(1).max(USER_LIMITS.password.max).optional(),
+  language: userLanguageSchema.optional(),
+});
 
-export const updateProfileInputSchema = z
-  .unknown()
-  .refine(rejectPermissionsOnProfile)
-  .pipe(
-    z
-      .object({
-        username: userUsernameSchema.optional(),
-        password: userPasswordSchema.optional(),
-        currentPassword: z
-          .string()
-          .min(1)
-          .max(USER_LIMITS.password.max)
-          .optional(),
-        language: userLanguageSchema.optional(),
-      })
-      .refine(
-        (input) =>
-          input.username !== undefined ||
-          input.password !== undefined ||
-          input.language !== undefined
-      )
+// `.strict()` violations (`unrecognized_keys`) intentionally fall through to `UserFieldErrors.InvalidInput`.
+export const updateProfileInputSchema = baseUpdateUserSchema
+  .strict()
+  .refine(
+    (input) =>
+      input.username !== undefined ||
+      input.password !== undefined ||
+      input.language !== undefined
   );
 
-export const updateUserInputSchema = z
-  .object({
-    username: userUsernameSchema.optional(),
-    password: userPasswordSchema.optional(),
-    currentPassword: z.string().min(1).max(USER_LIMITS.password.max).optional(),
-    language: userLanguageSchema.optional(),
+export const updateUserInputSchema = baseUpdateUserSchema
+  .extend({
     permissions: userPermissionsSchema.optional(),
   })
   .refine(
