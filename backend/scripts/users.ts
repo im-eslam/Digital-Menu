@@ -272,6 +272,27 @@ async function requireClient(
   return Outcome.ok(client);
 }
 
+async function assertUsernameAvailable(
+  scope: string | null,
+  username: string,
+  excludeId?: number
+): Promise<Outcome<void, UsersFailureReason>> {
+  const taken = await UserRepository.isUsernameTaken(username, {
+    clientId: scope,
+    excludeId,
+    includeMaster: true,
+  });
+  if (taken) {
+    return Outcome.fail(
+      "user_already_exists",
+      scope === null
+        ? `Username "${username}" is already taken by a tenant user.`
+        : `Username "${username}" is already taken in client "${scope}" or by the master user.`
+    );
+  }
+  return Outcome.ok();
+}
+
 async function assertScopeAvailable(
   scope: string | null,
   username: string
@@ -284,17 +305,9 @@ async function assertScopeAvailable(
         `A master user ("${existing.username}") already exists. Edit or delete it first.`
       );
     }
-    return Outcome.ok();
   }
 
-  const existing = await UserRepository.getByUsername(username, scope);
-  if (existing !== null) {
-    return Outcome.fail(
-      "user_already_exists",
-      `Client "${scope}" already has a user named "${username}".`
-    );
-  }
-  return Outcome.ok();
+  return assertUsernameAvailable(scope, username);
 }
 
 async function requireUser(
@@ -521,12 +534,12 @@ async function edit(options: {
   const current = currentResult.value;
   const nextUsername = newUsername ?? current.username;
 
-  if (
-    scope !== null &&
-    newUsername !== undefined &&
-    newUsername !== current.username
-  ) {
-    const available = await assertScopeAvailable(scope, newUsername);
+  if (newUsername !== undefined && newUsername !== current.username) {
+    const available = await assertUsernameAvailable(
+      scope,
+      newUsername,
+      current.id
+    );
     if (!available.isSuccess) {
       return available;
     }

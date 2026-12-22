@@ -14,7 +14,7 @@ export const LANGUAGES = ["en", "ar"] as const;
 
 export const USER_LIMITS = {
   username: { min: 3, max: 50, pattern: /^[a-zA-Z0-9][a-zA-Z0-9._-]{2,49}$/ },
-  password: { min: 10, max: 128 },
+  password: { min: 10, max: 72 },
   language: { max: 2 },
   passwordHash: { max: 255 },
 } as const;

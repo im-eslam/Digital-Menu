@@ -7,6 +7,11 @@ export const UserErrors = {
     code: "INVALID_CURRENT_PASSWORD",
   },
 
+  CannotUpdateSelf: {
+    type: "Forbidden",
+    code: "CANNOT_UPDATE_SELF",
+  },
+
   CannotDeleteSelf: {
     type: "Forbidden",
     code: "CANNOT_DELETE_SELF",
@@ -54,7 +59,7 @@ export const USER_FIELD_ERROR_MAP: FieldErrorMap = {
   },
   currentPassword: {
     too_small: UserFieldErrors.CurrentPasswordRequired,
-    too_big: UserFieldErrors.CurrentPasswordRequired,
+    too_big: UserFieldErrors.PasswordTooLong,
     invalid_type: UserFieldErrors.CurrentPasswordRequired,
     custom: UserFieldErrors.CurrentPasswordRequired,
   },

@@ -216,6 +216,13 @@ export class UsersService {
     }
     const current = resolved.value;
 
+    if (current.id === actor.id) {
+      return Result.fail(
+        UserErrors.CannotUpdateSelf,
+        `user ${actor.id} attempted to update itself`
+      );
+    }
+
     const modifyCheck = AuthService.authorizePermission(
       actor,
       current.permissions

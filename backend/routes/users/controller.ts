@@ -34,16 +34,16 @@ export class UsersController {
       UsersController.updateProfile
     );
     router.get(
-      "/:clientPath/admin/users",
-      AuthController.requireAuth,
-      AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
-      UsersController.listUsers
-    );
-    router.get(
       "/:clientPath/admin/users/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
       UsersController.getUserById
+    );
+    router.get(
+      "/:clientPath/admin/users",
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
+      UsersController.listUsers
     );
     router.post(
       "/:clientPath/admin/users",
@@ -111,18 +111,6 @@ export class UsersController {
   }
 
   /**
-   * @name GET /api/:clientPath/admin/users
-   * @returns {Response} 200 - UserProfile[]
-   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
-   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
-   */
-  static async listUsers(c: UserContext): Promise<Response> {
-    const result = await UsersService.listUsersForClient(c.get("clientId"));
-    return handleResult(c, result);
-  }
-
-  /**
    * @name GET /api/:clientPath/admin/users/:id
    * @returns {Response} 200 - UserProfile
    * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
@@ -145,6 +133,18 @@ export class UsersController {
       parsed.value.id,
       c.get("clientId")
     );
+    return handleResult(c, result);
+  }
+
+  /**
+   * @name GET /api/:clientPath/admin/users
+   * @returns {Response} 200 - UserProfile[]
+   * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
+   * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
+   */
+  static async listUsers(c: UserContext): Promise<Response> {
+    const result = await UsersService.listUsersForClient(c.get("clientId"));
     return handleResult(c, result);
   }
 
@@ -184,9 +184,9 @@ export class UsersController {
   /**
    * @name PATCH /api/:clientPath/admin/users/:id
    * @returns {Response} 200 - UserProfile
-   * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "CURRENT_PASSWORD_REQUIRED" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "PERMISSIONS_INVALID" | "INVALID_INPUT" }
+   * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "PERMISSIONS_INVALID" | "INVALID_INPUT" }
    * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
-   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
+   * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" | "CANNOT_UPDATE_SELF" }
    * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "USER_NOT_FOUND" }
    * @returns {Response} 409 - { errorCode: "USERNAME_TAKEN" }
    */

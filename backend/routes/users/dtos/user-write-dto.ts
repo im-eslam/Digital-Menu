@@ -38,21 +38,25 @@ export const userIdParamSchema = z.object({
     ),
 });
 
-export const createUserInputSchema = z.object({
-  username: userUsernameSchema,
-  password: userPasswordSchema,
-  language: userLanguageSchema.optional().default(LANGUAGES[0]),
-  permissions: userPermissionsSchema,
-});
+export const createUserInputSchema = z
+  .object({
+    username: userUsernameSchema,
+    password: userPasswordSchema,
+    language: userLanguageSchema.optional().default(LANGUAGES[0]),
+    permissions: userPermissionsSchema,
+  })
+  .strict();
 
 const baseUpdateUserSchema = z.object({
   username: userUsernameSchema.optional(),
   password: userPasswordSchema.optional(),
-  currentPassword: z.string().min(1).max(USER_LIMITS.password.max).optional(),
   language: userLanguageSchema.optional(),
 });
 
 export const updateProfileInputSchema = baseUpdateUserSchema
+  .extend({
+    currentPassword: z.string().min(1).max(USER_LIMITS.password.max).optional(),
+  })
   .strict()
   .refine(
     (input) =>
@@ -65,6 +69,7 @@ export const updateUserInputSchema = baseUpdateUserSchema
   .extend({
     permissions: userPermissionsSchema.optional(),
   })
+  .strict()
   .refine(
     (input) =>
       input.username !== undefined ||
