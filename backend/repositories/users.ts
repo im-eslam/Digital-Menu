@@ -1,8 +1,6 @@
 import { and, asc, desc, eq, ne, or } from "drizzle-orm";
 import { db } from "../lib/db.ts";
-import { users } from "../models/users.ts";
-
-export type User = typeof users.$inferSelect;
+import { users, type User } from "../models/users.ts";
 
 export type InsertUserValues = {
   clientId: string | null;

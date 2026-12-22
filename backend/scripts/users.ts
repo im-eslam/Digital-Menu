@@ -2,14 +2,16 @@ import { z } from "zod";
 import { Outcome } from "../common/returns.ts";
 import { db } from "../lib/db.ts";
 import { hashPassword } from "../lib/password.ts";
+import type { Client } from "../models/clients.ts";
 import {
   ALL_USER_PERMISSIONS,
   LANGUAGES,
   USER_LIMITS,
   USER_PERMISSIONS,
+  type User,
 } from "../models/users.ts";
-import { ClientRepository, type Client } from "../repositories/clients.ts";
-import { UserRepository, type User } from "../repositories/users.ts";
+import { ClientRepository } from "../repositories/clients.ts";
+import { UserRepository } from "../repositories/users.ts";
 import {
   userPasswordSchema,
   userUsernameSchema,

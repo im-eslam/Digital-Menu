@@ -1,10 +1,9 @@
 import { z } from "zod";
 import { Outcome } from "../common/returns.ts";
 import { db } from "../lib/db.ts";
-import { CLIENT_LIMITS } from "../models/clients.ts";
+import { CLIENT_LIMITS, type Client } from "../models/clients.ts";
 import {
   ClientRepository,
-  type Client,
   type UpdateClientPatch,
 } from "../repositories/clients.ts";
 import {

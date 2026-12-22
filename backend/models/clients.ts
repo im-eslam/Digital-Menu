@@ -28,3 +28,5 @@ export const clients = pgTable(
   },
   (t) => [uniqueIndex("ix_clients_path").on(t.path)]
 );
+
+export type Client = typeof clients.$inferSelect;

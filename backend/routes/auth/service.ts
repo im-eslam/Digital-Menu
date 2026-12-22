@@ -5,9 +5,10 @@ import {
   issueToken,
   type TokenPayload,
 } from "../../lib/token.ts";
+import type { User } from "../../models/users.ts";
 import { ClientRepository } from "../../repositories/clients.ts";
-import { UserRepository, type User } from "../../repositories/users.ts";
-import type { UserProfile } from "../users/dtos/user-read-dto.ts";
+import { UserRepository } from "../../repositories/users.ts";
+import { toUser } from "../users/dtos/user-read-dto.ts";
 import type { UserLoginResponse } from "./dtos/auth-read-dto.ts";
 import type { LoginInput } from "./dtos/auth-write-dto.ts";
 import { AuthErrors } from "./errors.ts";
@@ -17,16 +18,6 @@ export type AuthContextNullable = { user: User; clientId: string | null };
 
 function hasPermissions(user: User, required: number): boolean {
   return user.isMaster || (user.permissions & required) === required;
-}
-
-function toUser(row: User): UserProfile {
-  return {
-    id: row.id,
-    username: row.username,
-    language: row.language,
-    isMaster: row.isMaster,
-    permissions: row.permissions,
-  };
 }
 
 async function decodeToken(

@@ -1,29 +1,19 @@
 import { Result } from "../../common/returns.ts";
 import { hashPassword, verifyPassword } from "../../lib/password.ts";
+import type { User } from "../../models/users.ts";
 import {
   UserRepository,
   type UpdateUserPatch,
-  type User,
 } from "../../repositories/users.ts";
 import { AuthErrors } from "../auth/errors.ts";
 import { AuthService } from "../auth/service.ts";
-import type { UserProfile } from "./dtos/user-read-dto.ts";
+import { toUser, type UserProfile } from "./dtos/user-read-dto.ts";
 import type {
   CreateUserInput,
   UpdateProfileInput,
   UpdateUserInput,
 } from "./dtos/user-write-dto.ts";
 import { UserErrors, UserFieldErrors } from "./errors.ts";
-
-function toUser(row: User): UserProfile {
-  return {
-    id: row.id,
-    username: row.username,
-    language: row.language,
-    isMaster: row.isMaster,
-    permissions: row.permissions,
-  };
-}
 
 function diffUserFields(
   current: User,
