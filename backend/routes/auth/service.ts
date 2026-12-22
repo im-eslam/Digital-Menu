@@ -5,7 +5,7 @@ import {
   issueToken,
   type TokenPayload,
 } from "../../lib/token.ts";
-import { ClientRepository, type Client } from "../../repositories/clients.ts";
+import { ClientRepository } from "../../repositories/clients.ts";
 import { UserRepository, type User } from "../../repositories/users.ts";
 import type { UserProfile } from "../users/dtos/user-read-dto.ts";
 import type { UserLoginResponse } from "./dtos/auth-read-dto.ts";
@@ -57,102 +57,6 @@ async function loadTokenUser(userId: number): Promise<Result<User>> {
   return Result.ok(user);
 }
 
-function resolveMasterContext(
-  user: User,
-  client: Client | null,
-  clientPath: string,
-  requireClient: boolean | undefined
-): Result<AuthContextNullable> {
-  if (!client) {
-    if (requireClient === false) {
-      return Result.ok({ user, clientId: null });
-    }
-
-    return Result.fail(AuthErrors.ClientNotFound, `clientPath=${clientPath}`);
-  }
-
-  return Result.ok({ user, clientId: client.id });
-}
-
-function resolveTenantContext(
-  user: User,
-  token: TokenPayload,
-  client: Client | null,
-  clientPath: string
-): Result<AuthContext> {
-  if (user.clientId !== token.clientId) {
-    return Result.fail(
-      AuthErrors.Unauthorized,
-      `scope mismatch: user ${user.id} clientId=${user.clientId} token clientId=${token.clientId ?? "null"}`
-    );
-  }
-  if (!client || client.id !== user.clientId) {
-    return Result.fail(
-      AuthErrors.Unauthorized,
-      `scope mismatch: token clientId=${user.clientId} path=${clientPath} (resolved=${client?.id ?? "null"})`
-    );
-  }
-
-  if (!client.isActive) {
-    return Result.fail(
-      AuthErrors.ClientInactive,
-      `client ${user.clientId} inactive`
-    );
-  }
-
-  return Result.ok({ user, clientId: client.id });
-}
-
-async function findLoginCandidate(
-  client: Client | null,
-  master: User | null,
-  username: string
-): Promise<User | null> {
-  if (master !== null && master.username === username) {
-    return master;
-  }
-  if (client !== null) {
-    return UserRepository.getByUsername(username, client.id);
-  }
-  return null;
-}
-
-async function verifyLoginCredentials(
-  candidate: User | null,
-  input: LoginInput,
-  clientPath: string
-): Promise<Result<User>> {
-  const passwordMatches = await verifyPassword(
-    input.password,
-    candidate?.passwordHash ?? null
-  );
-  
-  if (!candidate || !passwordMatches) {
-    return Result.fail(
-      AuthErrors.InvalidCredentials,
-      `login failed for username=${input.username} clientPath=${clientPath} (${
-        candidate ? "password mismatch" : "no matching user"
-      })`
-    );
-  }
-
-  return Result.ok(candidate);
-}
-
-function assertClientActiveForLogin(
-  candidate: User,
-  client: Client | null
-): Result<void> {
-  if (!candidate.isMaster && !client?.isActive) {
-    return Result.fail(
-      AuthErrors.ClientInactive,
-      `client ${candidate.clientId} inactive`
-    );
-  }
-
-  return Result.ok();
-}
-
 export class AuthService {
   static async authenticate(
     authorizationHeader: string | undefined,
@@ -182,14 +86,42 @@ export class AuthService {
       return user;
     }
 
-    return user.value.isMaster
-      ? resolveMasterContext(
-          user.value,
-          client,
-          clientPath,
-          options?.requireClient
-        )
-      : resolveTenantContext(user.value, token.value, client, clientPath);
+    if (user.value.isMaster) {
+      if (!client) {
+        if (options?.requireClient === false) {
+          return Result.ok({ user: user.value, clientId: null });
+        }
+
+        return Result.fail(
+          AuthErrors.ClientNotFound,
+          `clientPath=${clientPath}`
+        );
+      }
+
+      return Result.ok({ user: user.value, clientId: client.id });
+    }
+
+    if (user.value.clientId !== token.value.clientId) {
+      return Result.fail(
+        AuthErrors.Unauthorized,
+        `scope mismatch: user ${user.value.id} clientId=${user.value.clientId} token clientId=${token.value.clientId ?? "null"}`
+      );
+    }
+    if (!client || client.id !== user.value.clientId) {
+      return Result.fail(
+        AuthErrors.Unauthorized,
+        `scope mismatch: token clientId=${user.value.clientId} path=${clientPath} (resolved=${client?.id ?? "null"})`
+      );
+    }
+    
+    if (!client.isActive) {
+      return Result.fail(
+        AuthErrors.ClientInactive,
+        `client ${user.value.clientId} inactive`
+      );
+    }
+
+    return Result.ok({ user: user.value, clientId: client.id });
   }
 
   static authorizePermission(user: User, required: number): Result<void> {
@@ -212,18 +144,35 @@ export class AuthService {
       UserRepository.getMaster(),
     ]);
 
-    const candidate = await findLoginCandidate(client, master, input.username);
-    const verified = await verifyLoginCredentials(candidate, input, clientPath);
-    if (!verified.isSuccess) {
-      return verified;
+    let candidate: User | null = null;
+    if (master !== null && master.username === input.username) {
+      candidate = master;
+    } else if (client !== null) {
+      candidate = await UserRepository.getByUsername(input.username, client.id);
     }
 
-    const activeCheck = assertClientActiveForLogin(verified.value, client);
-    if (!activeCheck.isSuccess) {
-      return activeCheck;
+    const passwordMatches = await verifyPassword(
+      input.password,
+      candidate?.passwordHash ?? null
+    );
+
+    if (!candidate || !passwordMatches) {
+      return Result.fail(
+        AuthErrors.InvalidCredentials,
+        `login failed for username=${input.username} clientPath=${clientPath} (${
+          candidate ? "password mismatch" : "no matching user"
+        })`
+      );
     }
 
-    const token = await issueToken(verified.value.id, verified.value.clientId);
-    return Result.ok({ token, user: toProfile(verified.value) });
+    if (!candidate.isMaster && !client?.isActive) {
+      return Result.fail(
+        AuthErrors.ClientInactive,
+        `client ${candidate.clientId} inactive`
+      );
+    }
+
+    const token = await issueToken(candidate.id, candidate.clientId);
+    return Result.ok({ token, user: toProfile(candidate) });
   }
 }
