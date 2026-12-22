@@ -141,9 +141,9 @@ export class UsersController {
       return handleResult(c, parsed);
     }
 
-    const result = await UsersService.getUserById(
-      c.get("clientId"),
-      parsed.value.id
+    const result = await UsersService.getByIdForClient(
+      parsed.value.id,
+      c.get("clientId")
     );
     return handleResult(c, result);
   }
@@ -173,7 +173,7 @@ export class UsersController {
       return handleResult(c, parsed);
     }
 
-    const result = await UsersService.createUser(
+    const result = await UsersService.createUserForClient(
       c.get("user"),
       c.get("clientId"),
       parsed.value
@@ -243,7 +243,7 @@ export class UsersController {
       return handleResult(c, parsed);
     }
 
-    const result = await UsersService.deleteUser(
+    const result = await UsersService.deleteUserForClient(
       c.get("user"),
       c.get("clientId"),
       parsed.value.id

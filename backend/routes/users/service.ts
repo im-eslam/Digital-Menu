@@ -46,8 +46,8 @@ function diffUserFields(
 }
 
 async function getClientUser(
-  clientId: string,
-  id: number
+  id: number,
+  clientId: string
 ): Promise<Result<User>> {
   const target = await UserRepository.getById(id);
   if (!target || target.clientId !== clientId || target.isMaster) {
@@ -156,11 +156,11 @@ export class UsersService {
     return Result.ok(toProfile(updated));
   }
 
-  static async getUserById(
-    clientId: string,
-    id: number
+  static async getByIdForClient(
+    id: number,
+    clientId: string
   ): Promise<Result<UserProfile>> {
-    const target = await getClientUser(clientId, id);
+    const target = await getClientUser(id, clientId);
     if (!target.isSuccess) {
       return target;
     }
@@ -174,7 +174,7 @@ export class UsersService {
     return Result.ok(rows.map(toProfile));
   }
 
-  static async createUser(
+  static async createUserForClient(
     actor: User,
     clientId: string,
     input: CreateUserInput
@@ -210,7 +210,7 @@ export class UsersService {
     target: { clientId: string; id: number },
     input: UpdateUserInput
   ): Promise<Result<UserProfile>> {
-    const resolved = await getClientUser(target.clientId, target.id);
+    const resolved = await getClientUser(target.id, target.clientId);
     if (!resolved.isSuccess) {
       return resolved;
     }
@@ -269,12 +269,12 @@ export class UsersService {
     return Result.ok(toProfile(updated));
   }
 
-  static async deleteUser(
+  static async deleteUserForClient(
     actor: User,
     clientId: string,
     id: number
   ): Promise<Result<void>> {
-    const resolved = await getClientUser(clientId, id);
+    const resolved = await getClientUser(id, clientId);
     if (!resolved.isSuccess) {
       return resolved;
     }
