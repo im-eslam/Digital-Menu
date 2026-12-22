@@ -19,7 +19,7 @@ function hasPermissions(user: User, required: number): boolean {
   return user.isMaster || (user.permissions & required) === required;
 }
 
-function toProfile(row: User): UserProfile {
+function toUser(row: User): UserProfile {
   return {
     id: row.id,
     username: row.username,
@@ -173,6 +173,6 @@ export class AuthService {
     }
 
     const token = await issueToken(candidate.id, candidate.clientId);
-    return Result.ok({ token, user: toProfile(candidate) });
+    return Result.ok({ token, user: toUser(candidate) });
   }
 }

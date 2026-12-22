@@ -15,7 +15,7 @@ import type {
 } from "./dtos/user-write-dto.ts";
 import { UserErrors, UserFieldErrors } from "./errors.ts";
 
-function toProfile(row: User): UserProfile {
+function toUser(row: User): UserProfile {
   return {
     id: row.id,
     username: row.username,
@@ -87,7 +87,7 @@ export class UsersService {
         `user ${id} not found or deleted`
       );
     }
-    return Result.ok(toProfile(user));
+    return Result.ok(toUser(user));
   }
 
   static async updateProfile(
@@ -108,7 +108,7 @@ export class UsersService {
       permissions: undefined,
     });
     if (Object.keys(patch).length === 0 && input.password === undefined) {
-      return Result.ok(toProfile(current));
+      return Result.ok(toUser(current));
     }
 
     if (input.password !== undefined) {
@@ -153,7 +153,7 @@ export class UsersService {
       );
     }
 
-    return Result.ok(toProfile(updated));
+    return Result.ok(toUser(updated));
   }
 
   static async getByIdForClient(
@@ -164,14 +164,14 @@ export class UsersService {
     if (!target.isSuccess) {
       return target;
     }
-    return Result.ok(toProfile(target.value));
+    return Result.ok(toUser(target.value));
   }
 
   static async listUsersForClient(
     clientId: string
   ): Promise<Result<UserProfile[]>> {
     const rows = await UserRepository.listByClient(clientId);
-    return Result.ok(rows.map(toProfile));
+    return Result.ok(rows.map(toUser));
   }
 
   static async createUserForClient(
@@ -202,7 +202,7 @@ export class UsersService {
       permissions: input.permissions,
     });
 
-    return Result.ok(toProfile(created));
+    return Result.ok(toUser(created));
   }
 
   static async updateUserForClient(
@@ -247,7 +247,7 @@ export class UsersService {
       permissions: input.permissions,
     });
     if (Object.keys(patch).length === 0 && input.password === undefined) {
-      return Result.ok(toProfile(current));
+      return Result.ok(toUser(current));
     }
 
     if (patch.username !== undefined) {
@@ -273,7 +273,7 @@ export class UsersService {
       );
     }
 
-    return Result.ok(toProfile(updated));
+    return Result.ok(toUser(updated));
   }
 
   static async deleteUserForClient(
