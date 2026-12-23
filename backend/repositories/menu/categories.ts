@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
 import {
   menuCategories,
@@ -42,6 +42,46 @@ export class MenuCategoryRepository {
       )
       .limit(1);
     return row ?? null;
+  }
+
+  static async isNameTaken(
+    configId: string,
+    options: { nameEn?: string; nameAr?: string; excludeId?: number },
+    executor: DbExecutor = db
+  ): Promise<boolean> {
+    const nameMatches = [];
+    if (options.nameEn !== undefined) {
+      nameMatches.push(
+        eq(
+          sql`lower(trim(${menuCategories.nameEn}))`,
+          options.nameEn.trim().toLowerCase()
+        )
+      );
+    }
+    if (options.nameAr !== undefined) {
+      nameMatches.push(
+        eq(
+          sql`lower(trim(${menuCategories.nameAr}))`,
+          options.nameAr.trim().toLowerCase()
+        )
+      );
+    }
+    if (nameMatches.length === 0) return false;
+
+    const conditions = [
+      eq(menuCategories.configId, configId),
+      or(...nameMatches),
+    ];
+    if (options.excludeId !== undefined) {
+      conditions.push(ne(menuCategories.id, options.excludeId));
+    }
+
+    const [row] = await executor
+      .select({ id: menuCategories.id })
+      .from(menuCategories)
+      .where(and(...conditions))
+      .limit(1);
+    return row !== undefined;
   }
 
   static async insert(

@@ -1,5 +1,12 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, varchar } from "drizzle-orm/pg-core";
+import {
+  check,
+  index,
+  integer,
+  pgTable,
+  uniqueIndex,
+  varchar,
+} from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS } from "../clients.ts";
 import { menuConfig } from "./config.ts";
 
@@ -30,6 +37,15 @@ export const menuCategories = pgTable(
   },
   (t) => [
     index("ix_menu_categories_config").on(t.configId, t.sortOrder, t.id),
+
+    uniqueIndex("ix_menu_categories_name_en").on(
+      t.configId,
+      sql`lower(trim(${t.nameEn}))`
+    ),
+    uniqueIndex("ix_menu_categories_name_ar").on(
+      t.configId,
+      sql`lower(trim(${t.nameAr}))`
+    ),
 
     check(
       "ck_menu_categories_name_nonempty",

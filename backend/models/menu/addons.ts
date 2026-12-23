@@ -5,6 +5,7 @@ import {
   index,
   integer,
   pgTable,
+  uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS } from "../clients.ts";
@@ -39,6 +40,15 @@ export const menuAddons = pgTable(
   },
   (t) => [
     index("ix_menu_addons_config").on(t.configId, t.id),
+
+    uniqueIndex("ix_menu_addons_name_en").on(
+      t.configId,
+      sql`lower(trim(${t.nameEn}))`
+    ),
+    uniqueIndex("ix_menu_addons_name_ar").on(
+      t.configId,
+      sql`lower(trim(${t.nameAr}))`
+    ),
 
     check(
       "ck_menu_addons_name_nonempty",
