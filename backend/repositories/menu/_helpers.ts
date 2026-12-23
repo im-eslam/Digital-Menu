@@ -1,4 +1,12 @@
-import { sql, type AnyColumn, type SQL } from "drizzle-orm";
+import { eq, isNull, sql, type AnyColumn, type SQL } from "drizzle-orm";
+
+export function eqOrNull<T>(column: AnyColumn, value: T | null): SQL {
+  return value === null ? isNull(column) : eq(column, value);
+}
+
+export function buildNextSortOrder(column: AnyColumn): SQL<number> {
+  return sql<number>`coalesce(max(${column}) + 1, 0)`.mapWith(Number);
+}
 
 export function buildSortOrderCase(
   column: AnyColumn,

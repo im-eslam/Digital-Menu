@@ -1,19 +1,15 @@
-import {
-  and,
-  asc,
-  eq,
-  getTableColumns,
-  inArray,
-  isNull,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
 import {
   menuProductRelated,
   type MenuProductRelated,
 } from "../../models/menu/product-related.ts";
 import { menuProducts } from "../../models/menu/products.ts";
-import { buildSortOrderCase } from "./_helpers.ts";
+import {
+  buildNextSortOrder,
+  buildSortOrderCase,
+  eqOrNull,
+} from "./_helpers.ts";
 
 export type InsertMenuProductRelatedValues = {
   productId: number;
@@ -24,6 +20,10 @@ export type InsertMenuProductRelatedValues = {
 export type UpdateMenuProductRelatedPatch = Partial<
   Pick<MenuProductRelated, "relatedProductId" | "sortOrder">
 >;
+export type UpdateMenuProductRelatedEntry = {
+  relatedProductId: number;
+  patch: UpdateMenuProductRelatedPatch;
+};
 
 export class MenuProductRelatedRepository {
   static async listByConfig(
@@ -60,9 +60,7 @@ export class MenuProductRelatedRepository {
       .where(
         and(
           eq(menuProducts.configId, configId),
-          categoryId === null
-            ? isNull(menuProducts.categoryId)
-            : eq(menuProducts.categoryId, categoryId)
+          eqOrNull(menuProducts.categoryId, categoryId)
         )
       )
       .orderBy(
@@ -130,6 +128,18 @@ export class MenuProductRelatedRepository {
     return row;
   }
 
+  static async insertMany(
+    values: readonly InsertMenuProductRelatedValues[],
+    executor: DbExecutor = db
+  ): Promise<MenuProductRelated[]> {
+    if (values.length === 0) return [];
+
+    return executor
+      .insert(menuProductRelated)
+      .values([...values])
+      .returning();
+  }
+
   static async update(
     productId: number,
     relatedProductId: number,
@@ -149,6 +159,26 @@ export class MenuProductRelatedRepository {
     return row ?? null;
   }
 
+  static async updateMany(
+    productId: number,
+    entries: readonly UpdateMenuProductRelatedEntry[],
+    executor: DbExecutor = db
+  ): Promise<MenuProductRelated[]> {
+    if (entries.length === 0) return [];
+
+    const updated: MenuProductRelated[] = [];
+    for (const entry of entries) {
+      const row = await MenuProductRelatedRepository.update(
+        productId,
+        entry.relatedProductId,
+        entry.patch,
+        executor
+      );
+      if (row !== null) updated.push(row);
+    }
+    return updated;
+  }
+
   static async delete(
     productId: number,
     relatedProductId: number,
@@ -166,14 +196,31 @@ export class MenuProductRelatedRepository {
     return rows.length > 0;
   }
 
+  static async deleteMany(
+    productId: number,
+    relatedProductIds: readonly number[],
+    executor: DbExecutor = db
+  ): Promise<number> {
+    if (relatedProductIds.length === 0) return 0;
+
+    const rows = await executor
+      .delete(menuProductRelated)
+      .where(
+        and(
+          eq(menuProductRelated.productId, productId),
+          inArray(menuProductRelated.relatedProductId, [...relatedProductIds])
+        )
+      )
+      .returning({ id: menuProductRelated.id });
+    return rows.length;
+  }
+
   static async nextSortOrder(
     productId: number,
     executor: DbExecutor = db
   ): Promise<number> {
     const [row] = await executor
-      .select({
-        next: sql<number>`coalesce(max(${menuProductRelated.sortOrder}) + 1, 0)`,
-      })
+      .select({ next: buildNextSortOrder(menuProductRelated.sortOrder) })
       .from(menuProductRelated)
       .where(eq(menuProductRelated.productId, productId));
     return row?.next ?? 0;
@@ -181,23 +228,25 @@ export class MenuProductRelatedRepository {
 
   static async reorder(
     productId: number,
-    orderedRelatedIds: readonly number[],
+    orderedRelatedProductIds: readonly number[],
     executor: DbExecutor = db
   ): Promise<void> {
-    if (orderedRelatedIds.length === 0) return;
+    if (orderedRelatedProductIds.length === 0) return;
 
     await executor
       .update(menuProductRelated)
       .set({
         sortOrder: buildSortOrderCase(
           menuProductRelated.relatedProductId,
-          orderedRelatedIds
+          orderedRelatedProductIds
         ),
       })
       .where(
         and(
           eq(menuProductRelated.productId, productId),
-          inArray(menuProductRelated.relatedProductId, [...orderedRelatedIds])
+          inArray(menuProductRelated.relatedProductId, [
+            ...orderedRelatedProductIds,
+          ])
         )
       );
   }

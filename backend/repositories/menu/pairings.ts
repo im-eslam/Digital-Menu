@@ -1,7 +1,7 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
 import { menuPairings, type MenuPairing } from "../../models/menu/pairings.ts";
-import { buildSortOrderCase } from "./_helpers.ts";
+import { buildNextSortOrder, buildSortOrderCase } from "./_helpers.ts";
 
 export type InsertMenuPairingValues = {
   configId: string;
@@ -13,6 +13,10 @@ export type InsertMenuPairingValues = {
 export type UpdateMenuPairingPatch = Partial<
   Pick<MenuPairing, "price" | "discount" | "sortOrder">
 >;
+export type UpdateMenuPairingEntry = {
+  id: number;
+  patch: UpdateMenuPairingPatch;
+};
 
 export class MenuPairingRepository {
   static async listByConfig(
@@ -50,6 +54,18 @@ export class MenuPairingRepository {
     return row;
   }
 
+  static async insertMany(
+    values: readonly InsertMenuPairingValues[],
+    executor: DbExecutor = db
+  ): Promise<MenuPairing[]> {
+    if (values.length === 0) return [];
+
+    return executor
+      .insert(menuPairings)
+      .values([...values])
+      .returning();
+  }
+
   static async update(
     configId: string,
     id: number,
@@ -64,6 +80,26 @@ export class MenuPairingRepository {
     return row ?? null;
   }
 
+  static async updateMany(
+    configId: string,
+    entries: readonly UpdateMenuPairingEntry[],
+    executor: DbExecutor = db
+  ): Promise<MenuPairing[]> {
+    if (entries.length === 0) return [];
+
+    const updated: MenuPairing[] = [];
+    for (const entry of entries) {
+      const row = await MenuPairingRepository.update(
+        configId,
+        entry.id,
+        entry.patch,
+        executor
+      );
+      if (row !== null) updated.push(row);
+    }
+    return updated;
+  }
+
   static async delete(
     configId: string,
     id: number,
@@ -76,14 +112,31 @@ export class MenuPairingRepository {
     return rows.length > 0;
   }
 
+  static async deleteMany(
+    configId: string,
+    ids: readonly number[],
+    executor: DbExecutor = db
+  ): Promise<number> {
+    if (ids.length === 0) return 0;
+
+    const rows = await executor
+      .delete(menuPairings)
+      .where(
+        and(
+          eq(menuPairings.configId, configId),
+          inArray(menuPairings.id, [...ids])
+        )
+      )
+      .returning({ id: menuPairings.id });
+    return rows.length;
+  }
+
   static async nextSortOrder(
     configId: string,
     executor: DbExecutor = db
   ): Promise<number> {
     const [row] = await executor
-      .select({
-        next: sql<number>`coalesce(max(${menuPairings.sortOrder}) + 1, 0)`,
-      })
+      .select({ next: buildNextSortOrder(menuPairings.sortOrder) })
       .from(menuPairings)
       .where(eq(menuPairings.configId, configId));
     return row?.next ?? 0;

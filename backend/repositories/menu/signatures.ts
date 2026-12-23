@@ -1,10 +1,10 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
 import {
   menuSignatures,
   type MenuSignature,
 } from "../../models/menu/signatures.ts";
-import { buildSortOrderCase } from "./_helpers.ts";
+import { buildNextSortOrder, buildSortOrderCase } from "./_helpers.ts";
 
 export type InsertMenuSignatureValues = {
   configId: string;
@@ -68,6 +68,18 @@ export class MenuSignatureRepository {
     return row;
   }
 
+  static async insertMany(
+    values: readonly InsertMenuSignatureValues[],
+    executor: DbExecutor = db
+  ): Promise<MenuSignature[]> {
+    if (values.length === 0) return [];
+
+    return executor
+      .insert(menuSignatures)
+      .values([...values])
+      .returning();
+  }
+
   static async delete(
     configId: string,
     productId: number,
@@ -85,14 +97,31 @@ export class MenuSignatureRepository {
     return rows.length > 0;
   }
 
+  static async deleteMany(
+    configId: string,
+    productIds: readonly number[],
+    executor: DbExecutor = db
+  ): Promise<number> {
+    if (productIds.length === 0) return 0;
+
+    const rows = await executor
+      .delete(menuSignatures)
+      .where(
+        and(
+          eq(menuSignatures.configId, configId),
+          inArray(menuSignatures.productId, [...productIds])
+        )
+      )
+      .returning({ id: menuSignatures.id });
+    return rows.length;
+  }
+
   static async nextSortOrder(
     configId: string,
     executor: DbExecutor = db
   ): Promise<number> {
     const [row] = await executor
-      .select({
-        next: sql<number>`coalesce(max(${menuSignatures.sortOrder}) + 1, 0)`,
-      })
+      .select({ next: buildNextSortOrder(menuSignatures.sortOrder) })
       .from(menuSignatures)
       .where(eq(menuSignatures.configId, configId));
     return row?.next ?? 0;

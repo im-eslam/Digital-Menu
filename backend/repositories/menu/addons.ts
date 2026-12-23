@@ -1,4 +1,4 @@
-import { and, asc, eq, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
 import { menuAddons, type MenuAddon } from "../../models/menu/addons.ts";
 
@@ -13,6 +13,10 @@ export type InsertMenuAddonValues = {
 export type UpdateMenuAddonPatch = Partial<
   Pick<MenuAddon, "nameEn" | "nameAr" | "price" | "isAvailable">
 >;
+export type UpdateMenuAddonEntry = {
+  id: number;
+  patch: UpdateMenuAddonPatch;
+};
 
 export class MenuAddonRepository {
   static async listByConfig(
@@ -84,6 +88,18 @@ export class MenuAddonRepository {
     return row;
   }
 
+  static async insertMany(
+    values: readonly InsertMenuAddonValues[],
+    executor: DbExecutor = db
+  ): Promise<MenuAddon[]> {
+    if (values.length === 0) return [];
+
+    return executor
+      .insert(menuAddons)
+      .values([...values])
+      .returning();
+  }
+
   static async update(
     configId: string,
     id: number,
@@ -98,6 +114,26 @@ export class MenuAddonRepository {
     return row ?? null;
   }
 
+  static async updateMany(
+    configId: string,
+    entries: readonly UpdateMenuAddonEntry[],
+    executor: DbExecutor = db
+  ): Promise<MenuAddon[]> {
+    if (entries.length === 0) return [];
+
+    const updated: MenuAddon[] = [];
+    for (const entry of entries) {
+      const row = await MenuAddonRepository.update(
+        configId,
+        entry.id,
+        entry.patch,
+        executor
+      );
+      if (row !== null) updated.push(row);
+    }
+    return updated;
+  }
+
   static async delete(
     configId: string,
     id: number,
@@ -108,5 +144,21 @@ export class MenuAddonRepository {
       .where(and(eq(menuAddons.configId, configId), eq(menuAddons.id, id)))
       .returning({ id: menuAddons.id });
     return rows.length > 0;
+  }
+
+  static async deleteMany(
+    configId: string,
+    ids: readonly number[],
+    executor: DbExecutor = db
+  ): Promise<number> {
+    if (ids.length === 0) return 0;
+
+    const rows = await executor
+      .delete(menuAddons)
+      .where(
+        and(eq(menuAddons.configId, configId), inArray(menuAddons.id, [...ids]))
+      )
+      .returning({ id: menuAddons.id });
+    return rows.length;
   }
 }

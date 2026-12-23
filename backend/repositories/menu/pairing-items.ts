@@ -1,11 +1,11 @@
-import { and, asc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
 import {
   menuPairingItems,
   type MenuPairingItem,
 } from "../../models/menu/pairing-items.ts";
 import { menuPairings } from "../../models/menu/pairings.ts";
-import { buildSortOrderCase } from "./_helpers.ts";
+import { buildNextSortOrder, buildSortOrderCase } from "./_helpers.ts";
 
 export type InsertMenuPairingItemValues = {
   pairingId: number;
@@ -17,6 +17,10 @@ export type InsertMenuPairingItemValues = {
 export type UpdateMenuPairingItemPatch = Partial<
   Pick<MenuPairingItem, "quantity" | "sortOrder">
 >;
+export type UpdateMenuPairingItemEntry = {
+  productId: number;
+  patch: UpdateMenuPairingItemPatch;
+};
 
 export class MenuPairingItemRepository {
   static async listByConfig(
@@ -124,6 +128,26 @@ export class MenuPairingItemRepository {
     return row ?? null;
   }
 
+  static async updateMany(
+    pairingId: number,
+    entries: readonly UpdateMenuPairingItemEntry[],
+    executor: DbExecutor = db
+  ): Promise<MenuPairingItem[]> {
+    if (entries.length === 0) return [];
+
+    const updated: MenuPairingItem[] = [];
+    for (const entry of entries) {
+      const row = await MenuPairingItemRepository.update(
+        pairingId,
+        entry.productId,
+        entry.patch,
+        executor
+      );
+      if (row !== null) updated.push(row);
+    }
+    return updated;
+  }
+
   static async delete(
     pairingId: number,
     productId: number,
@@ -141,14 +165,31 @@ export class MenuPairingItemRepository {
     return rows.length > 0;
   }
 
+  static async deleteMany(
+    pairingId: number,
+    productIds: readonly number[],
+    executor: DbExecutor = db
+  ): Promise<number> {
+    if (productIds.length === 0) return 0;
+
+    const rows = await executor
+      .delete(menuPairingItems)
+      .where(
+        and(
+          eq(menuPairingItems.pairingId, pairingId),
+          inArray(menuPairingItems.productId, [...productIds])
+        )
+      )
+      .returning({ id: menuPairingItems.id });
+    return rows.length;
+  }
+
   static async nextSortOrder(
     pairingId: number,
     executor: DbExecutor = db
   ): Promise<number> {
     const [row] = await executor
-      .select({
-        next: sql<number>`coalesce(max(${menuPairingItems.sortOrder}) + 1, 0)`,
-      })
+      .select({ next: buildNextSortOrder(menuPairingItems.sortOrder) })
       .from(menuPairingItems)
       .where(eq(menuPairingItems.pairingId, pairingId));
     return row?.next ?? 0;

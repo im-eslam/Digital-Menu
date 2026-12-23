@@ -1,11 +1,15 @@
-import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
 import {
   menuProducts,
   type Badge,
   type MenuProduct,
 } from "../../models/menu/products.ts";
-import { buildSortOrderCase } from "./_helpers.ts";
+import {
+  buildNextSortOrder,
+  buildSortOrderCase,
+  eqOrNull,
+} from "./_helpers.ts";
 
 export type InsertMenuProductValues = {
   configId: string;
@@ -34,12 +38,10 @@ export type UpdateMenuProductPatch = Partial<
     | "sortOrder"
   >
 >;
-
-function categoryFilter(categoryId: number | null) {
-  return categoryId === null
-    ? isNull(menuProducts.categoryId)
-    : eq(menuProducts.categoryId, categoryId);
-}
+export type UpdateMenuProductEntry = {
+  id: number;
+  patch: UpdateMenuProductPatch;
+};
 
 export class MenuProductRepository {
   static async listByConfig(
@@ -62,7 +64,10 @@ export class MenuProductRepository {
       .select()
       .from(menuProducts)
       .where(
-        and(eq(menuProducts.configId, configId), categoryFilter(categoryId))
+        and(
+          eq(menuProducts.configId, configId),
+          eqOrNull(menuProducts.categoryId, categoryId)
+        )
       )
       .orderBy(asc(menuProducts.sortOrder), asc(menuProducts.id));
   }
@@ -111,6 +116,18 @@ export class MenuProductRepository {
     return row;
   }
 
+  static async insertMany(
+    values: readonly InsertMenuProductValues[],
+    executor: DbExecutor = db
+  ): Promise<MenuProduct[]> {
+    if (values.length === 0) return [];
+
+    return executor
+      .insert(menuProducts)
+      .values([...values])
+      .returning();
+  }
+
   static async update(
     configId: string,
     id: number,
@@ -125,6 +142,26 @@ export class MenuProductRepository {
     return row ?? null;
   }
 
+  static async updateMany(
+    configId: string,
+    entries: readonly UpdateMenuProductEntry[],
+    executor: DbExecutor = db
+  ): Promise<MenuProduct[]> {
+    if (entries.length === 0) return [];
+
+    const updated: MenuProduct[] = [];
+    for (const entry of entries) {
+      const row = await MenuProductRepository.update(
+        configId,
+        entry.id,
+        entry.patch,
+        executor
+      );
+      if (row !== null) updated.push(row);
+    }
+    return updated;
+  }
+
   static async delete(
     configId: string,
     id: number,
@@ -137,18 +174,38 @@ export class MenuProductRepository {
     return rows.length > 0;
   }
 
+  static async deleteMany(
+    configId: string,
+    ids: readonly number[],
+    executor: DbExecutor = db
+  ): Promise<number> {
+    if (ids.length === 0) return 0;
+
+    const rows = await executor
+      .delete(menuProducts)
+      .where(
+        and(
+          eq(menuProducts.configId, configId),
+          inArray(menuProducts.id, [...ids])
+        )
+      )
+      .returning({ id: menuProducts.id });
+    return rows.length;
+  }
+
   static async nextSortOrder(
     configId: string,
     categoryId: number | null,
     executor: DbExecutor = db
   ): Promise<number> {
     const [row] = await executor
-      .select({
-        next: sql<number>`coalesce(max(${menuProducts.sortOrder}) + 1, 0)`,
-      })
+      .select({ next: buildNextSortOrder(menuProducts.sortOrder) })
       .from(menuProducts)
       .where(
-        and(eq(menuProducts.configId, configId), categoryFilter(categoryId))
+        and(
+          eq(menuProducts.configId, configId),
+          eqOrNull(menuProducts.categoryId, categoryId)
+        )
       );
     return row?.next ?? 0;
   }
@@ -167,7 +224,7 @@ export class MenuProductRepository {
       .where(
         and(
           eq(menuProducts.configId, configId),
-          categoryFilter(categoryId),
+          eqOrNull(menuProducts.categoryId, categoryId),
           inArray(menuProducts.id, [...orderedIds])
         )
       );

@@ -4,7 +4,7 @@ import {
   menuCategories,
   type MenuCategory,
 } from "../../models/menu/categories.ts";
-import { buildSortOrderCase } from "./_helpers.ts";
+import { buildNextSortOrder, buildSortOrderCase } from "./_helpers.ts";
 
 export type InsertMenuCategoryValues = {
   configId: string;
@@ -16,6 +16,10 @@ export type InsertMenuCategoryValues = {
 export type UpdateMenuCategoryPatch = Partial<
   Pick<MenuCategory, "nameEn" | "nameAr" | "sortOrder">
 >;
+export type UpdateMenuCategoryEntry = {
+  id: number;
+  patch: UpdateMenuCategoryPatch;
+};
 
 export class MenuCategoryRepository {
   static async listByConfig(
@@ -95,6 +99,18 @@ export class MenuCategoryRepository {
     return row;
   }
 
+  static async insertMany(
+    values: readonly InsertMenuCategoryValues[],
+    executor: DbExecutor = db
+  ): Promise<MenuCategory[]> {
+    if (values.length === 0) return [];
+
+    return executor
+      .insert(menuCategories)
+      .values([...values])
+      .returning();
+  }
+
   static async update(
     configId: string,
     id: number,
@@ -111,6 +127,26 @@ export class MenuCategoryRepository {
     return row ?? null;
   }
 
+  static async updateMany(
+    configId: string,
+    entries: readonly UpdateMenuCategoryEntry[],
+    executor: DbExecutor = db
+  ): Promise<MenuCategory[]> {
+    if (entries.length === 0) return [];
+
+    const updated: MenuCategory[] = [];
+    for (const entry of entries) {
+      const row = await MenuCategoryRepository.update(
+        configId,
+        entry.id,
+        entry.patch,
+        executor
+      );
+      if (row !== null) updated.push(row);
+    }
+    return updated;
+  }
+
   static async delete(
     configId: string,
     id: number,
@@ -125,14 +161,31 @@ export class MenuCategoryRepository {
     return rows.length > 0;
   }
 
+  static async deleteMany(
+    configId: string,
+    ids: readonly number[],
+    executor: DbExecutor = db
+  ): Promise<number> {
+    if (ids.length === 0) return 0;
+
+    const rows = await executor
+      .delete(menuCategories)
+      .where(
+        and(
+          eq(menuCategories.configId, configId),
+          inArray(menuCategories.id, [...ids])
+        )
+      )
+      .returning({ id: menuCategories.id });
+    return rows.length;
+  }
+
   static async nextSortOrder(
     configId: string,
     executor: DbExecutor = db
   ): Promise<number> {
     const [row] = await executor
-      .select({
-        next: sql<number>`coalesce(max(${menuCategories.sortOrder}) + 1, 0)`,
-      })
+      .select({ next: buildNextSortOrder(menuCategories.sortOrder) })
       .from(menuCategories)
       .where(eq(menuCategories.configId, configId));
     return row?.next ?? 0;

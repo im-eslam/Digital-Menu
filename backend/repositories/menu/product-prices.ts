@@ -1,19 +1,15 @@
-import {
-  and,
-  asc,
-  eq,
-  getTableColumns,
-  inArray,
-  isNull,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
 import {
   menuProductPrices,
   type MenuProductPrice,
 } from "../../models/menu/product-prices.ts";
 import { menuProducts } from "../../models/menu/products.ts";
-import { buildSortOrderCase } from "./_helpers.ts";
+import {
+  buildNextSortOrder,
+  buildSortOrderCase,
+  eqOrNull,
+} from "./_helpers.ts";
 
 export type InsertMenuProductPriceValues = {
   productId: number;
@@ -30,6 +26,10 @@ export type UpdateMenuProductPricePatch = Partial<
     "nameEn" | "nameAr" | "price" | "discount" | "sortOrder"
   >
 >;
+export type UpdateMenuProductPriceEntry = {
+  id: number;
+  patch: UpdateMenuProductPricePatch;
+};
 
 export class MenuProductPriceRepository {
   static async listByConfig(
@@ -60,9 +60,7 @@ export class MenuProductPriceRepository {
       .where(
         and(
           eq(menuProducts.configId, configId),
-          categoryId === null
-            ? isNull(menuProducts.categoryId)
-            : eq(menuProducts.categoryId, categoryId)
+          eqOrNull(menuProducts.categoryId, categoryId)
         )
       )
       .orderBy(
@@ -112,6 +110,18 @@ export class MenuProductPriceRepository {
     return row;
   }
 
+  static async insertMany(
+    values: readonly InsertMenuProductPriceValues[],
+    executor: DbExecutor = db
+  ): Promise<MenuProductPrice[]> {
+    if (values.length === 0) return [];
+
+    return executor
+      .insert(menuProductPrices)
+      .values([...values])
+      .returning();
+  }
+
   static async update(
     productId: number,
     id: number,
@@ -131,6 +141,26 @@ export class MenuProductPriceRepository {
     return row ?? null;
   }
 
+  static async updateMany(
+    productId: number,
+    entries: readonly UpdateMenuProductPriceEntry[],
+    executor: DbExecutor = db
+  ): Promise<MenuProductPrice[]> {
+    if (entries.length === 0) return [];
+
+    const updated: MenuProductPrice[] = [];
+    for (const entry of entries) {
+      const row = await MenuProductPriceRepository.update(
+        productId,
+        entry.id,
+        entry.patch,
+        executor
+      );
+      if (row !== null) updated.push(row);
+    }
+    return updated;
+  }
+
   static async delete(
     productId: number,
     id: number,
@@ -148,14 +178,31 @@ export class MenuProductPriceRepository {
     return rows.length > 0;
   }
 
+  static async deleteMany(
+    productId: number,
+    ids: readonly number[],
+    executor: DbExecutor = db
+  ): Promise<number> {
+    if (ids.length === 0) return 0;
+
+    const rows = await executor
+      .delete(menuProductPrices)
+      .where(
+        and(
+          eq(menuProductPrices.productId, productId),
+          inArray(menuProductPrices.id, [...ids])
+        )
+      )
+      .returning({ id: menuProductPrices.id });
+    return rows.length;
+  }
+
   static async nextSortOrder(
     productId: number,
     executor: DbExecutor = db
   ): Promise<number> {
     const [row] = await executor
-      .select({
-        next: sql<number>`coalesce(max(${menuProductPrices.sortOrder}) + 1, 0)`,
-      })
+      .select({ next: buildNextSortOrder(menuProductPrices.sortOrder) })
       .from(menuProductPrices)
       .where(eq(menuProductPrices.productId, productId));
     return row?.next ?? 0;
