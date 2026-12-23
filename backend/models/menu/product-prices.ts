@@ -1,0 +1,51 @@
+import { sql } from "drizzle-orm";
+import { check, index, integer, pgTable, varchar } from "drizzle-orm/pg-core";
+import { menuProducts } from "./products.ts";
+
+export const MENU_PRODUCT_PRICE_LIMITS = {
+  name: { max: 60 },
+} as const;
+
+export const menuProductPrices = pgTable(
+  "menu_product_prices",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+
+    productId: integer("product_id")
+      .notNull()
+      .references(() => menuProducts.id, {
+        onDelete: "cascade",
+        onUpdate: "cascade",
+      }),
+
+    nameEn: varchar("name_en", { length: MENU_PRODUCT_PRICE_LIMITS.name.max }),
+    nameAr: varchar("name_ar", { length: MENU_PRODUCT_PRICE_LIMITS.name.max }),
+
+    price: integer("price").notNull(),
+    discount: integer("discount").notNull().default(0),
+    final: integer("final")
+      .notNull()
+      .generatedAlwaysAs(sql`price - discount`),
+
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [
+    index("ix_menu_product_prices_product").on(t.productId, t.sortOrder, t.id),
+    check(
+      "ck_menu_product_prices_name_pair",
+      sql`(${t.nameEn} IS NULL) = (${t.nameAr} IS NULL)`
+    ),
+    check(
+      "ck_menu_product_prices_name_nonempty",
+      sql`${t.nameEn} IS NULL OR (length(trim(${t.nameEn})) > 0 AND length(trim(${t.nameAr})) > 0)`
+    ),
+    check("ck_menu_product_prices_price", sql`${t.price} >= 0`),
+    check(
+      "ck_menu_product_prices_discount",
+      sql`${t.discount} >= 0 AND ${t.discount} <= ${t.price}`
+    ),
+    check("ck_menu_product_prices_sort_order", sql`${t.sortOrder} >= 0`),
+  ]
+);
+
+export type MenuProductPrice = typeof menuProductPrices.$inferSelect;

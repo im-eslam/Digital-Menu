@@ -1,12 +1,5 @@
 import { sql } from "drizzle-orm";
-import {
-  check,
-  index,
-  integer,
-  pgTable,
-  unique,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { check, index, integer, pgTable, varchar } from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS } from "../clients.ts";
 import { menuConfig } from "./config.ts";
 
@@ -15,7 +8,7 @@ export const menuPairings = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    clientId: varchar("client_id", { length: CLIENT_LIMITS.id.max })
+    configId: varchar("config_id", { length: CLIENT_LIMITS.id.max })
       .notNull()
       .references(() => menuConfig.clientId, {
         onDelete: "cascade",
@@ -31,8 +24,7 @@ export const menuPairings = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
-    index("ix_menu_pairings_client").on(t.clientId, t.sortOrder, t.id),
-    unique("uq_menu_pairings_client_id").on(t.clientId, t.id),
+    index("ix_menu_pairings_config").on(t.configId, t.sortOrder, t.id),
     check("ck_menu_pairings_price", sql`${t.price} >= 0`),
     check(
       "ck_menu_pairings_discount",

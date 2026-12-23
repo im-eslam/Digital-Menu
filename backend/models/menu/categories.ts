@@ -9,28 +9,37 @@ import {
 } from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS } from "../clients.ts";
 import { menuConfig } from "./config.ts";
-import { MENU_LIMITS } from "./constants.ts";
+
+export const MENU_CATEGORY_LIMITS = {
+  name: { min: 1, max: 120 },
+} as const;
 
 export const menuCategories = pgTable(
   "menu_categories",
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    clientId: varchar("client_id", { length: CLIENT_LIMITS.id.max })
+    configId: varchar("config_id", { length: CLIENT_LIMITS.id.max })
       .notNull()
       .references(() => menuConfig.clientId, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),
 
-    nameEn: varchar("name_en", { length: MENU_LIMITS.name.max }).notNull(),
-    nameAr: varchar("name_ar", { length: MENU_LIMITS.name.max }).notNull(),
+    nameEn: varchar("name_en", {
+      length: MENU_CATEGORY_LIMITS.name.max,
+    }).notNull(),
+    nameAr: varchar("name_ar", {
+      length: MENU_CATEGORY_LIMITS.name.max,
+    }).notNull(),
 
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
-    index("ix_menu_categories_client").on(t.clientId, t.sortOrder, t.id),
-    unique("uq_menu_categories_client_id").on(t.clientId, t.id),
+    index("ix_menu_categories_config").on(t.configId, t.sortOrder, t.id),
+
+    unique("uq_menu_categories_config_id").on(t.configId, t.id),
+
     check("ck_menu_categories_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );

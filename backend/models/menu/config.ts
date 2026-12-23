@@ -8,7 +8,11 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS, clients } from "../clients.ts";
-import { MENU_LIMITS } from "./constants.ts";
+
+export const MENU_CONFIG_LIMITS = {
+  currency: { min: 1, max: 10 },
+  popupImage: { max: 500 },
+} as const;
 
 export const menuConfig = pgTable(
   "menu_config",
@@ -21,11 +25,13 @@ export const menuConfig = pgTable(
       }),
 
     currency: varchar("currency", {
-      length: MENU_LIMITS.currency.max,
+      length: MENU_CONFIG_LIMITS.currency.max,
     }).notNull(),
 
     popupEnabled: boolean("popup_enabled").notNull().default(false),
-    popupImage: varchar("popup_image", { length: MENU_LIMITS.image.max }),
+    popupImage: varchar("popup_image", {
+      length: MENU_CONFIG_LIMITS.popupImage.max,
+    }),
     popupDelaySeconds: integer("popup_delay_seconds").notNull().default(1),
 
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -35,11 +41,14 @@ export const menuConfig = pgTable(
       "ck_menu_config_currency_nonempty",
       sql`length(trim(${t.currency})) > 0`
     ),
+
     check("ck_menu_config_popup_delay", sql`${t.popupDelaySeconds} >= 0`),
+
     check(
       "ck_menu_config_popup_image_nonempty",
       sql`${t.popupImage} IS NULL OR length(trim(${t.popupImage})) > 0`
     ),
+
     check(
       "ck_menu_config_popup_requires_image",
       sql`NOT ${t.popupEnabled} OR ${t.popupImage} IS NOT NULL`
