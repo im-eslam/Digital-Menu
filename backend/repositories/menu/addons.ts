@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
 import { menuAddons, type MenuAddon } from "../../models/menu/addons.ts";
+import { hasDefinedValues } from "./_helpers.ts";
 
 export type InsertMenuAddonValues = {
   configId: string;
@@ -106,6 +107,10 @@ export class MenuAddonRepository {
     patch: UpdateMenuAddonPatch,
     executor: DbExecutor = db
   ): Promise<MenuAddon | null> {
+    if (!hasDefinedValues(patch)) {
+      return MenuAddonRepository.getById(configId, id, executor);
+    }
+
     const [row] = await executor
       .update(menuAddons)
       .set(patch)

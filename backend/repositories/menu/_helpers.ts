@@ -1,5 +1,9 @@
 import { eq, isNull, sql, type AnyColumn, type SQL } from "drizzle-orm";
 
+export function hasDefinedValues(patch: Record<string, unknown>): boolean {
+  return Object.values(patch).some((value) => value !== undefined);
+}
+
 export function eqOrNull<T>(column: AnyColumn, value: T | null): SQL {
   return value === null ? isNull(column) : eq(column, value);
 }

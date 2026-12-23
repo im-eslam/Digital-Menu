@@ -5,7 +5,11 @@ import {
   type MenuPairingItem,
 } from "../../models/menu/pairing-items.ts";
 import { menuPairings } from "../../models/menu/pairings.ts";
-import { buildNextSortOrder, buildSortOrderCase } from "./_helpers.ts";
+import {
+  buildNextSortOrder,
+  buildSortOrderCase,
+  hasDefinedValues,
+} from "./_helpers.ts";
 
 export type InsertMenuPairingItemValues = {
   pairingId: number;
@@ -115,6 +119,14 @@ export class MenuPairingItemRepository {
     patch: UpdateMenuPairingItemPatch,
     executor: DbExecutor = db
   ): Promise<MenuPairingItem | null> {
+    if (!hasDefinedValues(patch)) {
+      return MenuPairingItemRepository.getByPairingAndProduct(
+        pairingId,
+        productId,
+        executor
+      );
+    }
+
     const [row] = await executor
       .update(menuPairingItems)
       .set(patch)
@@ -200,20 +212,21 @@ export class MenuPairingItemRepository {
     orderedProductIds: readonly number[],
     executor: DbExecutor = db
   ): Promise<void> {
-    if (orderedProductIds.length === 0) return;
+    const uniqueProductIds = [...new Set(orderedProductIds)];
+    if (uniqueProductIds.length === 0) return;
 
     await executor
       .update(menuPairingItems)
       .set({
         sortOrder: buildSortOrderCase(
           menuPairingItems.productId,
-          orderedProductIds
+          uniqueProductIds
         ),
       })
       .where(
         and(
           eq(menuPairingItems.pairingId, pairingId),
-          inArray(menuPairingItems.productId, [...orderedProductIds])
+          inArray(menuPairingItems.productId, uniqueProductIds)
         )
       );
   }

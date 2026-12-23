@@ -9,6 +9,7 @@ import {
   buildNextSortOrder,
   buildSortOrderCase,
   eqOrNull,
+  hasDefinedValues,
 } from "./_helpers.ts";
 
 export type InsertMenuProductRelatedValues = {
@@ -146,6 +147,14 @@ export class MenuProductRelatedRepository {
     patch: UpdateMenuProductRelatedPatch,
     executor: DbExecutor = db
   ): Promise<MenuProductRelated | null> {
+    if (!hasDefinedValues(patch)) {
+      return MenuProductRelatedRepository.getByProductAndRelated(
+        productId,
+        relatedProductId,
+        executor
+      );
+    }
+
     const [row] = await executor
       .update(menuProductRelated)
       .set(patch)
@@ -231,22 +240,21 @@ export class MenuProductRelatedRepository {
     orderedRelatedProductIds: readonly number[],
     executor: DbExecutor = db
   ): Promise<void> {
-    if (orderedRelatedProductIds.length === 0) return;
+    const uniqueRelatedProductIds = [...new Set(orderedRelatedProductIds)];
+    if (uniqueRelatedProductIds.length === 0) return;
 
     await executor
       .update(menuProductRelated)
       .set({
         sortOrder: buildSortOrderCase(
           menuProductRelated.relatedProductId,
-          orderedRelatedProductIds
+          uniqueRelatedProductIds
         ),
       })
       .where(
         and(
           eq(menuProductRelated.productId, productId),
-          inArray(menuProductRelated.relatedProductId, [
-            ...orderedRelatedProductIds,
-          ])
+          inArray(menuProductRelated.relatedProductId, uniqueRelatedProductIds)
         )
       );
   }

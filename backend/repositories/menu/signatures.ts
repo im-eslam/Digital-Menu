@@ -132,20 +132,21 @@ export class MenuSignatureRepository {
     orderedProductIds: readonly number[],
     executor: DbExecutor = db
   ): Promise<void> {
-    if (orderedProductIds.length === 0) return;
+    const uniqueProductIds = [...new Set(orderedProductIds)];
+    if (uniqueProductIds.length === 0) return;
 
     await executor
       .update(menuSignatures)
       .set({
         sortOrder: buildSortOrderCase(
           menuSignatures.productId,
-          orderedProductIds
+          uniqueProductIds
         ),
       })
       .where(
         and(
           eq(menuSignatures.configId, configId),
-          inArray(menuSignatures.productId, [...orderedProductIds])
+          inArray(menuSignatures.productId, uniqueProductIds)
         )
       );
   }

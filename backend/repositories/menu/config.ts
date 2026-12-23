@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
 import { menuConfig, type MenuConfig } from "../../models/menu/config.ts";
 
@@ -49,7 +49,7 @@ export class MenuConfigRepository {
   ): Promise<MenuConfig | null> {
     const [row] = await executor
       .update(menuConfig)
-      .set({ ...patch, updatedAt: new Date() })
+      .set({ ...patch, updatedAt: sql`clock_timestamp()` })
       .where(eq(menuConfig.clientId, configId))
       .returning();
     return row ?? null;
@@ -61,7 +61,7 @@ export class MenuConfigRepository {
   ): Promise<boolean> {
     const [row] = await executor
       .update(menuConfig)
-      .set({ updatedAt: new Date() })
+      .set({ updatedAt: sql`clock_timestamp()` })
       .where(eq(menuConfig.clientId, configId))
       .returning({ clientId: menuConfig.clientId });
     return row !== undefined;

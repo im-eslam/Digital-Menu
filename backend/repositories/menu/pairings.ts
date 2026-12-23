@@ -1,7 +1,11 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
 import { menuPairings, type MenuPairing } from "../../models/menu/pairings.ts";
-import { buildNextSortOrder, buildSortOrderCase } from "./_helpers.ts";
+import {
+  buildNextSortOrder,
+  buildSortOrderCase,
+  hasDefinedValues,
+} from "./_helpers.ts";
 
 export type InsertMenuPairingValues = {
   configId: string;
@@ -72,6 +76,10 @@ export class MenuPairingRepository {
     patch: UpdateMenuPairingPatch,
     executor: DbExecutor = db
   ): Promise<MenuPairing | null> {
+    if (!hasDefinedValues(patch)) {
+      return MenuPairingRepository.getById(configId, id, executor);
+    }
+
     const [row] = await executor
       .update(menuPairings)
       .set(patch)
@@ -147,15 +155,16 @@ export class MenuPairingRepository {
     orderedIds: readonly number[],
     executor: DbExecutor = db
   ): Promise<void> {
-    if (orderedIds.length === 0) return;
+    const uniqueIds = [...new Set(orderedIds)];
+    if (uniqueIds.length === 0) return;
 
     await executor
       .update(menuPairings)
-      .set({ sortOrder: buildSortOrderCase(menuPairings.id, orderedIds) })
+      .set({ sortOrder: buildSortOrderCase(menuPairings.id, uniqueIds) })
       .where(
         and(
           eq(menuPairings.configId, configId),
-          inArray(menuPairings.id, [...orderedIds])
+          inArray(menuPairings.id, uniqueIds)
         )
       );
   }

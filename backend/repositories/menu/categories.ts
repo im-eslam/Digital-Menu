@@ -4,7 +4,11 @@ import {
   menuCategories,
   type MenuCategory,
 } from "../../models/menu/categories.ts";
-import { buildNextSortOrder, buildSortOrderCase } from "./_helpers.ts";
+import {
+  buildNextSortOrder,
+  buildSortOrderCase,
+  hasDefinedValues,
+} from "./_helpers.ts";
 
 export type InsertMenuCategoryValues = {
   configId: string;
@@ -117,6 +121,10 @@ export class MenuCategoryRepository {
     patch: UpdateMenuCategoryPatch,
     executor: DbExecutor = db
   ): Promise<MenuCategory | null> {
+    if (!hasDefinedValues(patch)) {
+      return MenuCategoryRepository.getById(configId, id, executor);
+    }
+
     const [row] = await executor
       .update(menuCategories)
       .set(patch)
@@ -196,15 +204,16 @@ export class MenuCategoryRepository {
     orderedIds: readonly number[],
     executor: DbExecutor = db
   ): Promise<void> {
-    if (orderedIds.length === 0) return;
+    const uniqueIds = [...new Set(orderedIds)];
+    if (uniqueIds.length === 0) return;
 
     await executor
       .update(menuCategories)
-      .set({ sortOrder: buildSortOrderCase(menuCategories.id, orderedIds) })
+      .set({ sortOrder: buildSortOrderCase(menuCategories.id, uniqueIds) })
       .where(
         and(
           eq(menuCategories.configId, configId),
-          inArray(menuCategories.id, [...orderedIds])
+          inArray(menuCategories.id, uniqueIds)
         )
       );
   }
