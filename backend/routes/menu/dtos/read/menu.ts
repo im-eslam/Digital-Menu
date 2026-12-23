@@ -13,6 +13,7 @@ import type {
 } from "../../../../models/menu/_index.ts";
 import { toMenuAddon, type MenuAddonDto } from "./addons.ts";
 import { toMenuCategory, type MenuCategoryDto } from "./categories.ts";
+import { toMenuConfig, type MenuConfigDto } from "./config.ts";
 import {
   toMenuPairing,
   toMenuPairingItem,
@@ -28,28 +29,23 @@ import {
   type MenuProductDto,
   type MenuProductPriceDto,
 } from "./products.ts";
-
-export interface MenuCategoryWithProductsDto extends MenuCategoryDto {
-  readonly products: readonly number[];
-}
+import { toMenuSignature, type MenuSignatureDto } from "./signatures.ts";
 
 export interface MenuDto {
-  readonly updatedAt: string;
-  readonly currency: string;
+  readonly config: MenuConfigDto;
   readonly popup: MenuPopupDto | null;
-  readonly categories: readonly MenuCategoryWithProductsDto[];
-  readonly uncategorizedProducts: readonly number[];
-  readonly products: Readonly<Record<number, MenuProductDto>>;
-  readonly addons: Readonly<Record<number, MenuAddonDto>>;
-  readonly signatures: readonly number[];
+  readonly addons: readonly MenuAddonDto[];
+  readonly categories: readonly MenuCategoryDto[];
+  readonly products: readonly MenuProductDto[];
+  readonly signatures: readonly MenuSignatureDto[];
   readonly pairings: readonly MenuPairingDto[];
 }
 
-export interface MenuAssemblyInput {
+export function toMenu(rows: {
   readonly config: MenuConfig;
   readonly popup: MenuPopup | null;
-  readonly categories: readonly MenuCategory[];
   readonly addons: readonly MenuAddon[];
+  readonly categories: readonly MenuCategory[];
   readonly products: readonly MenuProduct[];
   readonly prices: readonly MenuProductPrice[];
   readonly productAddons: readonly MenuProductAddon[];
@@ -57,82 +53,50 @@ export interface MenuAssemblyInput {
   readonly signatures: readonly MenuSignature[];
   readonly pairings: readonly MenuPairing[];
   readonly pairingItems: readonly MenuPairingItem[];
-}
-
-export function toMenu(input: MenuAssemblyInput): MenuDto {
+}): MenuDto {
   const pricesByProduct = new Map<number, MenuProductPriceDto[]>();
-  for (const row of input.prices) {
+  for (const row of rows.prices) {
     const list = pricesByProduct.get(row.productId) ?? [];
     list.push(toMenuProductPrice(row));
     pricesByProduct.set(row.productId, list);
   }
 
   const addonsByProduct = new Map<number, MenuProductAddonDto[]>();
-  for (const row of input.productAddons) {
+  for (const row of rows.productAddons) {
     const list = addonsByProduct.get(row.productId) ?? [];
     list.push(toMenuProductAddon(row));
     addonsByProduct.set(row.productId, list);
   }
 
   const relatedByProduct = new Map<number, number[]>();
-  for (const row of input.productRelated) {
+  for (const row of rows.productRelated) {
     const list = relatedByProduct.get(row.productId) ?? [];
     list.push(row.relatedProductId);
     relatedByProduct.set(row.productId, list);
   }
 
-  const productsByCategory = new Map<number, number[]>();
-  const uncategorizedProducts: number[] = [];
-  const products: Record<number, MenuProductDto> = {};
-
-  for (const row of input.products) {
-    products[row.id] = toMenuProduct(row, {
-      prices: pricesByProduct.get(row.id) ?? [],
-      addons: addonsByProduct.get(row.id) ?? [],
-      related: relatedByProduct.get(row.id) ?? [],
-    });
-
-    if (row.categoryId === null) {
-      uncategorizedProducts.push(row.id);
-    } else {
-      const list = productsByCategory.get(row.categoryId) ?? [];
-      list.push(row.id);
-      productsByCategory.set(row.categoryId, list);
-    }
-  }
-
-  const categories: MenuCategoryWithProductsDto[] = input.categories.map(
-    (row) => ({
-      ...toMenuCategory(row),
-      products: productsByCategory.get(row.id) ?? [],
-    })
-  );
-
-  const addons: Record<number, MenuAddonDto> = {};
-  for (const row of input.addons) {
-    addons[row.id] = toMenuAddon(row);
-  }
-
   const itemsByPairing = new Map<number, MenuPairingItemDto[]>();
-  for (const row of input.pairingItems) {
+  for (const row of rows.pairingItems) {
     const list = itemsByPairing.get(row.pairingId) ?? [];
     list.push(toMenuPairingItem(row));
     itemsByPairing.set(row.pairingId, list);
   }
 
-  const pairings: MenuPairingDto[] = input.pairings.map((row) =>
-    toMenuPairing(row, itemsByPairing.get(row.id) ?? [])
-  );
-
   return {
-    updatedAt: input.config.updatedAt.toISOString(),
-    currency: input.config.currency,
-    popup: input.popup ? toMenuPopup(input.popup) : null,
-    categories,
-    uncategorizedProducts,
-    products,
-    addons,
-    signatures: input.signatures.map((row) => row.productId),
-    pairings,
+    config: toMenuConfig(rows.config),
+    popup: rows.popup ? toMenuPopup(rows.popup) : null,
+    addons: rows.addons.map(toMenuAddon),
+    categories: rows.categories.map(toMenuCategory),
+    products: rows.products.map((row) =>
+      toMenuProduct(row, {
+        prices: pricesByProduct.get(row.id) ?? [],
+        addons: addonsByProduct.get(row.id) ?? [],
+        related: relatedByProduct.get(row.id) ?? [],
+      })
+    ),
+    signatures: rows.signatures.map(toMenuSignature),
+    pairings: rows.pairings.map((row) =>
+      toMenuPairing(row, itemsByPairing.get(row.id) ?? [])
+    ),
   };
 }

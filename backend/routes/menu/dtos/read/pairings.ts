@@ -5,6 +5,7 @@ export interface MenuPairingItemDto {
   readonly id: number;
   readonly productId: number;
   readonly quantity: number;
+  readonly sortOrder: number;
 }
 
 export interface MenuPairingDto {
@@ -13,6 +14,7 @@ export interface MenuPairingDto {
   readonly price: number;
   readonly discount: number;
   readonly final: number;
+  readonly sortOrder: number;
 }
 
 export function toMenuPairingItem(row: MenuPairingItem): MenuPairingItemDto {
@@ -20,6 +22,7 @@ export function toMenuPairingItem(row: MenuPairingItem): MenuPairingItemDto {
     id: row.id,
     productId: row.productId,
     quantity: row.quantity,
+    sortOrder: row.sortOrder,
   };
 }
 
@@ -33,5 +36,6 @@ export function toMenuPairing(
     price: row.price,
     discount: row.discount,
     final: row.final,
+    sortOrder: row.sortOrder,
   };
 }

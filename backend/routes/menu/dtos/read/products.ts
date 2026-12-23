@@ -9,12 +9,14 @@ export interface MenuProductPriceDto {
   readonly price: number;
   readonly discount: number;
   readonly final: number;
+  readonly sortOrder: number;
 }
 
 export interface MenuProductAddonDto {
   readonly id: number;
   readonly addonId: number;
   readonly isBaristaWay: boolean;
+  readonly sortOrder: number;
 }
 
 export interface MenuProductDto {
@@ -25,15 +27,10 @@ export interface MenuProductDto {
   readonly image: string;
   readonly isAvailable: boolean;
   readonly badge: Badge | null;
+  readonly sortOrder: number;
   readonly prices: readonly MenuProductPriceDto[];
   readonly addons: readonly MenuProductAddonDto[];
   readonly related: readonly number[];
-}
-
-export interface MenuProductRelations {
-  readonly prices?: readonly MenuProductPriceDto[];
-  readonly addons?: readonly MenuProductAddonDto[];
-  readonly related?: readonly number[];
 }
 
 export function toMenuProductPrice(row: MenuProductPrice): MenuProductPriceDto {
@@ -46,6 +43,7 @@ export function toMenuProductPrice(row: MenuProductPrice): MenuProductPriceDto {
     price: row.price,
     discount: row.discount,
     final: row.final,
+    sortOrder: row.sortOrder,
   };
 }
 
@@ -54,12 +52,17 @@ export function toMenuProductAddon(row: MenuProductAddon): MenuProductAddonDto {
     id: row.id,
     addonId: row.addonId,
     isBaristaWay: row.isBaristaWay,
+    sortOrder: row.sortOrder,
   };
 }
 
 export function toMenuProduct(
   row: MenuProduct,
-  relations?: MenuProductRelations
+  relations: {
+    prices?: readonly MenuProductPriceDto[];
+    addons?: readonly MenuProductAddonDto[];
+    related?: readonly number[];
+  } = {}
 ): MenuProductDto {
   return {
     id: row.id,
@@ -69,8 +72,9 @@ export function toMenuProduct(
     image: row.image,
     isAvailable: row.isAvailable,
     badge: row.badge,
-    prices: relations?.prices ?? [],
-    addons: relations?.addons ?? [],
-    related: relations?.related ?? [],
+    sortOrder: row.sortOrder,
+    prices: relations.prices ?? [],
+    addons: relations.addons ?? [],
+    related: relations.related ?? [],
   };
 }
