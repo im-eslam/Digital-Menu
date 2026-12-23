@@ -42,19 +42,6 @@ export class MenuSignatureRepository {
     return row !== undefined;
   }
 
-  static async nextSortOrder(
-    configId: string,
-    executor: DbExecutor = db
-  ): Promise<number> {
-    const [row] = await executor
-      .select({
-        next: sql<number>`coalesce(max(${menuSignatures.sortOrder}) + 1, 0)`,
-      })
-      .from(menuSignatures)
-      .where(eq(menuSignatures.configId, configId));
-    return row?.next ?? 0;
-  }
-
   static async insert(
     values: InsertMenuSignatureValues,
     executor: DbExecutor = db
@@ -81,6 +68,19 @@ export class MenuSignatureRepository {
       )
       .returning({ id: menuSignatures.id });
     return rows.length > 0;
+  }
+
+  static async nextSortOrder(
+    configId: string,
+    executor: DbExecutor = db
+  ): Promise<number> {
+    const [row] = await executor
+      .select({
+        next: sql<number>`coalesce(max(${menuSignatures.sortOrder}) + 1, 0)`,
+      })
+      .from(menuSignatures)
+      .where(eq(menuSignatures.configId, configId));
+    return row?.next ?? 0;
   }
 
   static async reorder(

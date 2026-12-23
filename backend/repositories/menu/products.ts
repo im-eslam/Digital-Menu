@@ -105,22 +105,6 @@ export class MenuProductRepository {
     return row?.total ?? 0;
   }
 
-  static async nextSortOrder(
-    configId: string,
-    categoryId: number | null,
-    executor: DbExecutor = db
-  ): Promise<number> {
-    const [row] = await executor
-      .select({
-        next: sql<number>`coalesce(max(${menuProducts.sortOrder}) + 1, 0)`,
-      })
-      .from(menuProducts)
-      .where(
-        and(eq(menuProducts.configId, configId), categoryFilter(categoryId))
-      );
-    return row?.next ?? 0;
-  }
-
   static async insert(
     values: InsertMenuProductValues,
     executor: DbExecutor = db
@@ -156,6 +140,22 @@ export class MenuProductRepository {
       .where(and(eq(menuProducts.configId, configId), eq(menuProducts.id, id)))
       .returning({ id: menuProducts.id });
     return rows.length > 0;
+  }
+
+  static async nextSortOrder(
+    configId: string,
+    categoryId: number | null,
+    executor: DbExecutor = db
+  ): Promise<number> {
+    const [row] = await executor
+      .select({
+        next: sql<number>`coalesce(max(${menuProducts.sortOrder}) + 1, 0)`,
+      })
+      .from(menuProducts)
+      .where(
+        and(eq(menuProducts.configId, configId), categoryFilter(categoryId))
+      );
+    return row?.next ?? 0;
   }
 
   static async reorderByCategory(

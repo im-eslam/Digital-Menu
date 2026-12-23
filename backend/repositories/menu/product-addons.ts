@@ -54,6 +54,24 @@ export class MenuProductAddonRepository {
       .orderBy(asc(menuProductAddons.sortOrder), asc(menuProductAddons.id));
   }
 
+  static async getById(
+    productId: number,
+    id: number,
+    executor: DbExecutor = db
+  ): Promise<MenuProductAddon | null> {
+    const [row] = await executor
+      .select()
+      .from(menuProductAddons)
+      .where(
+        and(
+          eq(menuProductAddons.productId, productId),
+          eq(menuProductAddons.id, id)
+        )
+      )
+      .limit(1);
+    return row ?? null;
+  }
+
   static async getByPair(
     productId: number,
     addonId: number,
@@ -88,19 +106,6 @@ export class MenuProductAddonRepository {
         )
       );
     return row?.total ?? 0;
-  }
-
-  static async nextSortOrder(
-    productId: number,
-    executor: DbExecutor = db
-  ): Promise<number> {
-    const [row] = await executor
-      .select({
-        next: sql<number>`coalesce(max(${menuProductAddons.sortOrder}) + 1, 0)`,
-      })
-      .from(menuProductAddons)
-      .where(eq(menuProductAddons.productId, productId));
-    return row?.next ?? 0;
   }
 
   static async insert(
@@ -148,6 +153,19 @@ export class MenuProductAddonRepository {
       )
       .returning({ id: menuProductAddons.id });
     return rows.length > 0;
+  }
+
+  static async nextSortOrder(
+    productId: number,
+    executor: DbExecutor = db
+  ): Promise<number> {
+    const [row] = await executor
+      .select({
+        next: sql<number>`coalesce(max(${menuProductAddons.sortOrder}) + 1, 0)`,
+      })
+      .from(menuProductAddons)
+      .where(eq(menuProductAddons.productId, productId));
+    return row?.next ?? 0;
   }
 
   static async reorder(

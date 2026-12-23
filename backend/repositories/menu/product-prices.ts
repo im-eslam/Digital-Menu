@@ -5,7 +5,6 @@ import {
   getTableColumns,
   inArray,
   isNull,
-  ne,
   sql,
 } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
@@ -88,40 +87,6 @@ export class MenuProductPriceRepository {
     return row ?? null;
   }
 
-  static async hasUnlabeled(
-    productId: number,
-    excludeId?: number,
-    executor: DbExecutor = db
-  ): Promise<boolean> {
-    const conditions = [
-      eq(menuProductPrices.productId, productId),
-      isNull(menuProductPrices.nameEn),
-    ];
-    if (excludeId !== undefined) {
-      conditions.push(ne(menuProductPrices.id, excludeId));
-    }
-
-    const [row] = await executor
-      .select({ id: menuProductPrices.id })
-      .from(menuProductPrices)
-      .where(and(...conditions))
-      .limit(1);
-    return row !== undefined;
-  }
-
-  static async nextSortOrder(
-    productId: number,
-    executor: DbExecutor = db
-  ): Promise<number> {
-    const [row] = await executor
-      .select({
-        next: sql<number>`coalesce(max(${menuProductPrices.sortOrder}) + 1, 0)`,
-      })
-      .from(menuProductPrices)
-      .where(eq(menuProductPrices.productId, productId));
-    return row?.next ?? 0;
-  }
-
   static async insert(
     values: InsertMenuProductPriceValues,
     executor: DbExecutor = db
@@ -167,6 +132,19 @@ export class MenuProductPriceRepository {
       )
       .returning({ id: menuProductPrices.id });
     return rows.length > 0;
+  }
+
+  static async nextSortOrder(
+    productId: number,
+    executor: DbExecutor = db
+  ): Promise<number> {
+    const [row] = await executor
+      .select({
+        next: sql<number>`coalesce(max(${menuProductPrices.sortOrder}) + 1, 0)`,
+      })
+      .from(menuProductPrices)
+      .where(eq(menuProductPrices.productId, productId));
+    return row?.next ?? 0;
   }
 
   static async reorder(

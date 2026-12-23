@@ -39,19 +39,6 @@ export class MenuPairingRepository {
     return row ?? null;
   }
 
-  static async nextSortOrder(
-    configId: string,
-    executor: DbExecutor = db
-  ): Promise<number> {
-    const [row] = await executor
-      .select({
-        next: sql<number>`coalesce(max(${menuPairings.sortOrder}) + 1, 0)`,
-      })
-      .from(menuPairings)
-      .where(eq(menuPairings.configId, configId));
-    return row?.next ?? 0;
-  }
-
   static async insert(
     values: InsertMenuPairingValues,
     executor: DbExecutor = db
@@ -87,6 +74,19 @@ export class MenuPairingRepository {
       .where(and(eq(menuPairings.configId, configId), eq(menuPairings.id, id)))
       .returning({ id: menuPairings.id });
     return rows.length > 0;
+  }
+
+  static async nextSortOrder(
+    configId: string,
+    executor: DbExecutor = db
+  ): Promise<number> {
+    const [row] = await executor
+      .select({
+        next: sql<number>`coalesce(max(${menuPairings.sortOrder}) + 1, 0)`,
+      })
+      .from(menuPairings)
+      .where(eq(menuPairings.configId, configId));
+    return row?.next ?? 0;
   }
 
   static async reorder(
