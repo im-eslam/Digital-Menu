@@ -44,18 +44,26 @@ function categoryFilter(categoryId: number | null) {
 export class MenuProductRepository {
   static async listByConfig(
     configId: string,
-    categoryId?: number | null,
     executor: DbExecutor = db
   ): Promise<MenuProduct[]> {
-    const conditions = [eq(menuProducts.configId, configId)];
-    if (categoryId !== undefined) {
-      conditions.push(categoryFilter(categoryId));
-    }
-
     return executor
       .select()
       .from(menuProducts)
-      .where(and(...conditions))
+      .where(eq(menuProducts.configId, configId))
+      .orderBy(asc(menuProducts.sortOrder), asc(menuProducts.id));
+  }
+
+  static async listByCategory(
+    configId: string,
+    categoryId: number | null,
+    executor: DbExecutor = db
+  ): Promise<MenuProduct[]> {
+    return executor
+      .select()
+      .from(menuProducts)
+      .where(
+        and(eq(menuProducts.configId, configId), categoryFilter(categoryId))
+      )
       .orderBy(asc(menuProducts.sortOrder), asc(menuProducts.id));
   }
 
@@ -72,26 +80,13 @@ export class MenuProductRepository {
     return row ?? null;
   }
 
-  static async countByCategory(
-    configId: string,
-    categoryId: number | null,
-    executor: DbExecutor = db
-  ): Promise<number> {
-    const [row] = await executor
-      .select({ total: count() })
-      .from(menuProducts)
-      .where(
-        and(eq(menuProducts.configId, configId), categoryFilter(categoryId))
-      );
-    return row?.total ?? 0;
-  }
-
-  static async countByIds(
+  static async existByIds(
     configId: string,
     ids: readonly number[],
     executor: DbExecutor = db
-  ): Promise<number> {
-    if (ids.length === 0) return 0;
+  ): Promise<boolean> {
+    const uniqueIds = [...new Set(ids)];
+    if (uniqueIds.length === 0) return true;
 
     const [row] = await executor
       .select({ total: count() })
@@ -99,10 +94,10 @@ export class MenuProductRepository {
       .where(
         and(
           eq(menuProducts.configId, configId),
-          inArray(menuProducts.id, [...ids])
+          inArray(menuProducts.id, uniqueIds)
         )
       );
-    return row?.total ?? 0;
+    return (row?.total ?? 0) === uniqueIds.length;
   }
 
   static async insert(

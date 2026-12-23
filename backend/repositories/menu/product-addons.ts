@@ -1,10 +1,10 @@
 import {
   and,
   asc,
-  count,
   eq,
   getTableColumns,
   inArray,
+  isNull,
   sql,
 } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
@@ -43,6 +43,30 @@ export class MenuProductAddonRepository {
       );
   }
 
+  static async listByCategory(
+    configId: string,
+    categoryId: number | null,
+    executor: DbExecutor = db
+  ): Promise<MenuProductAddon[]> {
+    return executor
+      .select(getTableColumns(menuProductAddons))
+      .from(menuProductAddons)
+      .innerJoin(menuProducts, eq(menuProductAddons.productId, menuProducts.id))
+      .where(
+        and(
+          eq(menuProducts.configId, configId),
+          categoryId === null
+            ? isNull(menuProducts.categoryId)
+            : eq(menuProducts.categoryId, categoryId)
+        )
+      )
+      .orderBy(
+        asc(menuProductAddons.productId),
+        asc(menuProductAddons.sortOrder),
+        asc(menuProductAddons.id)
+      );
+  }
+
   static async listByProduct(
     productId: number,
     executor: DbExecutor = db
@@ -72,7 +96,7 @@ export class MenuProductAddonRepository {
     return row ?? null;
   }
 
-  static async getByPair(
+  static async getByProductAndAddon(
     productId: number,
     addonId: number,
     executor: DbExecutor = db
@@ -88,24 +112,6 @@ export class MenuProductAddonRepository {
       )
       .limit(1);
     return row ?? null;
-  }
-
-  static async countByAddon(
-    configId: string,
-    addonId: number,
-    executor: DbExecutor = db
-  ): Promise<number> {
-    const [row] = await executor
-      .select({ total: count() })
-      .from(menuProductAddons)
-      .innerJoin(menuProducts, eq(menuProductAddons.productId, menuProducts.id))
-      .where(
-        and(
-          eq(menuProducts.configId, configId),
-          eq(menuProductAddons.addonId, addonId)
-        )
-      );
-    return row?.total ?? 0;
   }
 
   static async insert(

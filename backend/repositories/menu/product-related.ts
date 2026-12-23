@@ -1,10 +1,10 @@
 import {
   and,
   asc,
-  count,
   eq,
   getTableColumns,
   inArray,
+  isNull,
   sql,
 } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
@@ -45,6 +45,33 @@ export class MenuProductRelatedRepository {
       );
   }
 
+  static async listByCategory(
+    configId: string,
+    categoryId: number | null,
+    executor: DbExecutor = db
+  ): Promise<MenuProductRelated[]> {
+    return executor
+      .select(getTableColumns(menuProductRelated))
+      .from(menuProductRelated)
+      .innerJoin(
+        menuProducts,
+        eq(menuProductRelated.productId, menuProducts.id)
+      )
+      .where(
+        and(
+          eq(menuProducts.configId, configId),
+          categoryId === null
+            ? isNull(menuProducts.categoryId)
+            : eq(menuProducts.categoryId, categoryId)
+        )
+      )
+      .orderBy(
+        asc(menuProductRelated.productId),
+        asc(menuProductRelated.sortOrder),
+        asc(menuProductRelated.id)
+      );
+  }
+
   static async listByProduct(
     productId: number,
     executor: DbExecutor = db
@@ -74,7 +101,7 @@ export class MenuProductRelatedRepository {
     return row ?? null;
   }
 
-  static async getByPair(
+  static async getByProductAndRelated(
     productId: number,
     relatedProductId: number,
     executor: DbExecutor = db
@@ -90,27 +117,6 @@ export class MenuProductRelatedRepository {
       )
       .limit(1);
     return row ?? null;
-  }
-
-  static async countByTarget(
-    configId: string,
-    relatedProductId: number,
-    executor: DbExecutor = db
-  ): Promise<number> {
-    const [row] = await executor
-      .select({ total: count() })
-      .from(menuProductRelated)
-      .innerJoin(
-        menuProducts,
-        eq(menuProductRelated.productId, menuProducts.id)
-      )
-      .where(
-        and(
-          eq(menuProducts.configId, configId),
-          eq(menuProductRelated.relatedProductId, relatedProductId)
-        )
-      );
-    return row?.total ?? 0;
   }
 
   static async insert(

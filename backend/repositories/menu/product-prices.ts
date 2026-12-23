@@ -34,23 +34,37 @@ export type UpdateMenuProductPricePatch = Partial<
 export class MenuProductPriceRepository {
   static async listByConfig(
     configId: string,
-    categoryId?: number | null,
     executor: DbExecutor = db
   ): Promise<MenuProductPrice[]> {
-    const conditions = [eq(menuProducts.configId, configId)];
-    if (categoryId !== undefined) {
-      conditions.push(
-        categoryId === null
-          ? isNull(menuProducts.categoryId)
-          : eq(menuProducts.categoryId, categoryId)
-      );
-    }
-
     return executor
       .select(getTableColumns(menuProductPrices))
       .from(menuProductPrices)
       .innerJoin(menuProducts, eq(menuProductPrices.productId, menuProducts.id))
-      .where(and(...conditions))
+      .where(eq(menuProducts.configId, configId))
+      .orderBy(
+        asc(menuProductPrices.productId),
+        asc(menuProductPrices.sortOrder),
+        asc(menuProductPrices.id)
+      );
+  }
+
+  static async listByCategory(
+    configId: string,
+    categoryId: number | null,
+    executor: DbExecutor = db
+  ): Promise<MenuProductPrice[]> {
+    return executor
+      .select(getTableColumns(menuProductPrices))
+      .from(menuProductPrices)
+      .innerJoin(menuProducts, eq(menuProductPrices.productId, menuProducts.id))
+      .where(
+        and(
+          eq(menuProducts.configId, configId),
+          categoryId === null
+            ? isNull(menuProducts.categoryId)
+            : eq(menuProducts.categoryId, categoryId)
+        )
+      )
       .orderBy(
         asc(menuProductPrices.productId),
         asc(menuProductPrices.sortOrder),

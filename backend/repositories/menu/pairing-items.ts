@@ -1,12 +1,4 @@
-import {
-  and,
-  asc,
-  count,
-  eq,
-  getTableColumns,
-  inArray,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { db, type DbExecutor } from "../../lib/db.ts";
 import {
   menuPairingItems,
@@ -72,7 +64,7 @@ export class MenuPairingItemRepository {
     return row ?? null;
   }
 
-  static async getByPair(
+  static async getByPairingAndProduct(
     pairingId: number,
     productId: number,
     executor: DbExecutor = db
@@ -88,24 +80,6 @@ export class MenuPairingItemRepository {
       )
       .limit(1);
     return row ?? null;
-  }
-
-  static async countByProduct(
-    configId: string,
-    productId: number,
-    executor: DbExecutor = db
-  ): Promise<number> {
-    const [row] = await executor
-      .select({ total: count() })
-      .from(menuPairingItems)
-      .innerJoin(menuPairings, eq(menuPairingItems.pairingId, menuPairings.id))
-      .where(
-        and(
-          eq(menuPairings.configId, configId),
-          eq(menuPairingItems.productId, productId)
-        )
-      );
-    return row?.total ?? 0;
   }
 
   static async insert(
