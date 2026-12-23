@@ -1,67 +1,50 @@
 import { z } from "zod";
-import type { MenuPairing } from "../../../models/menu/pairings.ts";
 import {
   hasUniqueIds,
   nonNegativeInt,
   positiveInt,
   uniquePositiveIds,
 } from "./_helpers.ts";
-import type { MenuPairingItemDto } from "./pairing-items.ts";
 
-export interface MenuPairingDto {
-  readonly id: number;
-  readonly items: readonly MenuPairingItemDto[];
-  readonly price: number;
-  readonly discount: number;
-  readonly final: number;
-}
-
-export function toMenuPairing(
-  row: MenuPairing,
-  items: readonly MenuPairingItemDto[] = []
-): MenuPairingDto {
-  return {
-    id: row.id,
-    items,
-    price: row.price,
-    discount: row.discount,
-    final: row.final,
-  };
-}
-
-const createPairingItemSchema = z
+export const menuPairingItemInputSchema = z
   .object({
     productId: positiveInt(),
     quantity: positiveInt().optional().default(1),
   })
   .strict();
 
+const pairingItemsListSchema = z
+  .array(menuPairingItemInputSchema)
+  .min(1)
+  .refine((items) => hasUniqueIds(items.map((item) => item.productId)))
+  .refine(
+    (items) => items.reduce((total, item) => total + item.quantity, 0) >= 2
+  );
+
 export const createMenuPairingInputSchema = z
   .object({
     price: nonNegativeInt(),
     discount: nonNegativeInt().optional().default(0),
-    items: z.array(createPairingItemSchema).min(1),
+    items: pairingItemsListSchema,
   })
   .strict()
   .refine((input) => input.discount <= input.price, {
     path: ["discount"],
-  })
-  .refine((input) => hasUniqueIds(input.items.map((item) => item.productId)), {
-    path: ["items"],
-  })
-  .refine(
-    (input) =>
-      input.items.reduce((total, item) => total + item.quantity, 0) >= 2,
-    { path: ["items"] }
-  );
+  });
 
 export const updateMenuPairingInputSchema = z
   .object({
     price: nonNegativeInt().optional(),
     discount: nonNegativeInt().optional(),
+    items: pairingItemsListSchema.optional(),
   })
   .strict()
-  .refine((input) => input.price !== undefined || input.discount !== undefined)
+  .refine(
+    (input) =>
+      input.price !== undefined ||
+      input.discount !== undefined ||
+      input.items !== undefined
+  )
   .refine(
     (input) =>
       input.price === undefined ||
@@ -76,6 +59,7 @@ export const reorderMenuPairingsInputSchema = z
   })
   .strict();
 
+export type MenuPairingItemInput = z.infer<typeof menuPairingItemInputSchema>;
 export type CreateMenuPairingInput = z.infer<
   typeof createMenuPairingInputSchema
 >;

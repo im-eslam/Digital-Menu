@@ -1,17 +1,25 @@
-export * from "./shared.ts";
-export * from "./menu.ts";
+export * from "./read/menu.ts";
 
-export * from "./config.ts";
+export * from "./read/config.ts";
 
-export * from "./categories.ts";
-export * from "./addons.ts";
+export * from "./read/categories.ts";
+export * from "./read/addons.ts";
 
-export * from "./products.ts";
-export * from "./product-prices.ts";
-export * from "./product-addons.ts";
-export * from "./product-related.ts";
+export * from "./read/products.ts";
 
-export * from "./popups.ts";
-export * from "./signatures.ts";
-export * from "./pairings.ts";
-export * from "./pairing-items.ts";
+export * from "./read/popup.ts";
+export * from "./read/signatures.ts";
+export * from "./read/pairings.ts";
+
+export * from "./write/shared.ts";
+
+export * from "./write/config.ts";
+
+export * from "./write/categories.ts";
+export * from "./write/addons.ts";
+
+export * from "./write/products.ts";
+
+export * from "./write/popup.ts";
+export * from "./write/signatures.ts";
+export * from "./write/pairings.ts";

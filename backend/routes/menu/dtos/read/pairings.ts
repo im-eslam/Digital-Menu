@@ -1,0 +1,37 @@
+import type { MenuPairingItem } from "../../../../models/menu/pairing-items.ts";
+import type { MenuPairing } from "../../../../models/menu/pairings.ts";
+
+export interface MenuPairingItemDto {
+  readonly id: number;
+  readonly productId: number;
+  readonly quantity: number;
+}
+
+export interface MenuPairingDto {
+  readonly id: number;
+  readonly items: readonly MenuPairingItemDto[];
+  readonly price: number;
+  readonly discount: number;
+  readonly final: number;
+}
+
+export function toMenuPairingItem(row: MenuPairingItem): MenuPairingItemDto {
+  return {
+    id: row.id,
+    productId: row.productId,
+    quantity: row.quantity,
+  };
+}
+
+export function toMenuPairing(
+  row: MenuPairing,
+  items: readonly MenuPairingItemDto[] = []
+): MenuPairingDto {
+  return {
+    id: row.id,
+    items,
+    price: row.price,
+    discount: row.discount,
+    final: row.final,
+  };
+}

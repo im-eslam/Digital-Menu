@@ -12,11 +12,6 @@ export const ALLOWED_IMAGE_MIME_TYPES = [
   "image/gif",
 ] as const;
 
-export interface LocalizedText {
-  readonly en: string;
-  readonly ar: string;
-}
-
 export const idParamSchema = z.object({
   id: numericParam(),
 });

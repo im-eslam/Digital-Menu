@@ -10,25 +10,24 @@ import type {
   MenuProductPrice,
   MenuProductRelated,
   MenuSignature,
-} from "../../../models/menu/_index.ts";
+} from "../../../../models/menu/_index.ts";
 import { toMenuAddon, type MenuAddonDto } from "./addons.ts";
 import { toMenuCategory, type MenuCategoryDto } from "./categories.ts";
-import { toMenuPairingItem, type MenuPairingItemDto } from "./pairing-items.ts";
-import { toMenuPairing, type MenuPairingDto } from "./pairings.ts";
 import {
-  DEFAULT_MENU_POPUP,
-  toMenuPopup,
-  type MenuPopupDto,
-} from "./popups.ts";
+  toMenuPairing,
+  toMenuPairingItem,
+  type MenuPairingDto,
+  type MenuPairingItemDto,
+} from "./pairings.ts";
+import { toMenuPopup, type MenuPopupDto } from "./popup.ts";
 import {
+  toMenuProduct,
   toMenuProductAddon,
-  type MenuProductAddonDto,
-} from "./product-addons.ts";
-import {
   toMenuProductPrice,
+  type MenuProductAddonDto,
+  type MenuProductDto,
   type MenuProductPriceDto,
-} from "./product-prices.ts";
-import { toMenuProduct, type MenuProductDto } from "./products.ts";
+} from "./products.ts";
 
 export interface MenuCategoryWithProductsDto extends MenuCategoryDto {
   readonly products: readonly number[];
@@ -37,7 +36,7 @@ export interface MenuCategoryWithProductsDto extends MenuCategoryDto {
 export interface MenuDto {
   readonly updatedAt: string;
   readonly currency: string;
-  readonly popup: MenuPopupDto;
+  readonly popup: MenuPopupDto | null;
   readonly categories: readonly MenuCategoryWithProductsDto[];
   readonly uncategorizedProducts: readonly number[];
   readonly products: Readonly<Record<number, MenuProductDto>>;
@@ -128,7 +127,7 @@ export function toMenu(input: MenuAssemblyInput): MenuDto {
   return {
     updatedAt: input.config.updatedAt.toISOString(),
     currency: input.config.currency,
-    popup: input.popup ? toMenuPopup(input.popup) : DEFAULT_MENU_POPUP,
+    popup: input.popup ? toMenuPopup(input.popup) : null,
     categories,
     uncategorizedProducts,
     products,

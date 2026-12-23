@@ -1,26 +1,6 @@
 import { z } from "zod";
-import {
-  MENU_ADDON_LIMITS,
-  type MenuAddon,
-} from "../../../models/menu/addons.ts";
+import { MENU_ADDON_LIMITS } from "../../../../models/menu/addons.ts";
 import { nonNegativeInt, safeString } from "./_helpers.ts";
-import type { LocalizedText } from "./shared.ts";
-
-export interface MenuAddonDto {
-  readonly id: number;
-  readonly name: LocalizedText;
-  readonly price: number;
-  readonly isAvailable: boolean;
-}
-
-export function toMenuAddon(row: MenuAddon): MenuAddonDto {
-  return {
-    id: row.id,
-    name: { en: row.nameEn, ar: row.nameAr },
-    price: row.price,
-    isAvailable: row.isAvailable,
-  };
-}
 
 export const menuAddonNameSchema = safeString(MENU_ADDON_LIMITS.name);
 

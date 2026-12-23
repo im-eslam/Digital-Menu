@@ -1,21 +1,6 @@
 import { z } from "zod";
-import {
-  MENU_CONFIG_LIMITS,
-  type MenuConfig,
-} from "../../../models/menu/config.ts";
+import { MENU_CONFIG_LIMITS } from "../../../../models/menu/config.ts";
 import { safeString } from "./_helpers.ts";
-
-export interface MenuConfigDto {
-  readonly currency: string;
-  readonly updatedAt: string;
-}
-
-export function toMenuConfig(row: MenuConfig): MenuConfigDto {
-  return {
-    currency: row.currency,
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
 
 export const menuCurrencySchema = safeString(MENU_CONFIG_LIMITS.currency);
 
