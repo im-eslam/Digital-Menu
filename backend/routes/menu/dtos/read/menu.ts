@@ -25,9 +25,11 @@ import {
   toMenuProduct,
   toMenuProductAddon,
   toMenuProductPrice,
+  toMenuProductRelated,
   type MenuProductAddonDto,
   type MenuProductDto,
   type MenuProductPriceDto,
+  type MenuProductRelatedDto,
 } from "./products.ts";
 import { toMenuSignature, type MenuSignatureDto } from "./signatures.ts";
 
@@ -68,10 +70,10 @@ export function toMenu(rows: {
     addonsByProduct.set(row.productId, list);
   }
 
-  const relatedByProduct = new Map<number, number[]>();
+  const relatedByProduct = new Map<number, MenuProductRelatedDto[]>();
   for (const row of rows.productRelated) {
     const list = relatedByProduct.get(row.productId) ?? [];
-    list.push(row.relatedProductId);
+    list.push(toMenuProductRelated(row));
     relatedByProduct.set(row.productId, list);
   }
 

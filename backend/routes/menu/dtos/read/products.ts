@@ -1,5 +1,6 @@
 import type { MenuProductAddon } from "../../../../models/menu/product-addons.ts";
 import type { MenuProductPrice } from "../../../../models/menu/product-prices.ts";
+import type { MenuProductRelated } from "../../../../models/menu/product-related.ts";
 import type { Badge, MenuProduct } from "../../../../models/menu/products.ts";
 import type { LocalizedText } from "./_helpers.ts";
 
@@ -19,6 +20,12 @@ export interface MenuProductAddonDto {
   readonly sortOrder: number;
 }
 
+export interface MenuProductRelatedDto {
+  readonly id: number;
+  readonly relatedProductId: number;
+  readonly sortOrder: number;
+}
+
 export interface MenuProductDto {
   readonly id: number;
   readonly categoryId: number | null;
@@ -30,7 +37,7 @@ export interface MenuProductDto {
   readonly sortOrder: number;
   readonly prices: readonly MenuProductPriceDto[];
   readonly addons: readonly MenuProductAddonDto[];
-  readonly related: readonly number[];
+  readonly related: readonly MenuProductRelatedDto[];
 }
 
 export function toMenuProductPrice(row: MenuProductPrice): MenuProductPriceDto {
@@ -56,12 +63,22 @@ export function toMenuProductAddon(row: MenuProductAddon): MenuProductAddonDto {
   };
 }
 
+export function toMenuProductRelated(
+  row: MenuProductRelated
+): MenuProductRelatedDto {
+  return {
+    id: row.id,
+    relatedProductId: row.relatedProductId,
+    sortOrder: row.sortOrder,
+  };
+}
+
 export function toMenuProduct(
   row: MenuProduct,
   relations: {
     prices?: readonly MenuProductPriceDto[];
     addons?: readonly MenuProductAddonDto[];
-    related?: readonly number[];
+    related?: readonly MenuProductRelatedDto[];
   } = {}
 ): MenuProductDto {
   return {
