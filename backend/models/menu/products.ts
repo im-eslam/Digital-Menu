@@ -1,20 +1,24 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, varchar } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  pgTable,
+  varchar,
+} from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS } from "../clients.ts";
 import { menuCategories } from "./categories.ts";
 import { menuConfig } from "./config.ts";
 
-export const AVAILABILITY = ["in_stock", "out_of_stock"] as const;
 export const BADGES = ["new", "top"] as const;
 
-export type Availability = (typeof AVAILABILITY)[number];
 export type Badge = (typeof BADGES)[number];
 
 export const MENU_PRODUCT_LIMITS = {
   name: { min: 1, max: 120 },
   description: { max: 2000 },
   image: { max: 500 },
-  availability: { max: 20 },
   badge: { max: 20 },
 } as const;
 
@@ -57,12 +61,7 @@ export const menuProducts = pgTable(
       .notNull()
       .default(""),
 
-    availability: varchar("availability", {
-      length: MENU_PRODUCT_LIMITS.availability.max,
-      enum: AVAILABILITY,
-    })
-      .notNull()
-      .default(AVAILABILITY[0]),
+    isAvailable: boolean("is_available").notNull().default(true),
 
     badge: varchar("badge", {
       length: MENU_PRODUCT_LIMITS.badge.max,
@@ -81,14 +80,16 @@ export const menuProducts = pgTable(
       t.id
     ),
 
+    index("ix_menu_products_category").on(t.categoryId),
+
     check(
-      "ck_menu_products_availability",
-      sql`${t.availability} IN (${sql.raw(AVAILABILITY.map((v) => `'${v}'`).join(", "))})`
+      "ck_menu_products_name_nonempty",
+      sql`length(trim(${t.nameEn})) > 0 AND length(trim(${t.nameAr})) > 0`
     ),
 
     check(
       "ck_menu_products_badge",
-      sql`${t.badge} IN (${sql.raw(BADGES.map((v) => `'${v}'`).join(", "))})`
+      sql`${t.badge} IS NULL OR ${t.badge} IN (${sql.raw(BADGES.map((v) => `'${v}'`).join(", "))})`
     ),
 
     check("ck_menu_products_sort_order", sql`${t.sortOrder} >= 0`),

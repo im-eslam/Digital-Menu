@@ -31,6 +31,11 @@ export const menuCategories = pgTable(
   (t) => [
     index("ix_menu_categories_config").on(t.configId, t.sortOrder, t.id),
 
+    check(
+      "ck_menu_categories_name_nonempty",
+      sql`length(trim(${t.nameEn})) > 0 AND length(trim(${t.nameAr})) > 0`
+    ),
+
     check("ck_menu_categories_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );

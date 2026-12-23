@@ -1,5 +1,12 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, varchar } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  pgTable,
+  varchar,
+} from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS } from "../clients.ts";
 import { menuConfig } from "./config.ts";
 
@@ -27,9 +34,16 @@ export const menuAddons = pgTable(
     }).notNull(),
 
     price: integer("price").notNull(),
+
+    isAvailable: boolean("is_available").notNull().default(true),
   },
   (t) => [
     index("ix_menu_addons_config").on(t.configId, t.id),
+
+    check(
+      "ck_menu_addons_name_nonempty",
+      sql`length(trim(${t.nameEn})) > 0 AND length(trim(${t.nameAr})) > 0`
+    ),
 
     check("ck_menu_addons_price", sql`${t.price} >= 0`),
   ]

@@ -32,7 +32,7 @@ export const menuPairings = pgTable(
       "ck_menu_pairings_discount",
       sql`${t.discount} >= 0 AND ${t.discount} <= ${t.price}`
     ),
-    
+
     check("ck_menu_pairings_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );

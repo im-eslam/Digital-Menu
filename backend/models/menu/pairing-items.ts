@@ -28,6 +28,8 @@ export const menuPairingItems = pgTable(
         onUpdate: "cascade",
       }),
 
+    quantity: integer("quantity").notNull().default(1),
+
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
@@ -36,7 +38,9 @@ export const menuPairingItems = pgTable(
     index("ix_menu_pairing_items_pairing").on(t.pairingId, t.sortOrder, t.id),
 
     index("ix_menu_pairing_items_product").on(t.productId),
-    
+
+    check("ck_menu_pairing_items_quantity", sql`${t.quantity} >= 1`),
+
     check("ck_menu_pairing_items_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );

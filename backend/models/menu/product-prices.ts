@@ -1,5 +1,12 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, varchar } from "drizzle-orm/pg-core";
+import {
+  check,
+  index,
+  integer,
+  pgTable,
+  uniqueIndex,
+  varchar,
+} from "drizzle-orm/pg-core";
 import { menuProducts } from "./products.ts";
 
 export const MENU_PRODUCT_PRICE_LIMITS = {
@@ -31,6 +38,10 @@ export const menuProductPrices = pgTable(
   },
   (t) => [
     index("ix_menu_product_prices_product").on(t.productId, t.sortOrder, t.id),
+
+    uniqueIndex("ix_menu_product_prices_single_unlabeled")
+      .on(t.productId)
+      .where(sql`${t.nameEn} IS NULL`),
 
     check(
       "ck_menu_product_prices_name_pair",

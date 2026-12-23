@@ -12,6 +12,7 @@ import { menuConfig } from "./config.ts";
 
 export const MENU_POPUP_LIMITS = {
   image: { max: 500 },
+  targetUrl: { max: 500 },
 } as const;
 
 export const menuPopups = pgTable(
@@ -28,6 +29,9 @@ export const menuPopups = pgTable(
 
     enabled: boolean("enabled").notNull().default(false),
     image: varchar("image", { length: MENU_POPUP_LIMITS.image.max }),
+    targetUrl: varchar("target_url", {
+      length: MENU_POPUP_LIMITS.targetUrl.max,
+    }),
     delaySeconds: integer("delay_seconds").notNull().default(1),
   },
   (t) => [
@@ -39,7 +43,12 @@ export const menuPopups = pgTable(
       "ck_menu_popups_image_nonempty",
       sql`${t.image} IS NULL OR length(trim(${t.image})) > 0`
     ),
-    
+
+    check(
+      "ck_menu_popups_target_url_nonempty",
+      sql`${t.targetUrl} IS NULL OR length(trim(${t.targetUrl})) > 0`
+    ),
+
     check(
       "ck_menu_popups_enabled_requires_image",
       sql`NOT ${t.enabled} OR ${t.image} IS NOT NULL`
