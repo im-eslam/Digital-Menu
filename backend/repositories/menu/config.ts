@@ -10,18 +10,6 @@ export type InsertMenuConfigValues = {
 export type UpdateMenuConfigPatch = Partial<Pick<MenuConfig, "currency">>;
 
 export class MenuConfigRepository {
-  static async exists(
-    configId: string,
-    executor: DbExecutor = db
-  ): Promise<boolean> {
-    const [row] = await executor
-      .select({ clientId: menuConfig.clientId })
-      .from(menuConfig)
-      .where(eq(menuConfig.clientId, configId))
-      .limit(1);
-    return row !== undefined;
-  }
-
   static async getByClientId(
     configId: string,
     executor: DbExecutor = db
@@ -32,6 +20,18 @@ export class MenuConfigRepository {
       .where(eq(menuConfig.clientId, configId))
       .limit(1);
     return row ?? null;
+  }
+
+  static async exists(
+    configId: string,
+    executor: DbExecutor = db
+  ): Promise<boolean> {
+    const [row] = await executor
+      .select({ clientId: menuConfig.clientId })
+      .from(menuConfig)
+      .where(eq(menuConfig.clientId, configId))
+      .limit(1);
+    return row !== undefined;
   }
 
   static async insert(

@@ -29,18 +29,6 @@ export class MenuCategoryRepository {
       .orderBy(asc(menuCategories.sortOrder), asc(menuCategories.id));
   }
 
-  static async listIds(
-    configId: string,
-    executor: DbExecutor = db
-  ): Promise<number[]> {
-    const rows = await executor
-      .select({ id: menuCategories.id })
-      .from(menuCategories)
-      .where(eq(menuCategories.configId, configId))
-      .orderBy(asc(menuCategories.sortOrder), asc(menuCategories.id));
-    return rows.map((row) => row.id);
-  }
-
   static async getById(
     configId: string,
     id: number,
@@ -54,19 +42,6 @@ export class MenuCategoryRepository {
       )
       .limit(1);
     return row ?? null;
-  }
-
-  static async nextSortOrder(
-    configId: string,
-    executor: DbExecutor = db
-  ): Promise<number> {
-    const [row] = await executor
-      .select({
-        next: sql<number>`coalesce(max(${menuCategories.sortOrder}) + 1, 0)`,
-      })
-      .from(menuCategories)
-      .where(eq(menuCategories.configId, configId));
-    return row?.next ?? 0;
   }
 
   static async insert(
@@ -108,6 +83,19 @@ export class MenuCategoryRepository {
       )
       .returning({ id: menuCategories.id });
     return rows.length > 0;
+  }
+
+  static async nextSortOrder(
+    configId: string,
+    executor: DbExecutor = db
+  ): Promise<number> {
+    const [row] = await executor
+      .select({
+        next: sql<number>`coalesce(max(${menuCategories.sortOrder}) + 1, 0)`,
+      })
+      .from(menuCategories)
+      .where(eq(menuCategories.configId, configId));
+    return row?.next ?? 0;
   }
 
   static async reorder(

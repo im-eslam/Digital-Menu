@@ -59,21 +59,6 @@ export class MenuProductRepository {
       .orderBy(asc(menuProducts.sortOrder), asc(menuProducts.id));
   }
 
-  static async listIdsByCategory(
-    configId: string,
-    categoryId: number | null,
-    executor: DbExecutor = db
-  ): Promise<number[]> {
-    const rows = await executor
-      .select({ id: menuProducts.id })
-      .from(menuProducts)
-      .where(
-        and(eq(menuProducts.configId, configId), categoryFilter(categoryId))
-      )
-      .orderBy(asc(menuProducts.sortOrder), asc(menuProducts.id));
-    return rows.map((row) => row.id);
-  }
-
   static async getById(
     configId: string,
     id: number,

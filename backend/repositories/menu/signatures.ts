@@ -24,18 +24,6 @@ export class MenuSignatureRepository {
       .orderBy(asc(menuSignatures.sortOrder), asc(menuSignatures.id));
   }
 
-  static async listProductIds(
-    configId: string,
-    executor: DbExecutor = db
-  ): Promise<number[]> {
-    const rows = await executor
-      .select({ productId: menuSignatures.productId })
-      .from(menuSignatures)
-      .where(eq(menuSignatures.configId, configId))
-      .orderBy(asc(menuSignatures.sortOrder), asc(menuSignatures.id));
-    return rows.map((row) => row.productId);
-  }
-
   static async exists(
     configId: string,
     productId: number,

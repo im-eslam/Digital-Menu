@@ -54,18 +54,6 @@ export class MenuPairingItemRepository {
       .orderBy(asc(menuPairingItems.sortOrder), asc(menuPairingItems.id));
   }
 
-  static async listProductIds(
-    pairingId: number,
-    executor: DbExecutor = db
-  ): Promise<number[]> {
-    const rows = await executor
-      .select({ productId: menuPairingItems.productId })
-      .from(menuPairingItems)
-      .where(eq(menuPairingItems.pairingId, pairingId))
-      .orderBy(asc(menuPairingItems.sortOrder), asc(menuPairingItems.id));
-    return rows.map((row) => row.productId);
-  }
-
   static async getByPair(
     pairingId: number,
     productId: number,

@@ -70,18 +70,6 @@ export class MenuProductPriceRepository {
       .orderBy(asc(menuProductPrices.sortOrder), asc(menuProductPrices.id));
   }
 
-  static async listIdsByProduct(
-    productId: number,
-    executor: DbExecutor = db
-  ): Promise<number[]> {
-    const rows = await executor
-      .select({ id: menuProductPrices.id })
-      .from(menuProductPrices)
-      .where(eq(menuProductPrices.productId, productId))
-      .orderBy(asc(menuProductPrices.sortOrder), asc(menuProductPrices.id));
-    return rows.map((row) => row.id);
-  }
-
   static async getById(
     productId: number,
     id: number,

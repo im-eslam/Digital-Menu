@@ -54,18 +54,6 @@ export class MenuProductAddonRepository {
       .orderBy(asc(menuProductAddons.sortOrder), asc(menuProductAddons.id));
   }
 
-  static async listAddonIds(
-    productId: number,
-    executor: DbExecutor = db
-  ): Promise<number[]> {
-    const rows = await executor
-      .select({ addonId: menuProductAddons.addonId })
-      .from(menuProductAddons)
-      .where(eq(menuProductAddons.productId, productId))
-      .orderBy(asc(menuProductAddons.sortOrder), asc(menuProductAddons.id));
-    return rows.map((row) => row.addonId);
-  }
-
   static async getByPair(
     productId: number,
     addonId: number,

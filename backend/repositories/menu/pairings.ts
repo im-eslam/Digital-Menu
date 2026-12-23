@@ -26,18 +26,6 @@ export class MenuPairingRepository {
       .orderBy(asc(menuPairings.sortOrder), asc(menuPairings.id));
   }
 
-  static async listIds(
-    configId: string,
-    executor: DbExecutor = db
-  ): Promise<number[]> {
-    const rows = await executor
-      .select({ id: menuPairings.id })
-      .from(menuPairings)
-      .where(eq(menuPairings.configId, configId))
-      .orderBy(asc(menuPairings.sortOrder), asc(menuPairings.id));
-    return rows.map((row) => row.id);
-  }
-
   static async getById(
     configId: string,
     id: number,
