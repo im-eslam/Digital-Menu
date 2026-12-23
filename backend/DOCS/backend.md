@@ -37,11 +37,6 @@ Run all commands from `Proj/` (where `package.json` lives). Variables load from 
 | `DATABASE_URL` | PostgreSQL connection string, required | yes |
 | `JWT_SECRET` | HS256 signing secret, at least 32 characters | yes |
 | `CORS_ORIGINS` | Comma-separated allowed origins, required | yes |
-| `R2_ENDPOINT` | Required by the schema; no code reads it | yes |
-| `R2_ACCESS_KEY_ID` | Required by the schema; no code reads it | yes |
-| `R2_SECRET_ACCESS_KEY` | Required by the schema; no code reads it | yes |
-| `R2_BUCKET_NAME` | Required by the schema; no code reads it | yes |
-| `R2_PUBLIC_URL` | Required by the schema; no code reads it | yes |
 | `NODE_OPTIONS` | Read and extended by `scripts/database.ts` for drizzle-kit | no |
 
 Validation happens when `lib/env.ts` is first imported (server, scripts, `drizzle.config.ts`). See D-6.
@@ -57,7 +52,7 @@ Validation happens when `lib/env.ts` is first imported (server, scripts, `drizzl
 | Reset database | `npm run script:database -- reset --yes` |
 | Format / check | `npm run code:format` / `npm run code:check` |
 
-`code:check` is `prettier --check . && oxlint && tsc -b`. Other `package.json` scripts: `dev`, `build`, `preview` (frontend), `script:menu` (broken, see K-2).
+`code:check` is `prettier --check . && oxlint && tsc -b`. Other `package.json` scripts: `dev`, `build`, `preview` (frontend). `script:menu` and `R2_*` were removed.
 
 ## Layers
 
@@ -145,6 +140,7 @@ Notes:
 - Success body is the DTO from `*-read-dto.ts`: `UserProfile`, `UserLoginResponse` (`token`, `user`), `ReviewDto`, `ReviewPageDto`, `{ deleted }`.
 - `GET /admin/reviews` query: `q` (max 120), `page` (1-10000, default 1), `perPage` (1-100, default 20).
 - `POST .../reviews/delete` body: `{ ids: number[] }`, 1-100 unique ids.
+- `POST .../admin/login` checks tenant and master candidates in parallel; if both match, the tenant wins (D-14, D-15, K-26).
 - Success `204` has no body; success `200` has a JSON body. See D-2.
 
 ## Errors
@@ -159,7 +155,7 @@ PayloadTooLarge 413, TooManyRequests 429, InternalServerError 500 (`common/http.
 |---|---|---|
 | `UNAUTHORIZED` | 401 | Missing/malformed bearer, bad signature, bad payload, user not found, or token/user/path client mismatch |
 | `TOKEN_EXPIRED` | 401 | Token verification threw `JwtTokenExpired` |
-| `INVALID_CREDENTIALS` | 401 | No matching user or password mismatch at login |
+| `INVALID_CREDENTIALS` | 401 | Neither tenant nor master matched username + password at login (checked in parallel; tenant wins on collision) |
 | `CLIENT_INACTIVE` | 403 | Non-master user of an inactive client (login after password check, or any authenticated request) |
 | `INSUFFICIENT_PERMISSIONS` | 403 | `(permissions & required) !== required` and not master |
 | `CLIENT_NOT_FOUND` | 404 | Master on a `requireAuth` route whose `:clientPath` matches no client |
@@ -377,10 +373,9 @@ Categories: stale, mismatch, dead code, unverified, undocumented, security.
 | Id | Category | File reference | Description |
 |---|---|---|---|
 | K-1 | mismatch | repository layout | `features/`, `schema/`, `migrations/` do not exist; code uses `routes/`, `models/`, `versions/` |
-| K-2 | mismatch | `package.json` | `script:menu` runs `backend/scripts/menu.ts`, which does not exist |
-| K-3 | stale | `Docs/Backend.md` | Old doc at the workspace root, not used as a source; owner should delete it |
+| K-2 | mismatch | `package.json` | [RESOLVED] `script:menu` pointed to missing `backend/scripts/menu.ts`; entry removed |
 | K-4 | stale | `versions/meta/*_snapshot.json` | Stale-terms grep: 6 hits, all `"admins"` in snapshots 0012-0014 (see details) |
-| K-5 | mismatch | `lib/env.ts` | `R2_*` required at startup but never read; `@aws-sdk/client-s3` is unused |
+| K-5 | mismatch | `lib/env.ts`, `package.json` | [RESOLVED] Unused `R2_*` env vars and `@aws-sdk/client-s3` dependency removed |
 | K-6 | dead code | `routes/users/service.ts` | `getClientUser`: `target.isMaster` never true (`ck_users_master_matches_client`) |
 | K-7 | dead code | `repositories/users.ts` | `isMaster = false` filters are redundant given `ck_users_master_matches_client` |
 | K-8 | dead code | `repositories/users.ts` | `getByUsername` option `includeMaster` is never true for any caller |
@@ -388,7 +383,7 @@ Categories: stale, mismatch, dead code, unverified, undocumented, security.
 | K-10 | dead code | `models/users.ts` | `USER_PERMISSIONS.menu` is checked by no route; menu tables dropped in 0013 |
 | K-11 | security | `lib/token.ts` | No revocation: logout is a no-op, password change keeps tokens valid up to 2 h |
 | K-12 | security | `routes/auth/service.ts` | Master ignores `is_active` of a client (D-12) |
-| K-13 | security | `routes/users/service.ts` | Master vs tenant username uniqueness is code-only; races possible (D-26) |
+| K-13 | security | `routes/users/service.ts` | Master vs tenant username uniqueness is code-only; races possible (K-27) |
 | K-14 | security | `scripts/database.ts` | `reset` is guarded only by `--yes`; no environment check |
 | K-15 | security | `routes/reviews/service.ts` | Public create reveals whether a client path exists and is active (D-34) |
 | K-16 | security | `middleware/rate-limiter.ts` | No `store` option passed, library default used (see K-20) |
@@ -401,13 +396,24 @@ Categories: stale, mismatch, dead code, unverified, undocumented, security.
 | K-23 | undocumented | `versions/0011_mighty_magik.sql` | NOT NULL column without default fails on a non-empty `clients` (0001, 0002 too) |
 | K-24 | mismatch | `scripts/users.ts` | `USAGE` lists `--permissions` for `master-create`; the command exits 102 |
 | K-25 | mismatch | `common/returns.ts` | `code:check` first failed on Prettier here; owner fixed it; git shows it modified |
+| K-26 | security | `routes/auth/service.ts` | [FIXED IN THIS PASS] Master shadowed colliding tenant at login (was D-16); consequence: tenant could not log in |
+| K-27 | security | `routes/users/service.ts`, `scripts/users.ts` | Master/tenant uniqueness is code-only (was D-26); consequence: direct colliding tenant unreachable; races possible (K-13) |
+
+Resolved in this pass:
+
+- `K-2` (`script:menu` removed from `package.json`), `K-5` (`R2_*` removed from `lib/env.ts`, `@aws-sdk/client-s3` removed from `package.json`),
+  `K-26` (former `D-16` login shadowing fixed in `AuthService.login`).
+
+Housekeeping:
+
+- `Docs/Backend.md` (workspace root): old backend doc, not used as a source; owner should delete it.
 
 Details:
 
 - K-1: the backend is `Proj/backend/`, not `backend/` at the workspace root. `Code Archive/menu/` is outside the backend and was not read.
 - K-4: `versions/meta/0012_snapshot.json` lines 76, 173; `0013_snapshot.json` lines 76, 193; `0014_snapshot.json` lines 76, 193.
   No `.ts` file has a hit. `versions/0012_*.sql` and `0015_*.sql` also name `admins`, as history.
-- K-11: see D-8 and D-18. K-13: tenant-tenant races hit `ix_users_username_per_client` and surface as `GLOBAL_SERVER_ERROR`.
+- K-11: see D-8. K-13: tenant-tenant races hit `ix_users_username_per_client` and surface as `GLOBAL_SERVER_ERROR`.
 - K-19: `ix_clients_path` and the primary key are the only database rules on `clients`; format is checked in `scripts/clients.ts` only.
 
 Phase 3 checks with no findings:

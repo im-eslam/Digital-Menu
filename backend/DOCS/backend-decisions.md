@@ -45,7 +45,7 @@ Decision log, derived from the code in `Proj/backend/`. Paths are relative to `P
 - **Decision:** `envSchema.safeParse(process.env)` throws `Invalid environment configuration` listing every bad variable.
 - **Why:** Rationale not documented in code.
 - **Where:** `lib/env.ts` (`envSchema`, `env`).
-- **Consequence:** Server, `drizzle.config.ts`, and every script refuse to start with a missing variable, including the unused `R2_*` ones.
+- **Consequence:** Server, `drizzle.config.ts`, and every script refuse to start with a missing required variable.
 
 ### D-7: Logger redacts secret fields
 
@@ -108,16 +108,9 @@ Decision log, derived from the code in `Proj/backend/`. Paths are relative to `P
 ### D-15: Login checks credentials before client status
 
 - **Decision:** `CLIENT_INACTIVE` is returned only after the password matched; unknown user or bad password is always `INVALID_CREDENTIALS`.
-- **Why:** Rationale not documented in code.
+- **Why:** Rationale: owner to confirm.
 - **Where:** `routes/auth/service.ts` (`AuthService.login`).
 - **Consequence:** Reversing it tells anyone, without a password, whether a client path exists and is disabled.
-
-### D-16: Login tries the master username first, on any client path
-
-- **Decision:** If the typed username equals the master's, the master is the candidate; otherwise the tenant user for that path is looked up.
-- **Why:** Rationale not documented in code.
-- **Where:** `routes/auth/service.ts` (`AuthService.login`); `repositories/users.ts` (`getMaster`).
-- **Consequence:** Master usernames must never collide with tenant usernames (see D-26) or the tenant user could not log in.
 
 ### D-17: Login password is only length-bounded at 1..72
 
@@ -125,13 +118,6 @@ Decision log, derived from the code in `Proj/backend/`. Paths are relative to `P
 - **Why:** Rationale not documented in code.
 - **Where:** `routes/auth/dtos/auth-write-dto.ts`; `routes/users/dtos/user-write-dto.ts` (`userPasswordSchema`).
 - **Consequence:** Applying the 10-character minimum to login would return validation errors instead of `INVALID_CREDENTIALS` for short passwords.
-
-### D-18: Logout is a no-op
-
-- **Decision:** `POST .../admin/logout` returns 204 without reading the token.
-- **Why:** Rationale not documented in code.
-- **Where:** `routes/auth/controller.ts` (`logout`).
-- **Consequence:** Logout does not invalidate a token; clients must discard it.
 
 ### D-19: Rate limits on the two public write endpoints, keyed by IP
 
@@ -159,21 +145,21 @@ Decision log, derived from the code in `Proj/backend/`. Paths are relative to `P
 ### D-22: Actors can only grant, modify, or delete permissions they hold
 
 - **Decision:** `create`, `update`, `delete` call `authorizePermission(actor, <target or granted bits>)`.
-- **Why:** Rationale not documented in code.
+- **Why:** Rationale: owner to confirm.
 - **Where:** `routes/users/service.ts` (`UsersService.create`, `update`, `delete`).
 - **Consequence:** Without it, a tenant user with `manageUsers` could mint or edit users with more permissions than their own.
 
 ### D-23: `/admin/users/:id` cannot target oneself
 
 - **Decision:** `update` and `delete` fail with `CANNOT_UPDATE_SELF` / `CANNOT_DELETE_SELF` when the target is the actor.
-- **Why:** Rationale not documented in code.
+- **Why:** Rationale: owner to confirm.
 - **Where:** `routes/users/service.ts` (`update`, `delete`).
 - **Consequence:** A user could change their own permissions or delete themselves through the management route.
 
 ### D-24: Self-service edits cannot change permissions; password change needs the current password
 
 - **Decision:** `updateProfileInputSchema` has no `permissions`; changing the password requires `currentPassword`, verified before username availability.
-- **Why:** Rationale not documented in code.
+- **Why:** Rationale: owner to confirm.
 - **Where:** `routes/users/dtos/user-write-dto.ts`; `routes/users/service.ts` (`updateProfile`).
 - **Consequence:** Allowing `permissions` on `/me` is a privilege-escalation path; skipping the check lets a stolen token change the password.
 
@@ -183,13 +169,6 @@ Decision log, derived from the code in `Proj/backend/`. Paths are relative to `P
 - **Why:** Rationale not documented in code.
 - **Where:** `routes/users/service.ts` (`getClientUser`); `repositories/users.ts` (`listByClient`, `delete`, `getByUsername`).
 - **Consequence:** Removing the scope lets a tenant admin read, edit, or delete users of other clients or the master.
-
-### D-26: Username uniqueness across master and tenants is enforced in code only
-
-- **Decision:** `assertUsernameAvailable` and the CLI call `isUsernameTaken(..., { includeMaster: true })` before insert/rename.
-- **Why:** Rationale not documented in code (the database only has per-client uniqueness, see D-42).
-- **Where:** `routes/users/service.ts` (`assertUsernameAvailable`); `scripts/users.ts` (`assertTenantUsernameAvailable`, `assertMasterUsernameAvailable`).
-- **Consequence:** A tenant user named like the master becomes unreachable at login (see D-16); concurrent creates can still race.
 
 ### D-27: Usernames are trimmed and lowercased on every entry path
 
@@ -204,13 +183,6 @@ Decision log, derived from the code in `Proj/backend/`. Paths are relative to `P
 - **Why:** Rationale not documented in code.
 - **Where:** `models/users.ts` (`USER_LIMITS`); `lib/password.ts`.
 - **Consequence:** API and CLI share `USER_LIMITS`, so changing a bound changes both; hashes use a separate 255-char column.
-
-### D-29: No-op updates return the current row without writing
-
-- **Decision:** `diffUserFields` builds a patch of changed fields only; an empty patch with no password returns the current user.
-- **Why:** Rationale not documented in code.
-- **Where:** `routes/users/service.ts` (`diffUserFields`, `updateProfile`, `update`).
-- **Consequence:** `updated_at` is not bumped and a same-username rename does not hit the availability check.
 
 ## Reviews
 
@@ -272,26 +244,12 @@ Decision log, derived from the code in `Proj/backend/`. Paths are relative to `P
 - **Where:** `app.ts`; `lib/env.ts` (`CORS_ORIGINS`).
 - **Consequence:** An origin missing from the list is blocked by browsers; `Retry-After` would be unreadable to clients without the expose header.
 
-### D-38: Compression applies only to the admin review list path
-
-- **Decision:** `compress()` is mounted on `/api/:clientPath/admin/reviews` only.
-- **Why:** Rationale not documented in code.
-- **Where:** `app.ts`.
-- **Consequence:** Other responses are sent uncompressed; the `/admin/reviews/:id` path does not match.
-
 ### D-39: All client-scoped routes carry `:clientPath` under `/api`; admin routes use `/admin/`
 
 - **Decision:** Routers are mounted at `/api`; routes use `/:clientPath/admin/...` and public review create uses `/:clientPath/review`.
 - **Why:** Rationale not documented in code (the `/admin/` prefix is intentional, per the task).
 - **Where:** `app.ts`; `routes/*/controller.ts`.
 - **Consequence:** The client for a request is always derived from the URL and then checked against the token (see D-11).
-
-### D-40: Server shuts down gracefully on SIGINT/SIGTERM
-
-- **Decision:** Both signals call `server.close` and exit 0, or 1 on a close error.
-- **Why:** Rationale not documented in code.
-- **Where:** `server.ts` (`shutdown`).
-- **Consequence:** Without it, in-flight requests are cut when the process is stopped.
 
 ## Schema
 
@@ -306,7 +264,7 @@ Decision log, derived from the code in `Proj/backend/`. Paths are relative to `P
 
 - **Decision:** `ix_users_username_per_client` is unique on `(client_id, username)` for tenant rows (`client_id IS NOT NULL`);
   `ix_users_single_master` allows one row where `is_master`.
-- **Why:** Rationale not documented in code.
+- **Why:** Rationale: owner to confirm.
 - **Where:** `models/users.ts`; migration `0015_admins_to_users.sql`.
 - **Consequence:** Removing the second index allows several master users, and `getMaster` (limit 1) would pick one arbitrarily.
 
@@ -334,7 +292,7 @@ Decision log, derived from the code in `Proj/backend/`. Paths are relative to `P
 ### D-46: Rows are hard-deleted; soft-delete columns were removed
 
 - **Decision:** `reviews.deleted_at/updated_at` dropped in `0003`; `admins.deleted_at` dropped in `0012` after deleting soft-deleted rows.
-- **Why:** Rationale not documented in code.
+- **Why:** Rationale: owner to confirm.
 - **Where:** `versions/0003_living_gladiator.sql`; `versions/0012_rename_admin_users_to_admins.sql`.
 - **Consequence:** Deleted users and reviews cannot be recovered.
 
@@ -375,13 +333,6 @@ Decision log, derived from the code in `Proj/backend/`. Paths are relative to `P
 - **Where:** `scripts/lib/cli-args.ts`; `EXIT_CODE` in each script.
 - **Consequence:** Callers that branch on codes break if numbers are reassigned; the 2xx values differ between scripts.
 
-### D-52: CLI commands validate all inputs before reading the database
-
-- **Decision:** `create` and `edit` validate usernames, passwords, languages, permissions, ids, paths, and names first, then look up rows.
-- **Why:** Rationale not documented in code.
-- **Where:** `scripts/users.ts` (`create`, `edit`, `masterEdit`); `scripts/clients.ts` (`create`, `edit`).
-- **Consequence:** Bad input is reported as an invalid-input exit code rather than as `client_not_found` or `user_not_found`.
-
 ### D-53: `database reset` drops both the `drizzle` and `public` schemas
 
 - **Decision:** `resetSchema` runs `DROP SCHEMA IF EXISTS drizzle CASCADE`, same for `public`, then `CREATE SCHEMA public`.
@@ -389,23 +340,14 @@ Decision log, derived from the code in `Proj/backend/`. Paths are relative to `P
 - **Where:** `repositories/database.ts` (`resetSchema`); `scripts/database.ts` (`reset`).
 - **Consequence:** Dropping only `public` would leave the `drizzle` schema in place, so a rebuild would not start from a clean state.
 
-### D-54: Connection attempt timeout is set to 2 seconds in app and drizzle-kit
-
-- **Decision:** `setDefaultAutoSelectFamilyAttemptTimeout(2_000)` in `lib/db.ts` and `scripts/database.ts`; drizzle-kit gets the matching `NODE_OPTIONS` flag.
-- **Why:** Rationale not documented in code.
-- **Where:** `lib/db.ts`; `scripts/database.ts` (`runDrizzleKit`).
-- **Consequence:** The per-address connection attempt timeout reverts to the Node default in the app, or in drizzle-kit if only one side is changed.
-
-### D-55: The master user has no permission options in the CLI
-
-- **Decision:** `master-create` and `master-edit` do not accept `--permissions`; master relies on the `isMaster` bypass.
-- **Why:** The usage text marks `--permissions` as "Tenant create only" / "Tenant edit only".
-- **Where:** `scripts/users.ts` (`COMMANDS`, `USAGE`); `routes/auth/service.ts` (`hasPermissions`).
-- **Consequence:** Passing `--permissions` to a master command exits 102.
-
 ### D-56: Several migrations destroy data
 
 - **Decision:** `0012` deletes soft-deleted admin rows; `0013` drops ten menu tables (`CASCADE`); `0015` drops `admins`, creates `users`, copies no rows.
 - **Why:** Rationale not documented in code.
 - **Where:** `versions/0012_rename_admin_users_to_admins.sql`, `versions/0013_sticky_mystique.sql`, `versions/0015_admins_to_users.sql`.
 - **Consequence:** Applying these to a database with data removes it; they are not reversible.
+
+## Removed entries
+
+- Moved to Known issues in [backend.md](backend.md): `D-16` (login shadowing, fixed in this pass), `D-26` (code-only master/tenant username uniqueness).
+- Trivial / non-breaking behavior removed without renumbering: `D-18`, `D-29`, `D-38`, `D-40`, `D-52`, `D-54`, `D-55`.
