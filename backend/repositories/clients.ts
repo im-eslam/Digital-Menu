@@ -1,5 +1,5 @@
 import { asc, eq } from "drizzle-orm";
-import { db } from "../lib/db.ts";
+import { db, type DbExecutor } from "../lib/db.ts";
 import { clients, type Client } from "../models/clients.ts";
 
 export type InsertClientValues = {
@@ -14,12 +14,15 @@ export type UpdateClientPatch = Partial<
 >;
 
 export class ClientRepository {
-  static async listAll(): Promise<Client[]> {
-    return db.select().from(clients).orderBy(asc(clients.id));
+  static async listAll(executor: DbExecutor = db): Promise<Client[]> {
+    return executor.select().from(clients).orderBy(asc(clients.id));
   }
 
-  static async getById(id: string): Promise<Client | null> {
-    const [row] = await db
+  static async getById(
+    id: string,
+    executor: DbExecutor = db
+  ): Promise<Client | null> {
+    const [row] = await executor
       .select()
       .from(clients)
       .where(eq(clients.id, id))
@@ -27,8 +30,11 @@ export class ClientRepository {
     return row ?? null;
   }
 
-  static async getByPath(path: string): Promise<Client | null> {
-    const [row] = await db
+  static async getByPath(
+    path: string,
+    executor: DbExecutor = db
+  ): Promise<Client | null> {
+    const [row] = await executor
       .select()
       .from(clients)
       .where(eq(clients.path, path))
@@ -36,16 +42,20 @@ export class ClientRepository {
     return row ?? null;
   }
 
-  static async insert(values: InsertClientValues): Promise<Client> {
-    const [row] = await db.insert(clients).values(values).returning();
+  static async insert(
+    values: InsertClientValues,
+    executor: DbExecutor = db
+  ): Promise<Client> {
+    const [row] = await executor.insert(clients).values(values).returning();
     return row;
   }
 
   static async update(
     currentId: string,
-    patch: UpdateClientPatch
+    patch: UpdateClientPatch,
+    executor: DbExecutor = db
   ): Promise<Client | null> {
-    const [row] = await db
+    const [row] = await executor
       .update(clients)
       .set({ ...patch, updatedAt: new Date() })
       .where(eq(clients.id, currentId))
@@ -53,7 +63,7 @@ export class ClientRepository {
     return row ?? null;
   }
 
-  static async delete(id: string): Promise<void> {
-    await db.delete(clients).where(eq(clients.id, id));
+  static async delete(id: string, executor: DbExecutor = db): Promise<void> {
+    await executor.delete(clients).where(eq(clients.id, id));
   }
 }
