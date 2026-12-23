@@ -34,7 +34,9 @@ export const menuSignatures = pgTable(
   },
   (t) => [
     uniqueIndex("ix_menu_signatures_product").on(t.productId),
+
     index("ix_menu_signatures_config").on(t.configId, t.sortOrder, t.id),
+    
     check("ck_menu_signatures_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );

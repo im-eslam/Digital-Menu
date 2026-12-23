@@ -25,11 +25,14 @@ export const menuPairings = pgTable(
   },
   (t) => [
     index("ix_menu_pairings_config").on(t.configId, t.sortOrder, t.id),
+
     check("ck_menu_pairings_price", sql`${t.price} >= 0`),
+
     check(
       "ck_menu_pairings_discount",
       sql`${t.discount} >= 0 AND ${t.discount} <= ${t.price}`
     ),
+    
     check("ck_menu_pairings_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );

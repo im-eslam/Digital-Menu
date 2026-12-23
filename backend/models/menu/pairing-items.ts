@@ -32,8 +32,11 @@ export const menuPairingItems = pgTable(
   },
   (t) => [
     uniqueIndex("ix_menu_pairing_items_pair").on(t.pairingId, t.productId),
+
     index("ix_menu_pairing_items_pairing").on(t.pairingId, t.sortOrder, t.id),
+
     index("ix_menu_pairing_items_product").on(t.productId),
+    
     check("ck_menu_pairing_items_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );
