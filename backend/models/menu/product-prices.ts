@@ -48,7 +48,7 @@ export const menuProductPrices = pgTable(
       "ck_menu_product_prices_discount",
       sql`${t.discount} >= 0 AND ${t.discount} <= ${t.price}`
     ),
-    
+
     check("ck_menu_product_prices_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );

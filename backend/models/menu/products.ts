@@ -1,12 +1,5 @@
 import { sql } from "drizzle-orm";
-import {
-  check,
-  index,
-  integer,
-  pgTable,
-  unique,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { check, index, integer, pgTable, varchar } from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS } from "../clients.ts";
 import { menuCategories } from "./categories.ts";
 import { menuConfig } from "./config.ts";
@@ -88,8 +81,6 @@ export const menuProducts = pgTable(
       t.id
     ),
 
-    unique("uq_menu_products_config_id").on(t.configId, t.id),
-
     check(
       "ck_menu_products_availability",
       sql`${t.availability} IN (${sql.raw(AVAILABILITY.map((v) => `'${v}'`).join(", "))})`
@@ -99,7 +90,7 @@ export const menuProducts = pgTable(
       "ck_menu_products_badge",
       sql`${t.badge} IN (${sql.raw(BADGES.map((v) => `'${v}'`).join(", "))})`
     ),
-    
+
     check("ck_menu_products_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );

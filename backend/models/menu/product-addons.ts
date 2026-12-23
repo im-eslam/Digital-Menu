@@ -5,7 +5,7 @@ import {
   index,
   integer,
   pgTable,
-  primaryKey,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { menuAddons } from "./addons.ts";
 import { menuProducts } from "./products.ts";
@@ -13,6 +13,8 @@ import { menuProducts } from "./products.ts";
 export const menuProductAddons = pgTable(
   "menu_product_addons",
   {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+
     productId: integer("product_id")
       .notNull()
       .references(() => menuProducts.id, {
@@ -32,16 +34,9 @@ export const menuProductAddons = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
-    primaryKey({ columns: [t.productId, t.addonId] }),
-
-    index("ix_menu_product_addons_product").on(
-      t.productId,
-      t.sortOrder,
-      t.addonId
-    ),
-
+    uniqueIndex("ix_menu_product_addons_pair").on(t.productId, t.addonId),
+    index("ix_menu_product_addons_product").on(t.productId, t.sortOrder, t.id),
     index("ix_menu_product_addons_addon").on(t.addonId),
-    
     check("ck_menu_product_addons_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );
