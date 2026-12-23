@@ -38,7 +38,10 @@ function outcomeOk<Value, Reason>(value: Value): Outcome<Value, Reason>;
 function outcomeOk<Value, Reason>(value?: Value): Outcome<Value, Reason> {
   return ok(value);
 }
-function outcomeFail<Reason>(error: Reason, cause?: unknown): Outcome<never, Reason> {
+function outcomeFail<Reason>(
+  error: Reason,
+  cause?: unknown
+): Outcome<never, Reason> {
   return fail(error, cause);
 }
 

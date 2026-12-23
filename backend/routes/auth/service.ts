@@ -135,23 +135,32 @@ export class AuthService {
       UserRepository.getMaster(),
     ]);
 
+    const tenantCandidate =
+      client !== null
+        ? await UserRepository.getByUsername(input.username, client.id)
+        : null;
+    const masterCandidate =
+      master !== null && master.username === input.username ? master : null;
+
+    const [tenantMatches, masterMatches] = await Promise.all([
+      verifyPassword(input.password, tenantCandidate?.passwordHash ?? null),
+      verifyPassword(input.password, masterCandidate?.passwordHash ?? null),
+    ]);
+
     let candidate: User | null = null;
-    if (master !== null && master.username === input.username) {
-      candidate = master;
-    } else if (client !== null) {
-      candidate = await UserRepository.getByUsername(input.username, client.id);
+    if (tenantCandidate && tenantMatches) {
+      candidate = tenantCandidate;
+    } else if (masterCandidate && masterMatches) {
+      candidate = masterCandidate;
     }
 
-    const passwordMatches = await verifyPassword(
-      input.password,
-      candidate?.passwordHash ?? null
-    );
-
-    if (!candidate || !passwordMatches) {
+    if (!candidate) {
       return Result.fail(
         AuthErrors.InvalidCredentials,
         `login failed for username=${input.username} clientPath=${clientPath} (${
-          candidate ? "password mismatch" : "no matching user"
+          tenantCandidate || masterCandidate
+            ? "password mismatch"
+            : "no matching user"
         })`
       );
     }
