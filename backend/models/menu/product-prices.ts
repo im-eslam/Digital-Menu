@@ -31,19 +31,24 @@ export const menuProductPrices = pgTable(
   },
   (t) => [
     index("ix_menu_product_prices_product").on(t.productId, t.sortOrder, t.id),
+
     check(
       "ck_menu_product_prices_name_pair",
       sql`(${t.nameEn} IS NULL) = (${t.nameAr} IS NULL)`
     ),
+
     check(
       "ck_menu_product_prices_name_nonempty",
       sql`${t.nameEn} IS NULL OR (length(trim(${t.nameEn})) > 0 AND length(trim(${t.nameAr})) > 0)`
     ),
+
     check("ck_menu_product_prices_price", sql`${t.price} >= 0`),
+
     check(
       "ck_menu_product_prices_discount",
       sql`${t.discount} >= 0 AND ${t.discount} <= ${t.price}`
     ),
+    
     check("ck_menu_product_prices_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );

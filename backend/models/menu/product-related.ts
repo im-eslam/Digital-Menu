@@ -29,16 +29,20 @@ export const menuProductRelated = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.productId, t.relatedProductId] }),
+
     index("ix_menu_product_related_product").on(
       t.productId,
       t.sortOrder,
       t.relatedProductId
     ),
+
     index("ix_menu_product_related_target").on(t.relatedProductId),
+
     check(
       "ck_menu_product_related_no_self",
       sql`${t.productId} <> ${t.relatedProductId}`
     ),
+    
     check("ck_menu_product_related_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );

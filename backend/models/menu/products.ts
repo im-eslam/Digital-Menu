@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
   check,
-  foreignKey,
   index,
   integer,
   pgTable,
@@ -10,6 +9,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS } from "../clients.ts";
 import { menuCategories } from "./categories.ts";
+import { menuConfig } from "./config.ts";
 
 export const AVAILABILITY = ["in_stock", "out_of_stock"] as const;
 export const BADGES = ["new", "top"] as const;
@@ -30,8 +30,17 @@ export const menuProducts = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    configId: varchar("config_id", { length: CLIENT_LIMITS.id.max }).notNull(),
-    categoryId: integer("category_id").notNull(),
+    configId: varchar("config_id", { length: CLIENT_LIMITS.id.max })
+      .notNull()
+      .references(() => menuConfig.clientId, {
+        onDelete: "cascade",
+        onUpdate: "cascade",
+      }),
+
+    categoryId: integer("category_id").references(() => menuCategories.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
 
     nameEn: varchar("name_en", {
       length: MENU_PRODUCT_LIMITS.name.max,
@@ -70,17 +79,14 @@ export const menuProducts = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
-    foreignKey({
-      name: "menu_products_config_category_fk",
-      columns: [t.configId, t.categoryId],
-      foreignColumns: [menuCategories.configId, menuCategories.id],
-    })
-      .onDelete("cascade")
-      .onUpdate("cascade"),
-
     index("ix_menu_products_config").on(t.configId, t.sortOrder, t.id),
 
-    index("ix_menu_products_category").on(t.categoryId, t.sortOrder, t.id),
+    index("ix_menu_products_config_category").on(
+      t.configId,
+      t.categoryId,
+      t.sortOrder,
+      t.id
+    ),
 
     unique("uq_menu_products_config_id").on(t.configId, t.id),
 
@@ -93,7 +99,7 @@ export const menuProducts = pgTable(
       "ck_menu_products_badge",
       sql`${t.badge} IN (${sql.raw(BADGES.map((v) => `'${v}'`).join(", "))})`
     ),
-
+    
     check("ck_menu_products_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );

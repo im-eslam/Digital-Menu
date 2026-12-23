@@ -1,12 +1,5 @@
 import { sql } from "drizzle-orm";
-import {
-  check,
-  index,
-  integer,
-  pgTable,
-  unique,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { check, index, integer, pgTable, varchar } from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS } from "../clients.ts";
 import { menuConfig } from "./config.ts";
 
@@ -37,8 +30,6 @@ export const menuCategories = pgTable(
   },
   (t) => [
     index("ix_menu_categories_config").on(t.configId, t.sortOrder, t.id),
-
-    unique("uq_menu_categories_config_id").on(t.configId, t.id),
 
     check("ck_menu_categories_sort_order", sql`${t.sortOrder} >= 0`),
   ]

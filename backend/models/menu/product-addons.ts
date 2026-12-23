@@ -33,12 +33,15 @@ export const menuProductAddons = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.productId, t.addonId] }),
+
     index("ix_menu_product_addons_product").on(
       t.productId,
       t.sortOrder,
       t.addonId
     ),
+
     index("ix_menu_product_addons_addon").on(t.addonId),
+    
     check("ck_menu_product_addons_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );
