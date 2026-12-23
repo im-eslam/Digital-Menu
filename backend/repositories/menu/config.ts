@@ -10,7 +10,7 @@ export type InsertMenuConfigValues = {
 export type UpdateMenuConfigPatch = Partial<Pick<MenuConfig, "currency">>;
 
 export class MenuConfigRepository {
-  static async getByClientId(
+  static async getById(
     configId: string,
     executor: DbExecutor = db
   ): Promise<MenuConfig | null> {
