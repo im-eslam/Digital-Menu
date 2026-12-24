@@ -7,14 +7,14 @@ import {
 } from "../../../repositories/menu/addons.ts";
 import { MenuConfigRepository } from "../../../repositories/menu/config.ts";
 import { toMenuAddon, type MenuAddonDto } from "../dtos/read/addons.ts";
-import type { DeletedCountDto } from "../dtos/read/shared.ts";
+import type { DeletedCountDto } from "../dtos/read/_helpers.ts";
 import type {
   CreateManyMenuAddonsInput,
   CreateMenuAddonInput,
   UpdateManyMenuAddonsInput,
   UpdateMenuAddonInput,
 } from "../dtos/write/addons.ts";
-import type { DeleteIdsInput } from "../dtos/write/shared.ts";
+import type { DeleteIdsInput } from "../dtos/write/_shared.ts";
 import { MenuAddonErrors } from "../errors/addons.ts";
 import { normalizeName } from "./_helpers.ts";
 

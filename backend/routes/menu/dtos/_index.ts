@@ -1,4 +1,4 @@
-export * from "./read/shared.ts";
+export type { DeletedCountDto } from "./read/_helpers.ts";
 export * from "./read/menu.ts";
 
 export * from "./read/config.ts";
@@ -12,7 +12,7 @@ export * from "./read/popup.ts";
 export * from "./read/signatures.ts";
 export * from "./read/pairings.ts";
 
-export * from "./write/shared.ts";
+export * from "./write/_shared.ts";
 
 export * from "./write/config.ts";
 

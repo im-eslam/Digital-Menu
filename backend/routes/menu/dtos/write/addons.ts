@@ -6,7 +6,7 @@ import {
   positiveInt,
   safeString,
 } from "./_helpers.ts";
-import { MAX_BULK_ITEMS } from "./shared.ts";
+import { MAX_BULK_ITEMS } from "./_shared.ts";
 
 export const menuAddonNameSchema = safeString(MENU_ADDON_LIMITS.name);
 

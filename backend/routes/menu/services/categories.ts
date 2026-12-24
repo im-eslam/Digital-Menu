@@ -10,7 +10,7 @@ import {
   toMenuCategory,
   type MenuCategoryDto,
 } from "../dtos/read/categories.ts";
-import type { DeletedCountDto } from "../dtos/read/shared.ts";
+import type { DeletedCountDto } from "../dtos/read/_helpers.ts";
 import type {
   CreateManyMenuCategoriesInput,
   CreateMenuCategoryInput,
@@ -18,7 +18,7 @@ import type {
   UpdateManyMenuCategoriesInput,
   UpdateMenuCategoryInput,
 } from "../dtos/write/categories.ts";
-import type { DeleteIdsInput } from "../dtos/write/shared.ts";
+import type { DeleteIdsInput } from "../dtos/write/_shared.ts";
 import { MenuCategoryErrors } from "../errors/categories.ts";
 import { isExactIdPermutation, normalizeName } from "./_helpers.ts";
 

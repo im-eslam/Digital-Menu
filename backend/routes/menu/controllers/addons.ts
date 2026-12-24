@@ -9,7 +9,7 @@ import {
   updateManyMenuAddonsInputSchema,
   updateMenuAddonInputSchema,
 } from "../dtos/write/addons.ts";
-import { deleteIdsInputSchema, idParamSchema } from "../dtos/write/shared.ts";
+import { deleteIdsInputSchema, idParamSchema } from "../dtos/write/_shared.ts";
 import {
   MENU_ADDON_FIELD_ERROR_MAP,
   MenuAddonFieldErrors,
