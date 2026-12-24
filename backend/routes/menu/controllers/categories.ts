@@ -4,11 +4,13 @@ import { parseInput } from "../../../common/validation.ts";
 import { USER_PERMISSIONS } from "../../../models/users.ts";
 import { AuthController, type AuthContextEnv } from "../../auth/controller.ts";
 import {
+  createManyMenuCategoriesInputSchema,
   createMenuCategoryInputSchema,
   reorderMenuCategoriesInputSchema,
+  updateManyMenuCategoriesInputSchema,
   updateMenuCategoryInputSchema,
 } from "../dtos/write/categories.ts";
-import { idParamSchema } from "../dtos/write/shared.ts";
+import { deleteIdsInputSchema, idParamSchema } from "../dtos/write/shared.ts";
 import {
   MENU_CATEGORY_FIELD_ERROR_MAP,
   MenuCategoryFieldErrors,
@@ -68,6 +70,53 @@ export class MenuCategoryController {
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
       MenuCategoryController.create
+    );
+
+    /**
+     * @name POST /api/:clientPath/admin/menu/categories/bulk
+     * @returns {Response} 200 - MenuCategoryDto[]
+     * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" }
+     * @returns {Response} 409 - { errorCode: "CATEGORY_NAME_TAKEN" }
+     */
+    router.post(
+      "/:clientPath/admin/menu/categories/bulk",
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuCategoryController.createMany
+    );
+
+    /**
+     * @name PATCH /api/:clientPath/admin/menu/categories/bulk
+     * @returns {Response} 200 - MenuCategoryDto[]
+     * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "CATEGORY_NOT_FOUND" }
+     * @returns {Response} 409 - { errorCode: "CATEGORY_NAME_TAKEN" }
+     */
+    router.patch(
+      "/:clientPath/admin/menu/categories/bulk",
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuCategoryController.updateMany
+    );
+
+    /**
+     * @name POST /api/:clientPath/admin/menu/categories/delete
+     * @returns {Response} 200 - DeletedCountDto
+     * @returns {Response} 400 - { errorCode: "NO_IDS_PROVIDED" | "TOO_MANY_IDS" | "INVALID_IDS" | "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" }
+     */
+    router.post(
+      "/:clientPath/admin/menu/categories/delete",
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuCategoryController.deleteMany
     );
 
     /**
@@ -165,6 +214,29 @@ export class MenuCategoryController {
     return handleResult(c, result);
   }
 
+  static async createMany(c: AdminMenuCategoryContext): Promise<Response> {
+    const body = await readJsonBody(c, MenuCategoryFieldErrors.InvalidInput);
+    if (!body.isSuccess) {
+      return handleResult(c, body);
+    }
+
+    const parsed = parseInput(
+      createManyMenuCategoriesInputSchema,
+      body.value,
+      MENU_CATEGORY_FIELD_ERROR_MAP,
+      MenuCategoryFieldErrors.InvalidInput
+    );
+    if (!parsed.isSuccess) {
+      return handleResult(c, parsed);
+    }
+
+    const result = await MenuCategoryService.createMany(
+      c.get("clientId"),
+      parsed.value
+    );
+    return handleResult(c, result);
+  }
+
   static async update(c: AdminMenuCategoryItemContext): Promise<Response> {
     const parsedId = parseInput(
       idParamSchema,
@@ -199,6 +271,29 @@ export class MenuCategoryController {
     return handleResult(c, result);
   }
 
+  static async updateMany(c: AdminMenuCategoryContext): Promise<Response> {
+    const body = await readJsonBody(c, MenuCategoryFieldErrors.InvalidInput);
+    if (!body.isSuccess) {
+      return handleResult(c, body);
+    }
+
+    const parsed = parseInput(
+      updateManyMenuCategoriesInputSchema,
+      body.value,
+      MENU_CATEGORY_FIELD_ERROR_MAP,
+      MenuCategoryFieldErrors.InvalidInput
+    );
+    if (!parsed.isSuccess) {
+      return handleResult(c, parsed);
+    }
+
+    const result = await MenuCategoryService.updateMany(
+      c.get("clientId"),
+      parsed.value
+    );
+    return handleResult(c, result);
+  }
+
   static async delete(c: AdminMenuCategoryItemContext): Promise<Response> {
     const parsedId = parseInput(
       idParamSchema,
@@ -213,6 +308,29 @@ export class MenuCategoryController {
     const result = await MenuCategoryService.delete(
       c.get("clientId"),
       parsedId.value.id
+    );
+    return handleResult(c, result);
+  }
+
+  static async deleteMany(c: AdminMenuCategoryContext): Promise<Response> {
+    const body = await readJsonBody(c, MenuCategoryFieldErrors.InvalidInput);
+    if (!body.isSuccess) {
+      return handleResult(c, body);
+    }
+
+    const parsed = parseInput(
+      deleteIdsInputSchema,
+      body.value,
+      MENU_CATEGORY_FIELD_ERROR_MAP,
+      MenuCategoryFieldErrors.InvalidInput
+    );
+    if (!parsed.isSuccess) {
+      return handleResult(c, parsed);
+    }
+
+    const result = await MenuCategoryService.deleteMany(
+      c.get("clientId"),
+      parsed.value
     );
     return handleResult(c, result);
   }

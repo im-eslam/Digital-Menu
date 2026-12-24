@@ -19,6 +19,9 @@ export const MenuCategoryFieldErrors = {
   NameArTooShort: { type: "Validation", code: "NAME_AR_TOO_SHORT" },
   NameArTooLong: { type: "Validation", code: "NAME_AR_TOO_LONG" },
 
+  NoIdsProvided: { type: "Validation", code: "NO_IDS_PROVIDED" },
+  TooManyIds: { type: "Validation", code: "TOO_MANY_IDS" },
+
   InvalidInput: { type: "Validation", code: "INVALID_INPUT" },
 } as const satisfies Record<string, AppError>;
 
@@ -35,6 +38,8 @@ export const MENU_CATEGORY_FIELD_ERROR_MAP: FieldErrorMap = {
   },
   ids: {
     invalid_type: MenuCategoryErrors.InvalidIds,
+    too_small: MenuCategoryFieldErrors.NoIdsProvided,
+    too_big: MenuCategoryFieldErrors.TooManyIds,
     custom: MenuCategoryErrors.InvalidIds,
   },
 } as const;

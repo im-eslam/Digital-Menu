@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { numericParam } from "./_helpers.ts";
+import { numericParam, positiveInt } from "./_helpers.ts";
 
+export const MAX_BULK_ITEMS = 100;
 export const MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 export const ALLOWED_IMAGE_MIME_TYPES = [
@@ -15,6 +16,16 @@ export const ALLOWED_IMAGE_MIME_TYPES = [
 export const idParamSchema = z.object({
   id: numericParam(),
 });
+
+export const deleteIdsInputSchema = z
+  .object({
+    ids: z
+      .array(positiveInt())
+      .min(1)
+      .max(MAX_BULK_ITEMS)
+      .transform((ids) => [...new Set(ids)]),
+  })
+  .strict();
 
 export const imageUploadInputSchema = z.object({
   file: z.instanceof(File).superRefine((file, ctx) => {
@@ -51,4 +62,5 @@ export const imageUploadInputSchema = z.object({
 });
 
 export type IdParam = z.infer<typeof idParamSchema>;
+export type DeleteIdsInput = z.infer<typeof deleteIdsInputSchema>;
 export type ImageUploadInput = z.infer<typeof imageUploadInputSchema>;

@@ -2,6 +2,7 @@ import { Result } from "../../../common/returns.ts";
 import { db } from "../../../lib/db.ts";
 import {
   MenuCategoryRepository,
+  type UpdateMenuCategoryEntry,
   type UpdateMenuCategoryPatch,
 } from "../../../repositories/menu/categories.ts";
 import { MenuConfigRepository } from "../../../repositories/menu/config.ts";
@@ -9,13 +10,17 @@ import {
   toMenuCategory,
   type MenuCategoryDto,
 } from "../dtos/read/categories.ts";
+import type { DeletedCountDto } from "../dtos/read/shared.ts";
 import type {
+  CreateManyMenuCategoriesInput,
   CreateMenuCategoryInput,
   ReorderMenuCategoriesInput,
+  UpdateManyMenuCategoriesInput,
   UpdateMenuCategoryInput,
 } from "../dtos/write/categories.ts";
+import type { DeleteIdsInput } from "../dtos/write/shared.ts";
 import { MenuCategoryErrors } from "../errors/categories.ts";
-import { isExactIdPermutation } from "./_helpers.ts";
+import { isExactIdPermutation, normalizeName } from "./_helpers.ts";
 
 export class MenuCategoryService {
   static async list(clientId: string): Promise<Result<MenuCategoryDto[]>> {
@@ -92,6 +97,55 @@ export class MenuCategoryService {
     });
   }
 
+  static async createMany(
+    clientId: string,
+    input: CreateManyMenuCategoriesInput
+  ): Promise<Result<MenuCategoryDto[]>> {
+    return db.transaction(async (tx) => {
+      const hasConfig = await MenuConfigRepository.exists(clientId, tx);
+      if (!hasConfig) {
+        return Result.fail(
+          MenuCategoryErrors.MenuNotFound,
+          `menu config not found for clientId=${clientId}`
+        );
+      }
+
+      const existing = await MenuCategoryRepository.listByConfig(clientId, tx);
+      const takenEn = new Set(existing.map((row) => normalizeName(row.nameEn)));
+      const takenAr = new Set(existing.map((row) => normalizeName(row.nameAr)));
+
+      for (const item of input.items) {
+        const keyEn = normalizeName(item.nameEn);
+        const keyAr = normalizeName(item.nameAr);
+        if (takenEn.has(keyEn) || takenAr.has(keyAr)) {
+          return Result.fail(
+            MenuCategoryErrors.CategoryNameTaken,
+            `category name already taken for clientId=${clientId}`
+          );
+        }
+        takenEn.add(keyEn);
+        takenAr.add(keyAr);
+      }
+
+      const baseSortOrder = await MenuCategoryRepository.nextSortOrder(
+        clientId,
+        tx
+      );
+      const created = await MenuCategoryRepository.insertMany(
+        input.items.map((item, index) => ({
+          configId: clientId,
+          nameEn: item.nameEn,
+          nameAr: item.nameAr,
+          sortOrder: baseSortOrder + index,
+        })),
+        tx
+      );
+      await MenuConfigRepository.touch(clientId, tx);
+
+      return Result.ok(created.map(toMenuCategory));
+    });
+  }
+
   static async update(
     clientId: string,
     id: number,
@@ -147,6 +201,77 @@ export class MenuCategoryService {
     });
   }
 
+  static async updateMany(
+    clientId: string,
+    input: UpdateManyMenuCategoriesInput
+  ): Promise<Result<MenuCategoryDto[]>> {
+    return db.transaction(async (tx) => {
+      const existing = await MenuCategoryRepository.listByConfig(clientId, tx);
+      const existingById = new Map(existing.map((row) => [row.id, row]));
+
+      const itemById = new Map(input.items.map((item) => [item.id, item]));
+      for (const item of input.items) {
+        if (!existingById.has(item.id)) {
+          return Result.fail(
+            MenuCategoryErrors.CategoryNotFound,
+            `category ${item.id} not found for clientId=${clientId}`
+          );
+        }
+      }
+
+      const takenEn = new Set<string>();
+      const takenAr = new Set<string>();
+      for (const row of existing) {
+        const next = itemById.get(row.id);
+        const keyEn = normalizeName(next?.nameEn ?? row.nameEn);
+        const keyAr = normalizeName(next?.nameAr ?? row.nameAr);
+        if (takenEn.has(keyEn) || takenAr.has(keyAr)) {
+          return Result.fail(
+            MenuCategoryErrors.CategoryNameTaken,
+            `category name already taken for clientId=${clientId}`
+          );
+        }
+        takenEn.add(keyEn);
+        takenAr.add(keyAr);
+      }
+
+      const entries: UpdateMenuCategoryEntry[] = [];
+      for (const item of input.items) {
+        const current = existingById.get(item.id)!;
+        const patch: UpdateMenuCategoryPatch = {};
+        if (item.nameEn !== undefined && item.nameEn !== current.nameEn) {
+          patch.nameEn = item.nameEn;
+        }
+        if (item.nameAr !== undefined && item.nameAr !== current.nameAr) {
+          patch.nameAr = item.nameAr;
+        }
+        if (Object.keys(patch).length > 0) {
+          entries.push({ id: item.id, patch });
+        }
+      }
+
+      if (entries.length === 0) {
+        return Result.ok(
+          input.items.map((item) => toMenuCategory(existingById.get(item.id)!))
+        );
+      }
+
+      const updatedRows = await MenuCategoryRepository.updateMany(
+        clientId,
+        entries,
+        tx
+      );
+      await MenuConfigRepository.touch(clientId, tx);
+
+      const updatedById = new Map(updatedRows.map((row) => [row.id, row]));
+      return Result.ok(
+        input.items.map((item) =>
+          toMenuCategory(updatedById.get(item.id) ?? existingById.get(item.id)!)
+        )
+      );
+    });
+  }
+
   static async delete(clientId: string, id: number): Promise<Result<void>> {
     return db.transaction(async (tx) => {
       const deleted = await MenuCategoryRepository.delete(clientId, id, tx);
@@ -159,6 +284,32 @@ export class MenuCategoryService {
       await MenuConfigRepository.touch(clientId, tx);
 
       return Result.ok();
+    });
+  }
+
+  static async deleteMany(
+    clientId: string,
+    input: DeleteIdsInput
+  ): Promise<Result<DeletedCountDto>> {
+    return db.transaction(async (tx) => {
+      const hasConfig = await MenuConfigRepository.exists(clientId, tx);
+      if (!hasConfig) {
+        return Result.fail(
+          MenuCategoryErrors.MenuNotFound,
+          `menu config not found for clientId=${clientId}`
+        );
+      }
+
+      const deleted = await MenuCategoryRepository.deleteMany(
+        clientId,
+        input.ids,
+        tx
+      );
+      if (deleted > 0) {
+        await MenuConfigRepository.touch(clientId, tx);
+      }
+
+      return Result.ok({ deleted });
     });
   }
 

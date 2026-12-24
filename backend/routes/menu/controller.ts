@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import {
+  MenuAddonController,
   MenuCategoryController,
   MenuConfigController,
   MenuReadController,
@@ -12,6 +13,7 @@ export class MenuController {
     router.route("/", MenuReadController.routes());
     router.route("/", MenuConfigController.routes());
     router.route("/", MenuCategoryController.routes());
+    router.route("/", MenuAddonController.routes());
 
     return router;
   }

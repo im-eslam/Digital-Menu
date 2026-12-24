@@ -1,3 +1,4 @@
+export * from "./read/shared.ts";
 export * from "./read/menu.ts";
 
 export * from "./read/config.ts";

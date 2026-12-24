@@ -1,3 +1,7 @@
+export function normalizeName(value: string): string {
+  return value.trim().toLowerCase();
+}
+
 export function isExactIdPermutation(
   submittedIds: readonly number[],
   existingIds: readonly number[]
