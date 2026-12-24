@@ -39,7 +39,7 @@ export class MenuConfigController {
     /**
      * @name POST /api/:clientPath/admin/menu/config
      * @returns {Response} 200 - MenuConfigDto
-     * @returns {Response} 400 - { errorCode: "CURRENCY_REQUIRED" | "CURRENCY_TOO_SHORT" | "CURRENCY_TOO_LONG" | "CURRENCY_INVALID" | "INVALID_INPUT" }
+     * @returns {Response} 400 - { errorCode: "CURRENCY_REQUIRED" | "CURRENCY_TOO_SHORT" | "CURRENCY_TOO_LONG" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
      * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
@@ -55,7 +55,7 @@ export class MenuConfigController {
     /**
      * @name PATCH /api/:clientPath/admin/menu/config
      * @returns {Response} 200 - MenuConfigDto
-     * @returns {Response} 400 - { errorCode: "CURRENCY_REQUIRED" | "CURRENCY_TOO_SHORT" | "CURRENCY_TOO_LONG" | "CURRENCY_INVALID" | "INVALID_INPUT" }
+     * @returns {Response} 400 - { errorCode: "CURRENCY_REQUIRED" | "CURRENCY_TOO_SHORT" | "CURRENCY_TOO_LONG" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
      * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" }

@@ -43,13 +43,24 @@ export class MenuConfigService {
     clientId: string,
     input: UpdateMenuConfigInput
   ): Promise<Result<MenuConfigDto>> {
+    const current = await MenuConfigRepository.getById(clientId);
+    if (!current) {
+      return Result.fail(
+        MenuConfigErrors.MenuNotFound,
+        `menu config not found for clientId=${clientId}`
+      );
+    }
+    if (current.currency === input.currency) {
+      return Result.ok(toMenuConfig(current));
+    }
+
     const updated = await MenuConfigRepository.update(clientId, {
       currency: input.currency,
     });
     if (!updated) {
       return Result.fail(
         MenuConfigErrors.MenuNotFound,
-        `menu config not found for clientId=${clientId}`
+        `menu config vanished before update for clientId=${clientId}`
       );
     }
 
