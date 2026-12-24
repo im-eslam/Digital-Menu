@@ -14,7 +14,7 @@ import {
   MenuSignatureRepository,
 } from "../../../repositories/menu/_index.ts";
 import { toMenu, type MenuDto } from "../dtos/read/menu.ts";
-import { MenuErrors } from "../errors.ts";
+import { MenuErrors } from "../errors/menu.ts";
 
 export class MenuService {
   static async getByClientPath(clientPath: string): Promise<Result<MenuDto>> {
@@ -32,10 +32,7 @@ export class MenuService {
       );
     }
 
-    return MenuService.getByClientId(client.id);
-  }
-
-  static async getByClientId(clientId: string): Promise<Result<MenuDto>> {
+    const clientId = client.id;
     const [
       config,
       popup,

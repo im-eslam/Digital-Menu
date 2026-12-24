@@ -1,4 +1,4 @@
-import type { AppError } from "../../common/returns.ts";
+import type { AppError } from "../../../common/returns.ts";
 
 export const MenuErrors = {
   ClientInactive: { type: "Forbidden", code: "CLIENT_INACTIVE" },
