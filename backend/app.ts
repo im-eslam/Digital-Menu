@@ -10,6 +10,7 @@ import { env } from "./lib/env.ts";
 import { limitBody } from "./middleware/body-limit.ts";
 import { AuthController } from "./routes/auth/controller.ts";
 import { DatabaseController } from "./routes/database/controller.ts";
+import { MenuController } from "./routes/menu/controller.ts";
 import { ReviewsController } from "./routes/reviews/controller.ts";
 import { UsersController } from "./routes/users/controller.ts";
 
@@ -24,8 +25,8 @@ app.use(
     origin: env.corsOrigins,
     credentials: true,
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization"],
-    exposeHeaders: ["Retry-After"],
+    allowHeaders: ["Content-Type", "Authorization", "If-None-Match"],
+    exposeHeaders: ["Retry-After", "ETag"],
     maxAge: 600,
   })
 );
@@ -33,11 +34,13 @@ app.use(
 app.use("/api/*", limitBody(1 * 1024 * 1024));
 
 app.use("/api/:clientPath/admin/reviews", compress());
+app.use("/api/:clientPath/menu", compress());
 
 app.route("/api", DatabaseController.routes());
 app.route("/api", AuthController.routes());
 app.route("/api", UsersController.routes());
 app.route("/api", ReviewsController.routes());
+app.route("/api", MenuController.routes());
 
 app.notFound((c) => handleResult(c, Result.fail(GLOBAL_ERRORS.NotFound)));
 app.onError((error, c) =>
