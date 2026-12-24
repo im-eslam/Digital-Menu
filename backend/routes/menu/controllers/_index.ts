@@ -1,3 +1,5 @@
 export * from "./menu.ts";
 
 export * from "./config.ts";
+
+export * from "./categories.ts";
