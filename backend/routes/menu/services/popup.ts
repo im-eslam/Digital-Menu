@@ -5,6 +5,7 @@ import {
   deleteObject,
   extractKeyFromPublicUrl,
   uploadObject,
+  type UploadedObject,
 } from "../../../lib/r2.ts";
 import { MenuConfigRepository } from "../../../repositories/menu/config.ts";
 import {
@@ -112,7 +113,7 @@ export class MenuPopupService {
   }
 
   static async delete(clientId: string): Promise<Result<void>> {
-    const txOutcome = await db.transaction(
+    const deletedImage = await db.transaction(
       async (tx): Promise<Result<string | null>> => {
         const hasConfig = await MenuConfigRepository.exists(clientId, tx);
         if (!hasConfig) {
@@ -129,18 +130,13 @@ export class MenuPopupService {
 
         await MenuPopupRepository.delete(clientId, tx);
         await MenuConfigRepository.touch(clientId, tx);
-        return Result.ok(
-          current.image ? extractKeyFromPublicUrl(current.image) : null
-        );
+        return Result.ok(current.image);
       }
     );
 
-    if (!txOutcome.isSuccess) return txOutcome;
+    if (!deletedImage.isSuccess) return deletedImage;
 
-    if (txOutcome.value) {
-      await deleteObject(txOutcome.value).catch(() => {});
-    }
-
+    await PopupImages.deleteUrl(deletedImage.value);
     return Result.ok();
   }
 
@@ -156,24 +152,14 @@ export class MenuPopupService {
       );
     }
 
-    const mime = file.type.toLowerCase();
-    const ext = IMAGE_MIME_EXTENSIONS[mime] ?? "bin";
-    const contentType = mime === "image/jpg" ? "image/jpeg" : mime;
-    const key = `${clientId}/popup-${randomUUID().slice(0, 8)}.${ext}`;
+    const uploaded = await PopupImages.upload(clientId, file);
 
-    const uploaded = await uploadObject({
-      key,
-      body: Buffer.from(await file.arrayBuffer()),
-      contentType,
-      cacheControl: "public, max-age=31536000, immutable",
-    });
-
-    let txOutcome: Result<{ dto: MenuPopupDto; oldKey: string | null }>;
+    let txOutcome: Result<{ dto: MenuPopupDto; oldImage: string | null }>;
     try {
       txOutcome = await db.transaction(
         async (
           tx
-        ): Promise<Result<{ dto: MenuPopupDto; oldKey: string | null }>> => {
+        ): Promise<Result<{ dto: MenuPopupDto; oldImage: string | null }>> => {
           const stillHasConfig = await MenuConfigRepository.exists(
             clientId,
             tx
@@ -205,32 +191,31 @@ export class MenuPopupService {
           }
 
           await MenuConfigRepository.touch(clientId, tx);
-          const oldKey = current?.image
-            ? extractKeyFromPublicUrl(current.image)
-            : null;
-          return Result.ok({ dto: toMenuPopup(saved), oldKey });
+          return Result.ok({
+            dto: toMenuPopup(saved),
+            oldImage: current?.image ?? null,
+          });
         }
       );
     } catch (error) {
-      await deleteObject(uploaded.key).catch(() => {});
+      await PopupImages.deleteKey(uploaded.key);
       throw error;
     }
 
     if (!txOutcome.isSuccess) {
-      await deleteObject(uploaded.key).catch(() => {});
+      await PopupImages.deleteKey(uploaded.key);
       return txOutcome;
     }
 
-    const { dto, oldKey } = txOutcome.value;
-    if (oldKey && oldKey !== uploaded.key) {
-      await deleteObject(oldKey).catch(() => {});
+    if (txOutcome.value.oldImage && txOutcome.value.oldImage !== uploaded.url) {
+      await PopupImages.deleteUrl(txOutcome.value.oldImage);
     }
 
-    return Result.ok(dto);
+    return Result.ok(txOutcome.value.dto);
   }
 
   static async deleteImage(clientId: string): Promise<Result<void>> {
-    const txOutcome = await db.transaction(
+    const deletedImage = await db.transaction(
       async (tx): Promise<Result<string | null>> => {
         const hasConfig = await MenuConfigRepository.exists(clientId, tx);
         if (!hasConfig) {
@@ -251,16 +236,40 @@ export class MenuPopupService {
           tx
         );
         await MenuConfigRepository.touch(clientId, tx);
-        return Result.ok(extractKeyFromPublicUrl(current.image));
+        return Result.ok(current.image);
       }
     );
 
-    if (!txOutcome.isSuccess) return txOutcome;
+    if (!deletedImage.isSuccess) return deletedImage;
 
-    if (txOutcome.value) {
-      await deleteObject(txOutcome.value).catch(() => {});
-    }
-
+    await PopupImages.deleteUrl(deletedImage.value);
     return Result.ok();
+  }
+}
+
+class PopupImages {
+  static async upload(clientId: string, file: File): Promise<UploadedObject> {
+    const mime = file.type.toLowerCase();
+    const ext = IMAGE_MIME_EXTENSIONS[mime] ?? "bin";
+    const contentType = mime === "image/jpg" ? "image/jpeg" : mime;
+    const key = `${clientId}/popup-${randomUUID().slice(0, 8)}.${ext}`;
+
+    return uploadObject({
+      key,
+      body: Buffer.from(await file.arrayBuffer()),
+      contentType,
+      cacheControl: "public, max-age=31536000, immutable",
+    });
+  }
+
+  static async deleteUrl(imageUrl: string | null): Promise<void> {
+    if (!imageUrl) return;
+    const key = extractKeyFromPublicUrl(imageUrl);
+    if (!key) return;
+    await deleteObject(key).catch(() => {});
+  }
+
+  static async deleteKey(key: string): Promise<void> {
+    await deleteObject(key).catch(() => {});
   }
 }
