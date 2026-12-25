@@ -1,10 +1,14 @@
 import { z } from "zod";
 import {
+  MAX_BULK_ITEMS,
+  PG_INT_MAX,
   hasUniqueIds,
   nonNegativeInt,
   positiveInt,
   uniquePositiveIds,
 } from "./_helpers.ts";
+
+const pairingDiscountSchema = z.int().min(0).max(PG_INT_MAX);
 
 export const menuPairingItemInputSchema = z
   .object({
@@ -16,6 +20,7 @@ export const menuPairingItemInputSchema = z
 const pairingItemsListSchema = z
   .array(menuPairingItemInputSchema)
   .min(1)
+  .max(MAX_BULK_ITEMS)
   .refine((items) => hasUniqueIds(items.map((item) => item.productId)))
   .refine(
     (items) => items.reduce((total, item) => total + item.quantity, 0) >= 2
@@ -24,7 +29,7 @@ const pairingItemsListSchema = z
 export const createMenuPairingInputSchema = z
   .object({
     price: nonNegativeInt(),
-    discount: nonNegativeInt().optional().default(0),
+    discount: pairingDiscountSchema.optional().default(0),
     items: pairingItemsListSchema,
   })
   .strict()
@@ -32,26 +37,65 @@ export const createMenuPairingInputSchema = z
     path: ["discount"],
   });
 
-export const updateMenuPairingInputSchema = z
+export const createManyMenuPairingsInputSchema = z
   .object({
-    price: nonNegativeInt().optional(),
-    discount: nonNegativeInt().optional(),
-    items: pairingItemsListSchema.optional(),
+    items: z.array(createMenuPairingInputSchema).min(1).max(MAX_BULK_ITEMS),
+  })
+  .strict();
+
+const updatePairingFieldsShape = {
+  price: nonNegativeInt().optional(),
+  discount: pairingDiscountSchema.optional(),
+  items: pairingItemsListSchema.optional(),
+};
+
+function hasPairingUpdateField(input: {
+  price?: unknown;
+  discount?: unknown;
+  items?: unknown;
+}): boolean {
+  return (
+    input.price !== undefined ||
+    input.discount !== undefined ||
+    input.items !== undefined
+  );
+}
+
+function hasValidPairingDiscount(input: {
+  price?: number;
+  discount?: number;
+}): boolean {
+  return (
+    input.price === undefined ||
+    input.discount === undefined ||
+    input.discount <= input.price
+  );
+}
+
+export const updateMenuPairingInputSchema = z
+  .object(updatePairingFieldsShape)
+  .strict()
+  .refine(hasPairingUpdateField)
+  .refine(hasValidPairingDiscount, { path: ["discount"] });
+
+const updateMenuPairingItemSchema = z
+  .object({
+    id: positiveInt(),
+    ...updatePairingFieldsShape,
   })
   .strict()
-  .refine(
-    (input) =>
-      input.price !== undefined ||
-      input.discount !== undefined ||
-      input.items !== undefined
-  )
-  .refine(
-    (input) =>
-      input.price === undefined ||
-      input.discount === undefined ||
-      input.discount <= input.price,
-    { path: ["discount"] }
-  );
+  .refine(hasPairingUpdateField)
+  .refine(hasValidPairingDiscount, { path: ["discount"] });
+
+export const updateManyMenuPairingsInputSchema = z
+  .object({
+    items: z
+      .array(updateMenuPairingItemSchema)
+      .min(1)
+      .max(MAX_BULK_ITEMS)
+      .refine((items) => hasUniqueIds(items.map((item) => item.id))),
+  })
+  .strict();
 
 export const reorderMenuPairingsInputSchema = z
   .object({
@@ -63,8 +107,17 @@ export type MenuPairingItemInput = z.infer<typeof menuPairingItemInputSchema>;
 export type CreateMenuPairingInput = z.infer<
   typeof createMenuPairingInputSchema
 >;
+export type CreateManyMenuPairingsInput = z.infer<
+  typeof createManyMenuPairingsInputSchema
+>;
 export type UpdateMenuPairingInput = z.infer<
   typeof updateMenuPairingInputSchema
+>;
+export type UpdateMenuPairingItemInput = z.infer<
+  typeof updateMenuPairingItemSchema
+>;
+export type UpdateManyMenuPairingsInput = z.infer<
+  typeof updateManyMenuPairingsInputSchema
 >;
 export type ReorderMenuPairingsInput = z.infer<
   typeof reorderMenuPairingsInputSchema
