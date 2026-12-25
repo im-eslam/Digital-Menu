@@ -13,6 +13,15 @@ export const ALLOWED_IMAGE_MIME_TYPES = [
   "image/gif",
 ] as const;
 
+export const IMAGE_MIME_EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/avif": "avif",
+  "image/gif": "gif",
+};
+
 export const hasNoNullBytes = (value: string): boolean => !value.includes("\0");
 
 export const hasUniqueIds = (ids: readonly number[]): boolean =>

@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { Result } from "../../../common/returns.ts";
 import { db } from "../../../lib/db.ts";
-import { logger } from "../../../lib/logger.ts";
 import {
   deleteObject,
   extractKeyFromPublicUrl,
   uploadObject,
-  type UploadedObject,
 } from "../../../lib/r2.ts";
 import { MenuConfigRepository } from "../../../repositories/menu/config.ts";
 import {
@@ -14,8 +12,9 @@ import {
   type UpdateMenuPopupPatch,
 } from "../../../repositories/menu/popups.ts";
 import { toMenuPopup, type MenuPopupDto } from "../dtos/read/popup.ts";
+import { IMAGE_MIME_EXTENSIONS } from "../dtos/write/_helpers.ts";
 import type { UpdateMenuPopupInput } from "../dtos/write/popup.ts";
-import { MenuPopupErrors, MenuPopupFieldErrors } from "../errors/popup.ts";
+import { MenuPopupErrors } from "../errors/popup.ts";
 
 export class MenuPopupService {
   static async get(clientId: string): Promise<Result<MenuPopupDto | null>> {
@@ -130,13 +129,18 @@ export class MenuPopupService {
 
         await MenuPopupRepository.delete(clientId, tx);
         await MenuConfigRepository.touch(clientId, tx);
-        return Result.ok(current.image);
+        return Result.ok(
+          current.image ? extractKeyFromPublicUrl(current.image) : null
+        );
       }
     );
 
     if (!txOutcome.isSuccess) return txOutcome;
 
-    await PopupImageStorage.deleteAfterCommit(txOutcome.value);
+    if (txOutcome.value) {
+      await deleteObject(txOutcome.value).catch(() => {});
+    }
+
     return Result.ok();
   }
 
@@ -152,17 +156,24 @@ export class MenuPopupService {
       );
     }
 
-    const verified = await PopupImageStorage.verifyFile(file);
-    if (!verified.isSuccess) return verified;
+    const mime = file.type.toLowerCase();
+    const ext = IMAGE_MIME_EXTENSIONS[mime] ?? "bin";
+    const contentType = mime === "image/jpg" ? "image/jpeg" : mime;
+    const key = `${clientId}/popup-${randomUUID().slice(0, 8)}.${ext}`;
 
-    const uploaded = await PopupImageStorage.upload(clientId, verified.value);
+    const uploaded = await uploadObject({
+      key,
+      body: Buffer.from(await file.arrayBuffer()),
+      contentType,
+      cacheControl: "public, max-age=31536000, immutable",
+    });
 
-    let txOutcome: Result<{ dto: MenuPopupDto; oldImage: string | null }>;
+    let txOutcome: Result<{ dto: MenuPopupDto; oldKey: string | null }>;
     try {
       txOutcome = await db.transaction(
         async (
           tx
-        ): Promise<Result<{ dto: MenuPopupDto; oldImage: string | null }>> => {
+        ): Promise<Result<{ dto: MenuPopupDto; oldKey: string | null }>> => {
           const stillHasConfig = await MenuConfigRepository.exists(
             clientId,
             tx
@@ -194,26 +205,28 @@ export class MenuPopupService {
           }
 
           await MenuConfigRepository.touch(clientId, tx);
-          return Result.ok({
-            dto: toMenuPopup(saved),
-            oldImage: current?.image ?? null,
-          });
+          const oldKey = current?.image
+            ? extractKeyFromPublicUrl(current.image)
+            : null;
+          return Result.ok({ dto: toMenuPopup(saved), oldKey });
         }
       );
     } catch (error) {
-      await PopupImageStorage.rollbackObject(uploaded.key);
+      await deleteObject(uploaded.key).catch(() => {});
       throw error;
     }
 
     if (!txOutcome.isSuccess) {
-      await PopupImageStorage.rollbackObject(uploaded.key);
+      await deleteObject(uploaded.key).catch(() => {});
       return txOutcome;
     }
 
-    if (txOutcome.value.oldImage !== uploaded.url) {
-      await PopupImageStorage.deleteAfterCommit(txOutcome.value.oldImage);
+    const { dto, oldKey } = txOutcome.value;
+    if (oldKey && oldKey !== uploaded.key) {
+      await deleteObject(oldKey).catch(() => {});
     }
-    return Result.ok(txOutcome.value.dto);
+
+    return Result.ok(dto);
   }
 
   static async deleteImage(clientId: string): Promise<Result<void>> {
@@ -238,128 +251,16 @@ export class MenuPopupService {
           tx
         );
         await MenuConfigRepository.touch(clientId, tx);
-        return Result.ok(current.image);
+        return Result.ok(extractKeyFromPublicUrl(current.image));
       }
     );
 
     if (!txOutcome.isSuccess) return txOutcome;
 
-    await PopupImageStorage.deleteAfterCommit(txOutcome.value);
+    if (txOutcome.value) {
+      await deleteObject(txOutcome.value).catch(() => {});
+    }
+
     return Result.ok();
-  }
-}
-
-class PopupImageStorage {
-  private static readonly PNG_MAGIC = Buffer.from([
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-  ]);
-  private static readonly GIF87A_MAGIC = Buffer.from("GIF87a");
-  private static readonly GIF89A_MAGIC = Buffer.from("GIF89a");
-  private static readonly RIFF_MAGIC = Buffer.from("RIFF");
-  private static readonly WEBP_MAGIC = Buffer.from("WEBP");
-  private static readonly FTYP_MAGIC = Buffer.from("ftyp");
-
-  static async verifyFile(
-    file: File
-  ): Promise<Result<{ buffer: Buffer; ext: string; contentType: string }>> {
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const detected = PopupImageStorage.detectFormat(buffer);
-    const declaredMime =
-      file.type.toLowerCase() === "image/jpg"
-        ? "image/jpeg"
-        : file.type.toLowerCase();
-
-    if (!detected || detected.contentType !== declaredMime) {
-      return Result.fail(
-        MenuPopupFieldErrors.ImageInvalidType,
-        "invalid popup image content or MIME mismatch"
-      );
-    }
-
-    return Result.ok({ buffer, ...detected });
-  }
-
-  static async upload(
-    clientId: string,
-    verified: { buffer: Buffer; ext: string; contentType: string }
-  ): Promise<UploadedObject> {
-    const shortId = randomUUID().slice(0, 8);
-    const key = `${clientId}/popup-${shortId}.${verified.ext}`;
-    return uploadObject({
-      key,
-      body: verified.buffer,
-      contentType: verified.contentType,
-      cacheControl: "public, max-age=31536000, immutable",
-    });
-  }
-
-  static async rollbackObject(key: string): Promise<void> {
-    await deleteObject(key).catch(() => {});
-  }
-
-  static async deleteAfterCommit(imageUrl: string | null): Promise<void> {
-    if (!imageUrl) return;
-    const key = extractKeyFromPublicUrl(imageUrl);
-    if (!key) return;
-
-    await deleteObject(key).catch((err) =>
-      logger.warn({ err, key }, "Failed to delete popup R2 image")
-    );
-  }
-
-  private static detectFormat(
-    buf: Buffer
-  ): { ext: string; contentType: string } | null {
-    if (
-      buf.length >= 3 &&
-      buf[0] === 0xff &&
-      buf[1] === 0xd8 &&
-      buf[2] === 0xff
-    ) {
-      return { ext: "jpg", contentType: "image/jpeg" };
-    }
-
-    if (
-      buf.length >= 8 &&
-      buf.subarray(0, 8).equals(PopupImageStorage.PNG_MAGIC)
-    ) {
-      return { ext: "png", contentType: "image/png" };
-    }
-
-    if (
-      buf.length >= 6 &&
-      (buf.subarray(0, 6).equals(PopupImageStorage.GIF87A_MAGIC) ||
-        buf.subarray(0, 6).equals(PopupImageStorage.GIF89A_MAGIC))
-    ) {
-      return { ext: "gif", contentType: "image/gif" };
-    }
-
-    if (
-      buf.length >= 12 &&
-      buf.subarray(0, 4).equals(PopupImageStorage.RIFF_MAGIC) &&
-      buf.subarray(8, 12).equals(PopupImageStorage.WEBP_MAGIC)
-    ) {
-      return { ext: "webp", contentType: "image/webp" };
-    }
-
-    if (
-      buf.length >= 12 &&
-      buf.subarray(4, 8).equals(PopupImageStorage.FTYP_MAGIC)
-    ) {
-      const rawSize = buf.readUInt32BE(0);
-      const boxEnd = Math.min(buf.length, rawSize >= 12 ? rawSize : buf.length);
-      const major = buf.subarray(8, 12).toString("ascii");
-      if (major === "avif" || major === "avis") {
-        return { ext: "avif", contentType: "image/avif" };
-      }
-      for (let offset = 16; offset + 4 <= boxEnd; offset += 4) {
-        const brand = buf.subarray(offset, offset + 4).toString("ascii");
-        if (brand === "avif" || brand === "avis") {
-          return { ext: "avif", contentType: "image/avif" };
-        }
-      }
-    }
-
-    return null;
   }
 }
