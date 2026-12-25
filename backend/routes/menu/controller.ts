@@ -3,6 +3,7 @@ import {
   MenuAddonController,
   MenuCategoryController,
   MenuConfigController,
+  MenuPopupController,
   MenuProductController,
   MenuReadController,
 } from "./controllers/_index.ts";
@@ -16,6 +17,7 @@ export class MenuController {
     router.route("/", MenuCategoryController.routes());
     router.route("/", MenuAddonController.routes());
     router.route("/", MenuProductController.routes());
+    router.route("/", MenuPopupController.routes());
 
     return router;
   }

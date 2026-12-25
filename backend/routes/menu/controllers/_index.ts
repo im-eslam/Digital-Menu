@@ -6,3 +6,5 @@ export * from "./categories.ts";
 export * from "./addons.ts";
 
 export * from "./products.ts";
+
+export * from "./popup.ts";

@@ -11,10 +11,6 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
-export const menuPopupImageSchema = nullableSafeString(
-  MENU_POPUP_LIMITS.image.max
-);
-
 export const menuPopupTargetUrlSchema = nullableSafeString(
   MENU_POPUP_LIMITS.targetUrl.max
 ).refine((value) => value === null || isHttpUrl(value));
@@ -22,7 +18,6 @@ export const menuPopupTargetUrlSchema = nullableSafeString(
 export const updateMenuPopupInputSchema = z
   .object({
     enabled: z.boolean().optional(),
-    image: menuPopupImageSchema.optional(),
     targetUrl: menuPopupTargetUrlSchema.optional(),
     delaySeconds: nonNegativeInt().optional(),
   })
@@ -30,7 +25,6 @@ export const updateMenuPopupInputSchema = z
   .refine(
     (input) =>
       input.enabled !== undefined ||
-      input.image !== undefined ||
       input.targetUrl !== undefined ||
       input.delaySeconds !== undefined
   );
