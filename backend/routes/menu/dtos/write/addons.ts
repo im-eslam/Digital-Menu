@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { MENU_ADDON_LIMITS } from "../../../../models/menu/addons.ts";
 import {
+  MAX_BULK_ITEMS,
   hasUniqueIds,
   nonNegativeInt,
   positiveInt,
   safeString,
 } from "./_helpers.ts";
-import { MAX_BULK_ITEMS } from "./_shared.ts";
 
 export const menuAddonNameSchema = safeString(MENU_ADDON_LIMITS.name);
 

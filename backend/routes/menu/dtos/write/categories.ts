@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { MENU_CATEGORY_LIMITS } from "../../../../models/menu/categories.ts";
 import {
+  MAX_BULK_ITEMS,
   hasUniqueIds,
   positiveInt,
   safeString,
   uniquePositiveIds,
 } from "./_helpers.ts";
-import { MAX_BULK_ITEMS } from "./_shared.ts";
 
 export const menuCategoryNameSchema = safeString(MENU_CATEGORY_LIMITS.name);
 

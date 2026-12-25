@@ -12,7 +12,17 @@ export * from "./read/popup.ts";
 export * from "./read/signatures.ts";
 export * from "./read/pairings.ts";
 
-export * from "./write/_shared.ts";
+export {
+  ALLOWED_IMAGE_MIME_TYPES,
+  MAX_BULK_ITEMS,
+  MAX_IMAGE_UPLOAD_BYTES,
+  deleteIdsInputSchema,
+  idParamSchema,
+  imageUploadInputSchema,
+  type DeleteIdsInput,
+  type IdParam,
+  type ImageUploadInput,
+} from "./write/_helpers.ts";
 
 export * from "./write/config.ts";
 
