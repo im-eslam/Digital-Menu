@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Result } from "../../../common/returns.ts";
 import { db } from "../../../lib/db.ts";
-import type { MenuAddon } from "../../../models/menu/addons.ts";
 import {
   MenuAddonRepository,
   type UpdateMenuAddonEntry,
@@ -21,74 +20,6 @@ import { MenuAddonErrors } from "../errors/addons.ts";
 
 function normalizeName(value: string): string {
   return value.trim().toLowerCase();
-}
-
-function findStagedIds(
-  existing: readonly MenuAddon[],
-  entries: readonly UpdateMenuAddonEntry[],
-  field: "nameEn" | "nameAr"
-): Set<number> {
-  const occupied = new Map<string, number>();
-  const initialKeyById = new Map<number, string>();
-  for (const row of existing) {
-    const key = normalizeName(row[field]);
-    occupied.set(key, row.id);
-    initialKeyById.set(row.id, key);
-  }
-
-  const staged = new Set<number>();
-  for (const entry of entries) {
-    const nextValue = entry.patch[field];
-    if (nextValue === undefined) {
-      continue;
-    }
-
-    const targetKey = normalizeName(nextValue);
-    const ownerId = occupied.get(targetKey);
-    if (ownerId !== undefined && ownerId !== entry.id) {
-      staged.add(ownerId);
-      occupied.delete(targetKey);
-    }
-
-    if (!staged.has(entry.id)) {
-      const currentKey = initialKeyById.get(entry.id);
-      if (currentKey !== undefined && occupied.get(currentKey) === entry.id) {
-        occupied.delete(currentKey);
-      }
-    }
-    occupied.set(targetKey, entry.id);
-  }
-
-  return staged;
-}
-
-function buildStagingEntries(
-  existing: readonly MenuAddon[],
-  entries: readonly UpdateMenuAddonEntry[]
-): UpdateMenuAddonEntry[] {
-  const stagedEn = findStagedIds(existing, entries, "nameEn");
-  const stagedAr = findStagedIds(existing, entries, "nameAr");
-  if (stagedEn.size === 0 && stagedAr.size === 0) {
-    return [];
-  }
-
-  const token = randomUUID();
-  const stagedIds = new Set([...stagedEn, ...stagedAr]);
-  const stagingEntries: UpdateMenuAddonEntry[] = [];
-
-  for (const id of stagedIds) {
-    const tempName = `__tmp_${token}_${id}`;
-    const patch: UpdateMenuAddonPatch = {};
-    if (stagedEn.has(id)) {
-      patch.nameEn = tempName;
-    }
-    if (stagedAr.has(id)) {
-      patch.nameAr = tempName;
-    }
-    stagingEntries.push({ id, patch });
-  }
-
-  return stagingEntries;
 }
 
 export class MenuAddonService {
@@ -334,9 +265,38 @@ export class MenuAddonService {
         );
       }
 
-      const stagingEntries = buildStagingEntries(existing, entries);
-      if (stagingEntries.length > 0) {
-        await MenuAddonRepository.updateMany(clientId, stagingEntries, tx);
+      const currentEn = new Map(
+        existing.map((row) => [normalizeName(row.nameEn), row.id])
+      );
+      const currentAr = new Map(
+        existing.map((row) => [normalizeName(row.nameAr), row.id])
+      );
+      const needsStaging = entries.some(
+        ({ id, patch }) =>
+          (patch.nameEn !== undefined &&
+            (currentEn.get(normalizeName(patch.nameEn)) ?? id) !== id) ||
+          (patch.nameAr !== undefined &&
+            (currentAr.get(normalizeName(patch.nameAr)) ?? id) !== id)
+      );
+      if (needsStaging) {
+        const token = randomUUID();
+        const staged = entries
+          .filter(
+            ({ patch }) =>
+              patch.nameEn !== undefined || patch.nameAr !== undefined
+          )
+          .map(({ id, patch }) => ({
+            id,
+            patch: {
+              ...(patch.nameEn !== undefined
+                ? { nameEn: `__tmp_${token}_${id}` }
+                : {}),
+              ...(patch.nameAr !== undefined
+                ? { nameAr: `__tmp_${token}_${id}` }
+                : {}),
+            },
+          }));
+        await MenuAddonRepository.updateMany(clientId, staged, tx);
       }
 
       const updatedRows = await MenuAddonRepository.updateMany(
