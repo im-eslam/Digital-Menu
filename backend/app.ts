@@ -11,6 +11,7 @@ import { limitBody } from "./middleware/body-limit.ts";
 import { AuthController } from "./routes/auth/controller.ts";
 import { DatabaseController } from "./routes/database/controller.ts";
 import { MenuController } from "./routes/menu/controller.ts";
+import { MAX_IMAGE_UPLOAD_BYTES } from "./routes/menu/dtos/write/_helpers.ts";
 import { ReviewsController } from "./routes/reviews/controller.ts";
 import { UsersController } from "./routes/users/controller.ts";
 
@@ -31,7 +32,19 @@ app.use(
   })
 );
 
-app.use("/api/*", limitBody(1 * 1024 * 1024));
+const DEFAULT_BODY_LIMIT = 1 * 1024 * 1024;
+const IMAGE_UPLOAD_BODY_LIMIT = MAX_IMAGE_UPLOAD_BYTES + 64 * 1024;
+const IMAGE_UPLOAD_PATH =
+  /^\/api\/[^/]+\/admin\/menu\/(?:products\/[^/]+\/image|popup\/image)$/;
+
+const defaultBodyLimit = limitBody(DEFAULT_BODY_LIMIT);
+const imageUploadBodyLimit = limitBody(IMAGE_UPLOAD_BODY_LIMIT);
+
+app.use("/api/*", (c, next) =>
+  c.req.method === "POST" && IMAGE_UPLOAD_PATH.test(c.req.path)
+    ? imageUploadBodyLimit(c, next)
+    : defaultBodyLimit(c, next)
+);
 
 app.use("/api/:clientPath/admin/reviews", compress());
 app.use("/api/:clientPath/menu", compress());

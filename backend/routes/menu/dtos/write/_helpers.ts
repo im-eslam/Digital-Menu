@@ -62,37 +62,49 @@ export const deleteIdsInputSchema = z
   .strict();
 
 export const imageUploadInputSchema = z.object({
-  file: z.instanceof(File).superRefine((file, ctx) => {
-    if (file.size === 0) {
-      ctx.addIssue({
-        code: "too_small",
-        minimum: 1,
-        origin: "file",
-        inclusive: true,
-        input: file,
-      });
-      return;
-    }
+  file: z
+    .unknown()
+    .superRefine((value, ctx) => {
+      if (!(value instanceof File)) {
+        ctx.addIssue({
+          code: "invalid_type",
+          expected: "custom",
+          input: value,
+        });
+        return;
+      }
 
-    if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
-      ctx.addIssue({
-        code: "too_big",
-        maximum: MAX_IMAGE_UPLOAD_BYTES,
-        origin: "file",
-        inclusive: true,
-        input: file,
-      });
-      return;
-    }
+      if (value.size === 0) {
+        ctx.addIssue({
+          code: "too_small",
+          minimum: 1,
+          origin: "file",
+          inclusive: true,
+          input: value,
+        });
+        return;
+      }
 
-    const allowed: readonly string[] = ALLOWED_IMAGE_MIME_TYPES;
-    if (!allowed.includes(file.type.toLowerCase())) {
-      ctx.addIssue({
-        code: "custom",
-        input: file,
-      });
-    }
-  }),
+      if (value.size > MAX_IMAGE_UPLOAD_BYTES) {
+        ctx.addIssue({
+          code: "too_big",
+          maximum: MAX_IMAGE_UPLOAD_BYTES,
+          origin: "file",
+          inclusive: true,
+          input: value,
+        });
+        return;
+      }
+
+      const allowed: readonly string[] = ALLOWED_IMAGE_MIME_TYPES;
+      if (!allowed.includes(value.type.toLowerCase())) {
+        ctx.addIssue({
+          code: "custom",
+          input: value,
+        });
+      }
+    })
+    .transform((value) => value as File),
 });
 
 export type IdParam = z.infer<typeof idParamSchema>;
