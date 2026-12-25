@@ -27,16 +27,26 @@ export const menuProductPriceNameSchema = nullableSafeString(
 function hasValidPriceLabeling(
   prices: readonly { nameEn: string | null; nameAr: string | null }[]
 ): boolean {
-  const unlabeledCount = prices.filter((price) => price.nameEn === null).length;
+  const unlabeledCount = prices.filter(
+    (price) => price.nameEn === null || price.nameAr === null
+  ).length;
   if (unlabeledCount > 0) {
-    return unlabeledCount === 1 && prices.length === 1;
+    return (
+      unlabeledCount === 1 &&
+      prices.length === 1 &&
+      prices[0].nameEn === null &&
+      prices[0].nameAr === null
+    );
   }
 
   const seenEn = new Set<string>();
   const seenAr = new Set<string>();
   for (const price of prices) {
-    const keyEn = price.nameEn!.trim().toLowerCase();
-    const keyAr = price.nameAr!.trim().toLowerCase();
+    if (price.nameEn === null || price.nameAr === null) {
+      return false;
+    }
+    const keyEn = price.nameEn.trim().toLowerCase();
+    const keyAr = price.nameAr.trim().toLowerCase();
     if (seenEn.has(keyEn) || seenAr.has(keyAr)) {
       return false;
     }

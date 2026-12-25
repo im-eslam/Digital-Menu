@@ -279,6 +279,13 @@ export class MenuProductService {
       );
       if (!relatedCheck.isSuccess) return relatedCheck;
 
+      const priceIdsCheck = await ProductPrices.validateIdsExist(
+        clientId,
+        input.items,
+        tx
+      );
+      if (!priceIdsCheck.isSuccess) return priceIdsCheck;
+
       const nextSortByCategory = new Map<number | null, number>();
       const results: MenuProductDto[] = [];
       let anyChanged = false;
@@ -350,8 +357,7 @@ export class MenuProductService {
         }
 
         const pricesRes = await ProductPrices.sync(item.id, item.prices, tx);
-        if (!pricesRes.isSuccess) return pricesRes;
-        if (pricesRes.value.changed) anyChanged = true;
+        if (pricesRes.changed) anyChanged = true;
 
         const addonsRes = await ProductAddons.sync(item.id, item.addons, tx);
         if (addonsRes.changed) anyChanged = true;
@@ -361,7 +367,7 @@ export class MenuProductService {
 
         results.push(
           toMenuProduct(productRow, {
-            prices: pricesRes.value.rows.map(toMenuProductPrice),
+            prices: pricesRes.rows.map(toMenuProductPrice),
             addons: addonsRes.rows.map(toMenuProductAddon),
             related: relatedRes.rows.map(toMenuProductRelated),
           })
@@ -624,6 +630,43 @@ class ProductImages {
 }
 
 class ProductPrices {
+  static async validateIdsExist(
+    clientId: string,
+    items: readonly UpdateMenuProductItemInput[],
+    tx: DbExecutor
+  ): Promise<Result<void>> {
+    const itemsWithPriceIds = items.filter((item) =>
+      item.prices?.some((price) => price.id !== undefined)
+    );
+    if (itemsWithPriceIds.length === 0) return Result.ok();
+
+    const rows =
+      itemsWithPriceIds.length === 1
+        ? await MenuProductPriceRepository.listByProduct(
+            itemsWithPriceIds[0].id,
+            tx
+          )
+        : await MenuProductPriceRepository.listByConfig(clientId, tx);
+
+    const ownerByPriceId = new Map(rows.map((row) => [row.id, row.productId]));
+
+    for (const item of itemsWithPriceIds) {
+      for (const price of item.prices ?? []) {
+        if (
+          price.id !== undefined &&
+          ownerByPriceId.get(price.id) !== item.id
+        ) {
+          return Result.fail(
+            MenuProductErrors.PriceNotFound,
+            `price ${price.id} not found for productId=${item.id}`
+          );
+        }
+      }
+    }
+
+    return Result.ok();
+  }
+
   static async insertForProducts(
     createdProducts: readonly MenuProduct[],
     items: readonly CreateMenuProductInput[],
@@ -651,25 +694,16 @@ class ProductPrices {
     productId: number,
     nextPrices: readonly SyncMenuProductPriceInput[] | undefined,
     tx: DbExecutor
-  ): Promise<Result<{ rows: MenuProductPrice[]; changed: boolean }>> {
+  ): Promise<{ rows: MenuProductPrice[]; changed: boolean }> {
     const current = await MenuProductPriceRepository.listByProduct(
       productId,
       tx
     );
     if (nextPrices === undefined) {
-      return Result.ok({ rows: current, changed: false });
+      return { rows: current, changed: false };
     }
 
     const currentById = new Map(current.map((row) => [row.id, row]));
-    for (const item of nextPrices) {
-      if (item.id !== undefined && !currentById.has(item.id)) {
-        return Result.fail(
-          MenuProductErrors.PriceNotFound,
-          `price ${item.id} not found for productId=${productId}`
-        );
-      }
-    }
-
     const keptIds = new Set(
       nextPrices
         .map((item) => item.id)
@@ -710,7 +744,7 @@ class ProductPrices {
       toUpdate.length === 0 &&
       toInsert.length === 0
     ) {
-      return Result.ok({ rows: current, changed: false });
+      return { rows: current, changed: false };
     }
 
     if (toDeleteIds.length > 0) {
@@ -724,7 +758,7 @@ class ProductPrices {
     }
 
     const rows = await MenuProductPriceRepository.listByProduct(productId, tx);
-    return Result.ok({ rows, changed: true });
+    return { rows, changed: true };
   }
 
   static groupByProduct(
