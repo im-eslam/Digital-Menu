@@ -2,9 +2,11 @@ import { Hono, type Context } from "hono";
 import { handleResult, readJsonBody } from "../../../common/http.ts";
 import { Result } from "../../../common/returns.ts";
 import { parseInput } from "../../../common/validation.ts";
+import { limitBody } from "../../../middleware/body-limit.ts";
 import { USER_PERMISSIONS } from "../../../models/users.ts";
 import { AuthController, type AuthContextEnv } from "../../auth/controller.ts";
 import {
+  MAX_IMAGE_UPLOAD_BYTES,
   deleteIdsInputSchema,
   idParamSchema,
   imageUploadInputSchema,
@@ -33,24 +35,7 @@ type AdminMenuProductImageContext = Context<
   "/:clientPath/admin/menu/products/:id/image"
 >;
 
-async function readMultipartImage(c: Context): Promise<Result<unknown>> {
-  try {
-    const form = await c.req.parseBody();
-    const keys = Object.keys(form);
-    if (
-      keys.some((key) => key !== "file" && key !== "image") ||
-      (keys.includes("file") && keys.includes("image"))
-    ) {
-      return Result.fail(
-        MenuProductFieldErrors.InvalidInput,
-        "unexpected multipart fields"
-      );
-    }
-    return Result.ok(form["file"] ?? form["image"]);
-  } catch (error) {
-    return Result.fail(MenuProductFieldErrors.InvalidInput, error);
-  }
-}
+const IMAGE_UPLOAD_BODY_LIMIT = MAX_IMAGE_UPLOAD_BYTES + 64 * 1024;
 
 export class MenuProductController {
   static routes(): Hono<AuthContextEnv> {
@@ -172,6 +157,7 @@ export class MenuProductController {
      */
     router.post(
       "/:clientPath/admin/menu/products/:id/image",
+      limitBody(IMAGE_UPLOAD_BODY_LIMIT),
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
       MenuProductController.uploadImage
@@ -223,6 +209,25 @@ export class MenuProductController {
     );
 
     return router;
+  }
+
+  private static async readImageField(c: Context): Promise<Result<unknown>> {
+    try {
+      const form = await c.req.parseBody();
+      const keys = Object.keys(form);
+      if (
+        keys.some((key) => key !== "file" && key !== "image") ||
+        (keys.includes("file") && keys.includes("image"))
+      ) {
+        return Result.fail(
+          MenuProductFieldErrors.InvalidInput,
+          "unexpected multipart fields"
+        );
+      }
+      return Result.ok(form["file"] ?? form["image"]);
+    } catch (error) {
+      return Result.fail(MenuProductFieldErrors.InvalidInput, error);
+    }
   }
 
   static async list(c: AdminMenuProductContext): Promise<Response> {
@@ -439,7 +444,7 @@ export class MenuProductController {
       return handleResult(c, parsedId);
     }
 
-    const fileResult = await readMultipartImage(c);
+    const fileResult = await MenuProductController.readImageField(c);
     if (!fileResult.isSuccess) {
       return handleResult(c, fileResult);
     }

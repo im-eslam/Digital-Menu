@@ -7,6 +7,7 @@ import {
   deleteObjects,
   extractKeyFromPublicUrl,
   uploadObject,
+  type UploadedObject,
 } from "../../../lib/r2.ts";
 import type { MenuProductAddon } from "../../../models/menu/product-addons.ts";
 import type { MenuProductPrice } from "../../../models/menu/product-prices.ts";
@@ -64,641 +65,30 @@ import {
   MenuProductFieldErrors,
 } from "../errors/products.ts";
 
-interface VerifiedImageFormat {
-  readonly ext: string;
-  readonly contentType: string;
-}
-
-const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const GIF87A_MAGIC = Buffer.from("GIF87a");
-const GIF89A_MAGIC = Buffer.from("GIF89a");
-const RIFF_MAGIC = Buffer.from("RIFF");
-const WEBP_MAGIC = Buffer.from("WEBP");
-const FTYP_MAGIC = Buffer.from("ftyp");
-
-function detectImageFormat(buf: Buffer): VerifiedImageFormat | null {
-  if (
-    buf.length >= 3 &&
-    buf[0] === 0xff &&
-    buf[1] === 0xd8 &&
-    buf[2] === 0xff
-  ) {
-    return { ext: "jpg", contentType: "image/jpeg" };
-  }
-
-  if (buf.length >= 8 && buf.subarray(0, 8).equals(PNG_MAGIC)) {
-    return { ext: "png", contentType: "image/png" };
-  }
-
-  if (
-    buf.length >= 6 &&
-    (buf.subarray(0, 6).equals(GIF87A_MAGIC) ||
-      buf.subarray(0, 6).equals(GIF89A_MAGIC))
-  ) {
-    return { ext: "gif", contentType: "image/gif" };
-  }
-
-  if (
-    buf.length >= 12 &&
-    buf.subarray(0, 4).equals(RIFF_MAGIC) &&
-    buf.subarray(8, 12).equals(WEBP_MAGIC)
-  ) {
-    return { ext: "webp", contentType: "image/webp" };
-  }
-
-  if (buf.length >= 12 && buf.subarray(4, 8).equals(FTYP_MAGIC)) {
-    const rawSize = buf.readUInt32BE(0);
-    const boxEnd = Math.min(buf.length, rawSize >= 12 ? rawSize : buf.length);
-    const majorBrand = buf.subarray(8, 12).toString("ascii");
-    if (majorBrand === "avif" || majorBrand === "avis") {
-      return { ext: "avif", contentType: "image/avif" };
-    }
-    for (let offset = 16; offset + 4 <= boxEnd; offset += 4) {
-      const brand = buf.subarray(offset, offset + 4).toString("ascii");
-      if (brand === "avif" || brand === "avis") {
-        return { ext: "avif", contentType: "image/avif" };
-      }
-    }
-  }
-
-  return null;
-}
-
-function normalizeDeclaredMime(mime: string): string {
-  const lower = mime.toLowerCase();
-  return lower === "image/jpg" ? "image/jpeg" : lower;
-}
-
-function isExactIdPermutation(
-  submittedIds: readonly number[],
-  existingIds: readonly number[]
-): boolean {
-  if (submittedIds.length !== existingIds.length) {
-    return false;
-  }
-
-  const existing = new Set(existingIds);
-  if (existing.size !== existingIds.length) {
-    return false;
-  }
-
-  const seen = new Set<number>();
-  for (const id of submittedIds) {
-    if (!existing.has(id) || seen.has(id)) {
-      return false;
-    }
-    seen.add(id);
-  }
-
-  return true;
-}
-
-function assembleProductDtos(
-  products: readonly MenuProduct[],
-  prices: readonly MenuProductPrice[],
-  productAddons: readonly MenuProductAddon[],
-  productRelated: readonly MenuProductRelated[]
-): MenuProductDto[] {
-  const pricesByProduct = new Map<number, MenuProductPriceDto[]>();
-  for (const row of prices) {
-    const list = pricesByProduct.get(row.productId) ?? [];
-    list.push(toMenuProductPrice(row));
-    pricesByProduct.set(row.productId, list);
-  }
-
-  const addonsByProduct = new Map<number, MenuProductAddonDto[]>();
-  for (const row of productAddons) {
-    const list = addonsByProduct.get(row.productId) ?? [];
-    list.push(toMenuProductAddon(row));
-    addonsByProduct.set(row.productId, list);
-  }
-
-  const relatedByProduct = new Map<number, MenuProductRelatedDto[]>();
-  for (const row of productRelated) {
-    const list = relatedByProduct.get(row.productId) ?? [];
-    list.push(toMenuProductRelated(row));
-    relatedByProduct.set(row.productId, list);
-  }
-
-  return products.map((row) =>
-    toMenuProduct(row, {
-      prices: pricesByProduct.get(row.id) ?? [],
-      addons: addonsByProduct.get(row.id) ?? [],
-      related: relatedByProduct.get(row.id) ?? [],
-    })
-  );
-}
-
-async function loadProductDto(
-  row: MenuProduct,
-  executor: DbExecutor = db
-): Promise<MenuProductDto> {
-  const [prices, addons, related] = await Promise.all([
-    MenuProductPriceRepository.listByProduct(row.id, executor),
-    MenuProductAddonRepository.listByProduct(row.id, executor),
-    MenuProductRelatedRepository.listByProduct(row.id, executor),
-  ]);
-
-  return toMenuProduct(row, {
-    prices: prices.map(toMenuProductPrice),
-    addons: addons.map(toMenuProductAddon),
-    related: related.map(toMenuProductRelated),
-  });
-}
-
-async function syncProductPrices(
-  productId: number,
-  nextPrices: readonly SyncMenuProductPriceInput[],
-  tx: DbExecutor
-): Promise<Result<{ rows: MenuProductPrice[]; changed: boolean }>> {
-  const currentPrices = await MenuProductPriceRepository.listByProduct(
-    productId,
-    tx
-  );
-  const currentById = new Map(currentPrices.map((row) => [row.id, row]));
-
-  for (const item of nextPrices) {
-    if (item.id !== undefined && !currentById.has(item.id)) {
-      return Result.fail(
-        MenuProductErrors.PriceNotFound,
-        `price ${item.id} not found for productId=${productId}`
-      );
-    }
-  }
-
-  const keptIds = new Set(
-    nextPrices
-      .map((item) => item.id)
-      .filter((id): id is number => id !== undefined)
-  );
-  const toDeleteIds = currentPrices
-    .filter((row) => !keptIds.has(row.id))
-    .map((row) => row.id);
-
-  const toUpdateEntries: UpdateMenuProductPriceEntry[] = [];
-  const toInsertValues: InsertMenuProductPriceValues[] = [];
-
-  for (let index = 0; index < nextPrices.length; index++) {
-    const item = nextPrices[index];
-    if (item.id !== undefined) {
-      const current = currentById.get(item.id)!;
-      const patch: UpdateMenuProductPricePatch = {};
-      if (item.nameEn !== current.nameEn) patch.nameEn = item.nameEn;
-      if (item.nameAr !== current.nameAr) patch.nameAr = item.nameAr;
-      if (item.price !== current.price) patch.price = item.price;
-      if (item.discount !== current.discount) patch.discount = item.discount;
-      if (index !== current.sortOrder) patch.sortOrder = index;
-      if (Object.keys(patch).length > 0) {
-        toUpdateEntries.push({ id: item.id, patch });
-      }
-    } else {
-      toInsertValues.push({
-        productId,
-        nameEn: item.nameEn,
-        nameAr: item.nameAr,
-        price: item.price,
-        discount: item.discount,
-        sortOrder: index,
-      });
-    }
-  }
-
-  const changed =
-    toDeleteIds.length > 0 ||
-    toUpdateEntries.length > 0 ||
-    toInsertValues.length > 0;
-  if (!changed) {
-    return Result.ok({ rows: currentPrices, changed: false });
-  }
-
-  if (toDeleteIds.length > 0) {
-    await MenuProductPriceRepository.deleteMany(productId, toDeleteIds, tx);
-  }
-  if (toUpdateEntries.length > 0) {
-    await MenuProductPriceRepository.updateMany(productId, toUpdateEntries, tx);
-  }
-  if (toInsertValues.length > 0) {
-    await MenuProductPriceRepository.insertMany(toInsertValues, tx);
-  }
-
-  const rows = await MenuProductPriceRepository.listByProduct(productId, tx);
-  return Result.ok({ rows, changed: true });
-}
-
-async function syncProductAddons(
-  productId: number,
-  nextAddons: readonly MenuProductAddonInput[],
-  tx: DbExecutor
-): Promise<{ rows: MenuProductAddon[]; changed: boolean }> {
-  const currentAddons = await MenuProductAddonRepository.listByProduct(
-    productId,
-    tx
-  );
-  const currentByAddonId = new Map(
-    currentAddons.map((row) => [row.addonId, row])
-  );
-  const nextAddonIds = new Set(nextAddons.map((item) => item.addonId));
-
-  const toDeleteAddonIds = currentAddons
-    .filter((row) => !nextAddonIds.has(row.addonId))
-    .map((row) => row.addonId);
-
-  const toUpdateEntries: UpdateMenuProductAddonEntry[] = [];
-  const toInsertValues: InsertMenuProductAddonValues[] = [];
-
-  for (let index = 0; index < nextAddons.length; index++) {
-    const item = nextAddons[index];
-    const current = currentByAddonId.get(item.addonId);
-    if (current) {
-      const patch: UpdateMenuProductAddonPatch = {};
-      if (item.isBaristaWay !== current.isBaristaWay) {
-        patch.isBaristaWay = item.isBaristaWay;
-      }
-      if (index !== current.sortOrder) {
-        patch.sortOrder = index;
-      }
-      if (Object.keys(patch).length > 0) {
-        toUpdateEntries.push({ addonId: item.addonId, patch });
-      }
-    } else {
-      toInsertValues.push({
-        productId,
-        addonId: item.addonId,
-        isBaristaWay: item.isBaristaWay,
-        sortOrder: index,
-      });
-    }
-  }
-
-  const changed =
-    toDeleteAddonIds.length > 0 ||
-    toUpdateEntries.length > 0 ||
-    toInsertValues.length > 0;
-  if (!changed) {
-    return { rows: currentAddons, changed: false };
-  }
-
-  if (toDeleteAddonIds.length > 0) {
-    await MenuProductAddonRepository.deleteMany(
-      productId,
-      toDeleteAddonIds,
-      tx
-    );
-  }
-  if (toUpdateEntries.length > 0) {
-    await MenuProductAddonRepository.updateMany(productId, toUpdateEntries, tx);
-  }
-  if (toInsertValues.length > 0) {
-    await MenuProductAddonRepository.insertMany(toInsertValues, tx);
-  }
-
-  const rows = await MenuProductAddonRepository.listByProduct(productId, tx);
-  return { rows, changed: true };
-}
-
-async function syncProductRelated(
-  productId: number,
-  nextRelatedIds: readonly number[],
-  tx: DbExecutor
-): Promise<{ rows: MenuProductRelated[]; changed: boolean }> {
-  const currentRelated = await MenuProductRelatedRepository.listByProduct(
-    productId,
-    tx
-  );
-  const currentByTargetId = new Map(
-    currentRelated.map((row) => [row.relatedProductId, row])
-  );
-  const nextSet = new Set(nextRelatedIds);
-
-  const toDeleteTargetIds = currentRelated
-    .filter((row) => !nextSet.has(row.relatedProductId))
-    .map((row) => row.relatedProductId);
-
-  const toUpdateEntries: UpdateMenuProductRelatedEntry[] = [];
-  const toInsertValues: InsertMenuProductRelatedValues[] = [];
-
-  for (let index = 0; index < nextRelatedIds.length; index++) {
-    const relatedProductId = nextRelatedIds[index];
-    const current = currentByTargetId.get(relatedProductId);
-    if (current) {
-      if (index !== current.sortOrder) {
-        toUpdateEntries.push({
-          relatedProductId,
-          patch: { sortOrder: index },
-        });
-      }
-    } else {
-      toInsertValues.push({
-        productId,
-        relatedProductId,
-        sortOrder: index,
-      });
-    }
-  }
-
-  const changed =
-    toDeleteTargetIds.length > 0 ||
-    toUpdateEntries.length > 0 ||
-    toInsertValues.length > 0;
-  if (!changed) {
-    return { rows: currentRelated, changed: false };
-  }
-
-  if (toDeleteTargetIds.length > 0) {
-    await MenuProductRelatedRepository.deleteMany(
-      productId,
-      toDeleteTargetIds,
-      tx
-    );
-  }
-  if (toUpdateEntries.length > 0) {
-    await MenuProductRelatedRepository.updateMany(
-      productId,
-      toUpdateEntries,
-      tx
-    );
-  }
-  if (toInsertValues.length > 0) {
-    await MenuProductRelatedRepository.insertMany(toInsertValues, tx);
-  }
-
-  const rows = await MenuProductRelatedRepository.listByProduct(productId, tx);
-  return { rows, changed: true };
-}
-
-async function runProductUpdates(
-  clientId: string,
-  items: readonly UpdateMenuProductItemInput[]
-): Promise<Result<MenuProductDto[]>> {
-  return db.transaction(async (tx) => {
-    const existingById = new Map<number, MenuProduct>();
-    if (items.length === 1) {
-      const single = await MenuProductRepository.getById(
-        clientId,
-        items[0].id,
-        tx
-      );
-      if (single) {
-        existingById.set(single.id, single);
-      }
-    } else {
-      const all = await MenuProductRepository.listByConfig(clientId, tx);
-      for (const row of all) {
-        existingById.set(row.id, row);
-      }
-    }
-
-    for (const item of items) {
-      if (!existingById.has(item.id)) {
-        return Result.fail(
-          MenuProductErrors.ProductNotFound,
-          `product ${item.id} not found for clientId=${clientId}`
-        );
-      }
-      if (item.related !== undefined && item.related.includes(item.id)) {
-        return Result.fail(
-          MenuProductErrors.CannotRelateSelf,
-          `product ${item.id} cannot relate to itself`
-        );
-      }
-    }
-
-    const categoryIdsToCheck = [
-      ...new Set(
-        items
-          .map((item) => item.categoryId)
-          .filter((id): id is number => id !== undefined && id !== null)
-      ),
-    ];
-    if (categoryIdsToCheck.length === 1) {
-      const cat = await MenuCategoryRepository.getById(
-        clientId,
-        categoryIdsToCheck[0],
-        tx
-      );
-      if (!cat) {
-        return Result.fail(
-          MenuProductErrors.CategoryNotFound,
-          `category ${categoryIdsToCheck[0]} not found for clientId=${clientId}`
-        );
-      }
-    } else if (categoryIdsToCheck.length > 1) {
-      const categories = await MenuCategoryRepository.listByConfig(
-        clientId,
-        tx
-      );
-      const validCategories = new Set(categories.map((row) => row.id));
-      for (const catId of categoryIdsToCheck) {
-        if (!validCategories.has(catId)) {
-          return Result.fail(
-            MenuProductErrors.CategoryNotFound,
-            `category ${catId} not found for clientId=${clientId}`
-          );
-        }
-      }
-    }
-
-    const addonIdsToCheck = [
-      ...new Set(
-        items.flatMap((item) =>
-          item.addons ? item.addons.map((addon) => addon.addonId) : []
-        )
-      ),
-    ];
-    if (addonIdsToCheck.length > 0) {
-      const addons = await MenuAddonRepository.listByConfig(clientId, tx);
-      const validAddons = new Set(addons.map((row) => row.id));
-      for (const addonId of addonIdsToCheck) {
-        if (!validAddons.has(addonId)) {
-          return Result.fail(
-            MenuProductErrors.AddonNotFound,
-            `addon ${addonId} not found for clientId=${clientId}`
-          );
-        }
-      }
-    }
-
-    const relatedIdsToCheck = [
-      ...new Set(items.flatMap((item) => item.related ?? [])),
-    ];
-    if (relatedIdsToCheck.length > 0) {
-      const allExist = await MenuProductRepository.existByIds(
-        clientId,
-        relatedIdsToCheck,
-        tx
-      );
-      if (!allExist) {
-        return Result.fail(
-          MenuProductErrors.RelatedProductNotFound,
-          `one or more related products not found for clientId=${clientId}`
-        );
-      }
-    }
-
-    const nextSortByCategory = new Map<number | null, number>();
-    const allocateSortOrder = async (
-      categoryId: number | null
-    ): Promise<number> => {
-      let next = nextSortByCategory.get(categoryId);
-      if (next === undefined) {
-        next = await MenuProductRepository.nextSortOrder(
-          clientId,
-          categoryId,
-          tx
-        );
-      }
-      nextSortByCategory.set(categoryId, next + 1);
-      return next;
-    };
-
-    const results: MenuProductDto[] = [];
-    let anyChanged = false;
-
-    for (const item of items) {
-      const current = existingById.get(item.id)!;
-      const patch: UpdateMenuProductPatch = {};
-
-      if (
-        item.categoryId !== undefined &&
-        item.categoryId !== current.categoryId
-      ) {
-        patch.categoryId = item.categoryId;
-        patch.sortOrder = await allocateSortOrder(item.categoryId);
-      }
-      if (item.nameEn !== undefined && item.nameEn !== current.nameEn) {
-        patch.nameEn = item.nameEn;
-      }
-      if (item.nameAr !== undefined && item.nameAr !== current.nameAr) {
-        patch.nameAr = item.nameAr;
-      }
-      if (
-        item.descriptionEn !== undefined &&
-        item.descriptionEn !== current.descriptionEn
-      ) {
-        patch.descriptionEn = item.descriptionEn;
-      }
-      if (
-        item.descriptionAr !== undefined &&
-        item.descriptionAr !== current.descriptionAr
-      ) {
-        patch.descriptionAr = item.descriptionAr;
-      }
-      if (
-        item.isAvailable !== undefined &&
-        item.isAvailable !== current.isAvailable
-      ) {
-        patch.isAvailable = item.isAvailable;
-      }
-      if (item.badge !== undefined && item.badge !== current.badge) {
-        patch.badge = item.badge;
-      }
-
-      let productRow = current;
-      if (Object.keys(patch).length > 0) {
-        const updated = await MenuProductRepository.update(
-          clientId,
-          item.id,
-          patch,
-          tx
-        );
-        if (!updated) {
-          return Result.fail(
-            MenuProductErrors.ProductNotFound,
-            `product ${item.id} vanished before update for clientId=${clientId}`
-          );
-        }
-        productRow = updated;
-        anyChanged = true;
-      }
-
-      let priceRows: MenuProductPrice[];
-      if (item.prices !== undefined) {
-        const syncedPrices = await syncProductPrices(item.id, item.prices, tx);
-        if (!syncedPrices.isSuccess) {
-          return syncedPrices;
-        }
-        priceRows = syncedPrices.value.rows;
-        if (syncedPrices.value.changed) anyChanged = true;
-      } else {
-        priceRows = await MenuProductPriceRepository.listByProduct(item.id, tx);
-      }
-
-      let addonRows: MenuProductAddon[];
-      if (item.addons !== undefined) {
-        const syncedAddons = await syncProductAddons(item.id, item.addons, tx);
-        addonRows = syncedAddons.rows;
-        if (syncedAddons.changed) anyChanged = true;
-      } else {
-        addonRows = await MenuProductAddonRepository.listByProduct(item.id, tx);
-      }
-
-      let relatedRows: MenuProductRelated[];
-      if (item.related !== undefined) {
-        const syncedRelated = await syncProductRelated(
-          item.id,
-          item.related,
-          tx
-        );
-        relatedRows = syncedRelated.rows;
-        if (syncedRelated.changed) anyChanged = true;
-      } else {
-        relatedRows = await MenuProductRelatedRepository.listByProduct(
-          item.id,
-          tx
-        );
-      }
-
-      results.push(
-        toMenuProduct(productRow, {
-          prices: priceRows.map(toMenuProductPrice),
-          addons: addonRows.map(toMenuProductAddon),
-          related: relatedRows.map(toMenuProductRelated),
-        })
-      );
-    }
-
-    if (anyChanged) {
-      await MenuConfigRepository.touch(clientId, tx);
-    }
-
-    return Result.ok(results);
-  });
-}
-
 export class MenuProductService {
   static async list(
     clientId: string,
     query: ListMenuProductsQuery
   ): Promise<Result<MenuProductDto[]>> {
-    if (query.categoryId === undefined) {
-      const [hasConfig, products, prices, productAddons, productRelated] =
-        await Promise.all([
-          MenuConfigRepository.exists(clientId),
-          MenuProductRepository.listByConfig(clientId),
-          MenuProductPriceRepository.listByConfig(clientId),
-          MenuProductAddonRepository.listByConfig(clientId),
-          MenuProductRelatedRepository.listByConfig(clientId),
-        ]);
-      if (!hasConfig) {
-        return Result.fail(
-          MenuProductErrors.MenuNotFound,
-          `menu config not found for clientId=${clientId}`
-        );
-      }
+    const byConfig = query.categoryId === undefined;
+    const categoryId = query.categoryId ?? null;
 
-      return Result.ok(
-        assembleProductDtos(products, prices, productAddons, productRelated)
-      );
-    }
+    const [hasConfig, products, prices, addons, related] = await Promise.all([
+      MenuConfigRepository.exists(clientId),
+      byConfig
+        ? MenuProductRepository.listByConfig(clientId)
+        : MenuProductRepository.listByCategory(clientId, categoryId),
+      byConfig
+        ? MenuProductPriceRepository.listByConfig(clientId)
+        : MenuProductPriceRepository.listByCategory(clientId, categoryId),
+      byConfig
+        ? MenuProductAddonRepository.listByConfig(clientId)
+        : MenuProductAddonRepository.listByCategory(clientId, categoryId),
+      byConfig
+        ? MenuProductRelatedRepository.listByConfig(clientId)
+        : MenuProductRelatedRepository.listByCategory(clientId, categoryId),
+    ]);
 
-    const [hasConfig, products, prices, productAddons, productRelated] =
-      await Promise.all([
-        MenuConfigRepository.exists(clientId),
-        MenuProductRepository.listByCategory(clientId, query.categoryId),
-        MenuProductPriceRepository.listByCategory(clientId, query.categoryId),
-        MenuProductAddonRepository.listByCategory(clientId, query.categoryId),
-        MenuProductRelatedRepository.listByCategory(clientId, query.categoryId),
-      ]);
     if (!hasConfig) {
       return Result.fail(
         MenuProductErrors.MenuNotFound,
@@ -707,7 +97,7 @@ export class MenuProductService {
     }
 
     return Result.ok(
-      assembleProductDtos(products, prices, productAddons, productRelated)
+      ProductAssembler.assembleMany(products, prices, addons, related)
     );
   }
 
@@ -723,21 +113,17 @@ export class MenuProductService {
       );
     }
 
-    return Result.ok(await loadProductDto(row));
+    return Result.ok(await ProductAssembler.loadOne(row));
   }
 
   static async create(
     clientId: string,
     input: CreateMenuProductInput
   ): Promise<Result<MenuProductDto>> {
-    const batchResult = await MenuProductService.createMany(clientId, {
+    const batch = await MenuProductService.createMany(clientId, {
       items: [input],
     });
-    if (!batchResult.isSuccess) {
-      return batchResult;
-    }
-
-    return Result.ok(batchResult.value[0]);
+    return batch.isSuccess ? Result.ok(batch.value[0]) : batch;
   }
 
   static async createMany(
@@ -745,103 +131,24 @@ export class MenuProductService {
     input: CreateManyMenuProductsInput
   ): Promise<Result<MenuProductDto[]>> {
     return db.transaction(async (tx) => {
-      const hasConfig = await MenuConfigRepository.exists(clientId, tx);
-      if (!hasConfig) {
-        return Result.fail(
-          MenuProductErrors.MenuNotFound,
-          `menu config not found for clientId=${clientId}`
-        );
-      }
+      const validator = new ProductValidator(clientId, tx);
+      const menuCheck = await validator.ensureMenuExists();
+      if (!menuCheck.isSuccess) return menuCheck;
 
-      const categoryIds = [
-        ...new Set(
-          input.items
-            .map((item) => item.categoryId)
-            .filter((id): id is number => id !== null)
+      const refCheck = await validator.verifyReferences({
+        categoryIds: input.items.map((item) => item.categoryId),
+        addonIds: input.items.flatMap((item) =>
+          item.addons.map((addon) => addon.addonId)
         ),
-      ];
-      if (categoryIds.length === 1) {
-        const category = await MenuCategoryRepository.getById(
-          clientId,
-          categoryIds[0],
-          tx
-        );
-        if (!category) {
-          return Result.fail(
-            MenuProductErrors.CategoryNotFound,
-            `category ${categoryIds[0]} not found for clientId=${clientId}`
-          );
-        }
-      } else if (categoryIds.length > 1) {
-        const categories = await MenuCategoryRepository.listByConfig(
-          clientId,
-          tx
-        );
-        const validCategories = new Set(categories.map((row) => row.id));
-        for (const catId of categoryIds) {
-          if (!validCategories.has(catId)) {
-            return Result.fail(
-              MenuProductErrors.CategoryNotFound,
-              `category ${catId} not found for clientId=${clientId}`
-            );
-          }
-        }
-      }
+        relatedIds: input.items.flatMap((item) => item.related),
+      });
+      if (!refCheck.isSuccess) return refCheck;
 
-      const addonIds = [
-        ...new Set(
-          input.items.flatMap((item) =>
-            item.addons.map((addon) => addon.addonId)
-          )
-        ),
-      ];
-      if (addonIds.length > 0) {
-        const addons = await MenuAddonRepository.listByConfig(clientId, tx);
-        const validAddons = new Set(addons.map((row) => row.id));
-        for (const addonId of addonIds) {
-          if (!validAddons.has(addonId)) {
-            return Result.fail(
-              MenuProductErrors.AddonNotFound,
-              `addon ${addonId} not found for clientId=${clientId}`
-            );
-          }
-        }
-      }
-
-      const relatedIds = [
-        ...new Set(input.items.flatMap((item) => item.related)),
-      ];
-      if (relatedIds.length > 0) {
-        const allExist = await MenuProductRepository.existByIds(
-          clientId,
-          relatedIds,
-          tx
-        );
-        if (!allExist) {
-          return Result.fail(
-            MenuProductErrors.RelatedProductNotFound,
-            `one or more related products not found for clientId=${clientId}`
-          );
-        }
-      }
-
-      const nextSortByCategory = new Map<number | null, number>();
-      const distinctBuckets = [
-        ...new Set(input.items.map((item) => item.categoryId)),
-      ];
-      for (const bucket of distinctBuckets) {
-        const base = await MenuProductRepository.nextSortOrder(
-          clientId,
-          bucket,
-          tx
-        );
-        nextSortByCategory.set(bucket, base);
-      }
-
-      const productValues = input.items.map((item) => {
-        const sortOrder = nextSortByCategory.get(item.categoryId)!;
-        nextSortByCategory.set(item.categoryId, sortOrder + 1);
-        return {
+      const session = new ProductWriteSession(clientId, tx);
+      const productValues = [];
+      for (const item of input.items) {
+        const sortOrder = await session.allocateSortOrder(item.categoryId);
+        productValues.push({
           configId: clientId,
           categoryId: item.categoryId,
           nameEn: item.nameEn,
@@ -852,8 +159,8 @@ export class MenuProductService {
           isAvailable: item.isAvailable,
           badge: item.badge,
           sortOrder,
-        };
-      });
+        });
+      }
 
       const createdProducts = await MenuProductRepository.insertMany(
         productValues,
@@ -868,35 +175,29 @@ export class MenuProductService {
         const productId = createdProducts[i].id;
         const item = input.items[i];
 
-        for (let pIdx = 0; pIdx < item.prices.length; pIdx++) {
-          const p = item.prices[pIdx];
+        item.prices.forEach((p, sortOrder) => {
           priceValues.push({
             productId,
             nameEn: p.nameEn,
             nameAr: p.nameAr,
             price: p.price,
             discount: p.discount,
-            sortOrder: pIdx,
+            sortOrder,
           });
-        }
+        });
 
-        for (let aIdx = 0; aIdx < item.addons.length; aIdx++) {
-          const a = item.addons[aIdx];
+        item.addons.forEach((a, sortOrder) => {
           addonValues.push({
             productId,
             addonId: a.addonId,
             isBaristaWay: a.isBaristaWay,
-            sortOrder: aIdx,
+            sortOrder,
           });
-        }
+        });
 
-        for (let rIdx = 0; rIdx < item.related.length; rIdx++) {
-          relatedValues.push({
-            productId,
-            relatedProductId: item.related[rIdx],
-            sortOrder: rIdx,
-          });
-        }
+        item.related.forEach((relatedProductId, sortOrder) => {
+          relatedValues.push({ productId, relatedProductId, sortOrder });
+        });
       }
 
       const createdPrices = await MenuProductPriceRepository.insertMany(
@@ -915,7 +216,7 @@ export class MenuProductService {
       await MenuConfigRepository.touch(clientId, tx);
 
       return Result.ok(
-        assembleProductDtos(
+        ProductAssembler.assembleMany(
           createdProducts,
           createdPrices,
           createdAddons,
@@ -930,24 +231,80 @@ export class MenuProductService {
     id: number,
     input: UpdateMenuProductInput
   ): Promise<Result<MenuProductDto>> {
-    const result = await runProductUpdates(clientId, [{ id, ...input }]);
-    if (!result.isSuccess) {
-      return result;
-    }
-
-    return Result.ok(result.value[0]);
+    const batch = await MenuProductService.runUpdates(clientId, [
+      { id, ...input },
+    ]);
+    return batch.isSuccess ? Result.ok(batch.value[0]) : batch;
   }
 
   static async updateMany(
     clientId: string,
     input: UpdateManyMenuProductsInput
   ): Promise<Result<MenuProductDto[]>> {
-    return runProductUpdates(clientId, input.items);
+    return MenuProductService.runUpdates(clientId, input.items);
+  }
+
+  private static async runUpdates(
+    clientId: string,
+    items: readonly UpdateMenuProductItemInput[]
+  ): Promise<Result<MenuProductDto[]>> {
+    return db.transaction(async (tx) => {
+      const existingById = await ProductAssembler.loadExistingMap(
+        clientId,
+        items.map((item) => item.id),
+        tx
+      );
+
+      const targetCheck = ProductValidator.verifyUpdateTargets(
+        clientId,
+        items,
+        existingById
+      );
+      if (!targetCheck.isSuccess) return targetCheck;
+
+      const validator = new ProductValidator(clientId, tx);
+      const refCheck = await validator.verifyReferences({
+        categoryIds: items
+          .map((item) => item.categoryId)
+          .filter((id): id is number | null => id !== undefined),
+        addonIds: items.flatMap((item) =>
+          item.addons ? item.addons.map((addon) => addon.addonId) : []
+        ),
+        relatedIds: items.flatMap((item) => item.related ?? []),
+      });
+      if (!refCheck.isSuccess) return refCheck;
+
+      const session = new ProductWriteSession(clientId, tx);
+      const results: MenuProductDto[] = [];
+
+      for (const item of items) {
+        const current = existingById.get(item.id)!;
+        const productResult = await session.updateProductRow(current, item);
+        if (!productResult.isSuccess) return productResult;
+
+        const pricesResult = await session.syncPrices(item.id, item.prices);
+        if (!pricesResult.isSuccess) return pricesResult;
+
+        const addonRows = await session.syncAddons(item.id, item.addons);
+        const relatedRows = await session.syncRelated(item.id, item.related);
+
+        results.push(
+          toMenuProduct(productResult.value, {
+            prices: pricesResult.value.map(toMenuProductPrice),
+            addons: addonRows.map(toMenuProductAddon),
+            related: relatedRows.map(toMenuProductRelated),
+          })
+        );
+      }
+
+      await session.touchIfDirty();
+      return Result.ok(results);
+    });
   }
 
   static async delete(clientId: string, id: number): Promise<Result<void>> {
     const txOutcome = await db.transaction(
-      async (tx): Promise<Result<string | null>> => {
+      async (tx): Promise<Result<string>> => {
         const current = await MenuProductRepository.getById(clientId, id, tx);
         if (!current) {
           return Result.fail(
@@ -958,27 +315,13 @@ export class MenuProductService {
 
         await MenuProductRepository.delete(clientId, id, tx);
         await MenuConfigRepository.touch(clientId, tx);
-
-        const oldKey = current.image
-          ? extractKeyFromPublicUrl(current.image)
-          : null;
-        return Result.ok(oldKey);
+        return Result.ok(current.image);
       }
     );
 
-    if (!txOutcome.isSuccess) {
-      return txOutcome;
-    }
+    if (!txOutcome.isSuccess) return txOutcome;
 
-    if (txOutcome.value !== null) {
-      await deleteObject(txOutcome.value).catch((err) =>
-        logger.warn(
-          { err, key: txOutcome.value },
-          "Failed to delete product image from R2"
-        )
-      );
-    }
-
+    await ProductImageStorage.deleteAfterCommit([txOutcome.value]);
     return Result.ok();
   }
 
@@ -989,21 +332,16 @@ export class MenuProductService {
     const txOutcome = await db.transaction(
       async (
         tx
-      ): Promise<Result<{ deleted: number; oldKeys: readonly string[] }>> => {
-        const hasConfig = await MenuConfigRepository.exists(clientId, tx);
-        if (!hasConfig) {
-          return Result.fail(
-            MenuProductErrors.MenuNotFound,
-            `menu config not found for clientId=${clientId}`
-          );
-        }
+      ): Promise<Result<{ deleted: number; images: readonly string[] }>> => {
+        const validator = new ProductValidator(clientId, tx);
+        const menuCheck = await validator.ensureMenuExists();
+        if (!menuCheck.isSuccess) return menuCheck;
 
         const existing = await MenuProductRepository.listByConfig(clientId, tx);
         const targetIds = new Set(input.ids);
-        const oldKeys = existing
+        const images = existing
           .filter((row) => targetIds.has(row.id) && row.image !== "")
-          .map((row) => extractKeyFromPublicUrl(row.image))
-          .filter((key): key is string => key !== null);
+          .map((row) => row.image);
 
         const deleted = await MenuProductRepository.deleteMany(
           clientId,
@@ -1014,23 +352,13 @@ export class MenuProductService {
           await MenuConfigRepository.touch(clientId, tx);
         }
 
-        return Result.ok({ deleted, oldKeys });
+        return Result.ok({ deleted, images });
       }
     );
 
-    if (!txOutcome.isSuccess) {
-      return txOutcome;
-    }
+    if (!txOutcome.isSuccess) return txOutcome;
 
-    if (txOutcome.value.oldKeys.length > 0) {
-      await deleteObjects(txOutcome.value.oldKeys).catch((err) =>
-        logger.warn(
-          { err, keys: txOutcome.value.oldKeys },
-          "Failed to bulk-delete product images from R2"
-        )
-      );
-    }
-
+    await ProductImageStorage.deleteAfterCommit(txOutcome.value.images);
     return Result.ok({ deleted: txOutcome.value.deleted });
   }
 
@@ -1039,27 +367,12 @@ export class MenuProductService {
     input: ReorderMenuProductsInput
   ): Promise<Result<void>> {
     return db.transaction(async (tx) => {
-      const hasConfig = await MenuConfigRepository.exists(clientId, tx);
-      if (!hasConfig) {
-        return Result.fail(
-          MenuProductErrors.MenuNotFound,
-          `menu config not found for clientId=${clientId}`
-        );
-      }
+      const validator = new ProductValidator(clientId, tx);
+      const menuCheck = await validator.ensureMenuExists();
+      if (!menuCheck.isSuccess) return menuCheck;
 
-      if (input.categoryId !== null) {
-        const category = await MenuCategoryRepository.getById(
-          clientId,
-          input.categoryId,
-          tx
-        );
-        if (!category) {
-          return Result.fail(
-            MenuProductErrors.CategoryNotFound,
-            `category ${input.categoryId} not found for clientId=${clientId}`
-          );
-        }
-      }
+      const catCheck = await validator.ensureCategoryExists(input.categoryId);
+      if (!catCheck.isSuccess) return catCheck;
 
       const rows = await MenuProductRepository.listByCategory(
         clientId,
@@ -1067,7 +380,7 @@ export class MenuProductService {
         tx
       );
       const existingIds = rows.map((row) => row.id);
-      if (!isExactIdPermutation(input.ids, existingIds)) {
+      if (!ProductValidator.isExactPermutation(input.ids, existingIds)) {
         return Result.fail(
           MenuProductErrors.InvalidIds,
           `invalid product reorder ids for categoryId=${String(input.categoryId)} clientId=${clientId}`
@@ -1088,7 +401,6 @@ export class MenuProductService {
         tx
       );
       await MenuConfigRepository.touch(clientId, tx);
-
       return Result.ok();
     });
   }
@@ -1106,33 +418,21 @@ export class MenuProductService {
       );
     }
 
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const detected = detectImageFormat(buffer);
-    if (
-      !detected ||
-      detected.contentType !== normalizeDeclaredMime(file.type)
-    ) {
-      return Result.fail(
-        MenuProductFieldErrors.ImageInvalidType,
-        `invalid image content or MIME mismatch for product ${id}`
-      );
-    }
+    const verified = await ProductImageStorage.verifyFile(file);
+    if (!verified.isSuccess) return verified;
 
-    const shortId = randomUUID().slice(0, 8);
-    const key = `${clientId}/products/${id}-${shortId}.${detected.ext}`;
-    const uploaded = await uploadObject({
-      key,
-      body: buffer,
-      contentType: detected.contentType,
-      cacheControl: "public, max-age=31536000, immutable",
-    });
+    const uploaded = await ProductImageStorage.upload(
+      clientId,
+      id,
+      verified.value
+    );
 
-    let txOutcome: Result<{ dto: MenuProductDto; oldKey: string | null }>;
+    let txOutcome: Result<{ dto: MenuProductDto; oldImage: string }>;
     try {
       txOutcome = await db.transaction(
         async (
           tx
-        ): Promise<Result<{ dto: MenuProductDto; oldKey: string | null }>> => {
+        ): Promise<Result<{ dto: MenuProductDto; oldImage: string }>> => {
           const current = await MenuProductRepository.getById(clientId, id, tx);
           if (!current) {
             return Result.fail(
@@ -1155,34 +455,24 @@ export class MenuProductService {
           }
 
           await MenuConfigRepository.touch(clientId, tx);
-          const dto = await loadProductDto(updated, tx);
-          const oldKey = current.image
-            ? extractKeyFromPublicUrl(current.image)
-            : null;
-          return Result.ok({ dto, oldKey });
+          const dto = await ProductAssembler.loadOne(updated, tx);
+          return Result.ok({ dto, oldImage: current.image });
         }
       );
     } catch (error) {
-      await deleteObject(uploaded.key).catch(() => {});
+      await ProductImageStorage.rollbackObject(uploaded.key);
       throw error;
     }
 
     if (!txOutcome.isSuccess) {
-      await deleteObject(uploaded.key).catch(() => {});
+      await ProductImageStorage.rollbackObject(uploaded.key);
       return txOutcome;
     }
 
-    const { dto, oldKey } = txOutcome.value;
-    if (oldKey !== null && oldKey !== uploaded.key) {
-      await deleteObject(oldKey).catch((err) =>
-        logger.warn(
-          { err, key: oldKey },
-          "Failed to delete replaced product image from R2"
-        )
-      );
+    if (txOutcome.value.oldImage !== uploaded.url) {
+      await ProductImageStorage.deleteAfterCommit([txOutcome.value.oldImage]);
     }
-
-    return Result.ok(dto);
+    return Result.ok(txOutcome.value.dto);
   }
 
   static async deleteImage(
@@ -1190,7 +480,7 @@ export class MenuProductService {
     id: number
   ): Promise<Result<void>> {
     const txOutcome = await db.transaction(
-      async (tx): Promise<Result<string | null>> => {
+      async (tx): Promise<Result<string>> => {
         const current = await MenuProductRepository.getById(clientId, id, tx);
         if (!current) {
           return Result.fail(
@@ -1200,28 +490,669 @@ export class MenuProductService {
         }
 
         if (current.image === "") {
-          return Result.ok(null);
+          return Result.ok("");
         }
 
         await MenuProductRepository.update(clientId, id, { image: "" }, tx);
         await MenuConfigRepository.touch(clientId, tx);
-        return Result.ok(extractKeyFromPublicUrl(current.image));
+        return Result.ok(current.image);
       }
     );
 
-    if (!txOutcome.isSuccess) {
-      return txOutcome;
+    if (!txOutcome.isSuccess) return txOutcome;
+
+    await ProductImageStorage.deleteAfterCommit([txOutcome.value]);
+    return Result.ok();
+  }
+}
+
+class ProductAssembler {
+  static assembleMany(
+    products: readonly MenuProduct[],
+    prices: readonly MenuProductPrice[],
+    productAddons: readonly MenuProductAddon[],
+    productRelated: readonly MenuProductRelated[]
+  ): MenuProductDto[] {
+    const pricesByProduct = new Map<number, MenuProductPriceDto[]>();
+    for (const row of prices) {
+      const list = pricesByProduct.get(row.productId) ?? [];
+      list.push(toMenuProductPrice(row));
+      pricesByProduct.set(row.productId, list);
     }
 
-    if (txOutcome.value !== null) {
-      await deleteObject(txOutcome.value).catch((err) =>
-        logger.warn(
-          { err, key: txOutcome.value },
-          "Failed to delete cleared product image from R2"
-        )
+    const addonsByProduct = new Map<number, MenuProductAddonDto[]>();
+    for (const row of productAddons) {
+      const list = addonsByProduct.get(row.productId) ?? [];
+      list.push(toMenuProductAddon(row));
+      addonsByProduct.set(row.productId, list);
+    }
+
+    const relatedByProduct = new Map<number, MenuProductRelatedDto[]>();
+    for (const row of productRelated) {
+      const list = relatedByProduct.get(row.productId) ?? [];
+      list.push(toMenuProductRelated(row));
+      relatedByProduct.set(row.productId, list);
+    }
+
+    return products.map((row) =>
+      toMenuProduct(row, {
+        prices: pricesByProduct.get(row.id) ?? [],
+        addons: addonsByProduct.get(row.id) ?? [],
+        related: relatedByProduct.get(row.id) ?? [],
+      })
+    );
+  }
+
+  static async loadOne(
+    row: MenuProduct,
+    executor: DbExecutor = db
+  ): Promise<MenuProductDto> {
+    const [prices, addons, related] = await Promise.all([
+      MenuProductPriceRepository.listByProduct(row.id, executor),
+      MenuProductAddonRepository.listByProduct(row.id, executor),
+      MenuProductRelatedRepository.listByProduct(row.id, executor),
+    ]);
+
+    return toMenuProduct(row, {
+      prices: prices.map(toMenuProductPrice),
+      addons: addons.map(toMenuProductAddon),
+      related: related.map(toMenuProductRelated),
+    });
+  }
+
+  static async loadExistingMap(
+    clientId: string,
+    targetIds: readonly number[],
+    tx: DbExecutor
+  ): Promise<Map<number, MenuProduct>> {
+    const map = new Map<number, MenuProduct>();
+    if (targetIds.length === 1) {
+      const row = await MenuProductRepository.getById(
+        clientId,
+        targetIds[0],
+        tx
       );
+      if (row) map.set(row.id, row);
+      return map;
+    }
+
+    const rows = await MenuProductRepository.listByConfig(clientId, tx);
+    for (const row of rows) {
+      map.set(row.id, row);
+    }
+    return map;
+  }
+}
+
+class ProductValidator {
+  private readonly clientId: string;
+  private readonly tx: DbExecutor;
+
+  constructor(clientId: string, tx: DbExecutor) {
+    this.clientId = clientId;
+    this.tx = tx;
+  }
+
+  async ensureMenuExists(): Promise<Result<void>> {
+    const exists = await MenuConfigRepository.exists(this.clientId, this.tx);
+    if (!exists) {
+      return Result.fail(
+        MenuProductErrors.MenuNotFound,
+        `menu config not found for clientId=${this.clientId}`
+      );
+    }
+    return Result.ok();
+  }
+
+  async ensureCategoryExists(categoryId: number | null): Promise<Result<void>> {
+    if (categoryId === null) return Result.ok();
+
+    const category = await MenuCategoryRepository.getById(
+      this.clientId,
+      categoryId,
+      this.tx
+    );
+    if (!category) {
+      return Result.fail(
+        MenuProductErrors.CategoryNotFound,
+        `category ${categoryId} not found for clientId=${this.clientId}`
+      );
+    }
+    return Result.ok();
+  }
+
+  async verifyReferences(refs: {
+    readonly categoryIds: readonly (number | null)[];
+    readonly addonIds: readonly number[];
+    readonly relatedIds: readonly number[];
+  }): Promise<Result<void>> {
+    const uniqueCategoryIds = [
+      ...new Set(refs.categoryIds.filter((id): id is number => id !== null)),
+    ];
+    if (uniqueCategoryIds.length === 1) {
+      const check = await this.ensureCategoryExists(uniqueCategoryIds[0]);
+      if (!check.isSuccess) return check;
+    } else if (uniqueCategoryIds.length > 1) {
+      const categories = await MenuCategoryRepository.listByConfig(
+        this.clientId,
+        this.tx
+      );
+      const validIds = new Set(categories.map((row) => row.id));
+      for (const catId of uniqueCategoryIds) {
+        if (!validIds.has(catId)) {
+          return Result.fail(
+            MenuProductErrors.CategoryNotFound,
+            `category ${catId} not found for clientId=${this.clientId}`
+          );
+        }
+      }
+    }
+
+    const uniqueAddonIds = [...new Set(refs.addonIds)];
+    if (uniqueAddonIds.length > 0) {
+      const addons = await MenuAddonRepository.listByConfig(
+        this.clientId,
+        this.tx
+      );
+      const validIds = new Set(addons.map((row) => row.id));
+      for (const addonId of uniqueAddonIds) {
+        if (!validIds.has(addonId)) {
+          return Result.fail(
+            MenuProductErrors.AddonNotFound,
+            `addon ${addonId} not found for clientId=${this.clientId}`
+          );
+        }
+      }
+    }
+
+    const uniqueRelatedIds = [...new Set(refs.relatedIds)];
+    if (uniqueRelatedIds.length > 0) {
+      const allExist = await MenuProductRepository.existByIds(
+        this.clientId,
+        uniqueRelatedIds,
+        this.tx
+      );
+      if (!allExist) {
+        return Result.fail(
+          MenuProductErrors.RelatedProductNotFound,
+          `one or more related products not found for clientId=${this.clientId}`
+        );
+      }
     }
 
     return Result.ok();
+  }
+
+  static verifyUpdateTargets(
+    clientId: string,
+    items: readonly UpdateMenuProductItemInput[],
+    existingById: ReadonlyMap<number, MenuProduct>
+  ): Result<void> {
+    for (const item of items) {
+      if (!existingById.has(item.id)) {
+        return Result.fail(
+          MenuProductErrors.ProductNotFound,
+          `product ${item.id} not found for clientId=${clientId}`
+        );
+      }
+      if (item.related !== undefined && item.related.includes(item.id)) {
+        return Result.fail(
+          MenuProductErrors.CannotRelateSelf,
+          `product ${item.id} cannot relate to itself`
+        );
+      }
+    }
+    return Result.ok();
+  }
+
+  static isExactPermutation(
+    submittedIds: readonly number[],
+    existingIds: readonly number[]
+  ): boolean {
+    if (submittedIds.length !== existingIds.length) return false;
+
+    const existing = new Set(existingIds);
+    if (existing.size !== existingIds.length) return false;
+
+    const seen = new Set<number>();
+    for (const id of submittedIds) {
+      if (!existing.has(id) || seen.has(id)) return false;
+      seen.add(id);
+    }
+    return true;
+  }
+}
+
+class ProductWriteSession {
+  private readonly clientId: string;
+  private readonly tx: DbExecutor;
+  private readonly nextSortByCategory = new Map<number | null, number>();
+  private dirty = false;
+
+  constructor(clientId: string, tx: DbExecutor) {
+    this.clientId = clientId;
+    this.tx = tx;
+  }
+
+  async allocateSortOrder(categoryId: number | null): Promise<number> {
+    let next = this.nextSortByCategory.get(categoryId);
+    if (next === undefined) {
+      next = await MenuProductRepository.nextSortOrder(
+        this.clientId,
+        categoryId,
+        this.tx
+      );
+    }
+    this.nextSortByCategory.set(categoryId, next + 1);
+    return next;
+  }
+
+  async updateProductRow(
+    current: MenuProduct,
+    item: UpdateMenuProductItemInput
+  ): Promise<Result<MenuProduct>> {
+    const patch: UpdateMenuProductPatch = {};
+
+    if (
+      item.categoryId !== undefined &&
+      item.categoryId !== current.categoryId
+    ) {
+      patch.categoryId = item.categoryId;
+      patch.sortOrder = await this.allocateSortOrder(item.categoryId);
+    }
+    if (item.nameEn !== undefined && item.nameEn !== current.nameEn) {
+      patch.nameEn = item.nameEn;
+    }
+    if (item.nameAr !== undefined && item.nameAr !== current.nameAr) {
+      patch.nameAr = item.nameAr;
+    }
+    if (
+      item.descriptionEn !== undefined &&
+      item.descriptionEn !== current.descriptionEn
+    ) {
+      patch.descriptionEn = item.descriptionEn;
+    }
+    if (
+      item.descriptionAr !== undefined &&
+      item.descriptionAr !== current.descriptionAr
+    ) {
+      patch.descriptionAr = item.descriptionAr;
+    }
+    if (
+      item.isAvailable !== undefined &&
+      item.isAvailable !== current.isAvailable
+    ) {
+      patch.isAvailable = item.isAvailable;
+    }
+    if (item.badge !== undefined && item.badge !== current.badge) {
+      patch.badge = item.badge;
+    }
+
+    if (Object.keys(patch).length === 0) {
+      return Result.ok(current);
+    }
+
+    const updated = await MenuProductRepository.update(
+      this.clientId,
+      current.id,
+      patch,
+      this.tx
+    );
+    if (!updated) {
+      return Result.fail(
+        MenuProductErrors.ProductNotFound,
+        `product ${current.id} vanished before update for clientId=${this.clientId}`
+      );
+    }
+
+    this.dirty = true;
+    return Result.ok(updated);
+  }
+
+  async syncPrices(
+    productId: number,
+    nextPrices?: readonly SyncMenuProductPriceInput[]
+  ): Promise<Result<MenuProductPrice[]>> {
+    const current = await MenuProductPriceRepository.listByProduct(
+      productId,
+      this.tx
+    );
+    if (nextPrices === undefined) {
+      return Result.ok(current);
+    }
+
+    const currentById = new Map(current.map((row) => [row.id, row]));
+    for (const item of nextPrices) {
+      if (item.id !== undefined && !currentById.has(item.id)) {
+        return Result.fail(
+          MenuProductErrors.PriceNotFound,
+          `price ${item.id} not found for productId=${productId}`
+        );
+      }
+    }
+
+    const keptIds = new Set(
+      nextPrices
+        .map((item) => item.id)
+        .filter((id): id is number => id !== undefined)
+    );
+    const toDeleteIds = current
+      .filter((row) => !keptIds.has(row.id))
+      .map((row) => row.id);
+    const toUpdate: UpdateMenuProductPriceEntry[] = [];
+    const toInsert: InsertMenuProductPriceValues[] = [];
+
+    nextPrices.forEach((item, sortOrder) => {
+      if (item.id !== undefined) {
+        const prev = currentById.get(item.id)!;
+        const patch: UpdateMenuProductPricePatch = {};
+        if (item.nameEn !== prev.nameEn) patch.nameEn = item.nameEn;
+        if (item.nameAr !== prev.nameAr) patch.nameAr = item.nameAr;
+        if (item.price !== prev.price) patch.price = item.price;
+        if (item.discount !== prev.discount) patch.discount = item.discount;
+        if (sortOrder !== prev.sortOrder) patch.sortOrder = sortOrder;
+        if (Object.keys(patch).length > 0) {
+          toUpdate.push({ id: item.id, patch });
+        }
+      } else {
+        toInsert.push({
+          productId,
+          nameEn: item.nameEn,
+          nameAr: item.nameAr,
+          price: item.price,
+          discount: item.discount,
+          sortOrder,
+        });
+      }
+    });
+
+    if (
+      toDeleteIds.length === 0 &&
+      toUpdate.length === 0 &&
+      toInsert.length === 0
+    ) {
+      return Result.ok(current);
+    }
+
+    if (toDeleteIds.length > 0) {
+      await MenuProductPriceRepository.deleteMany(
+        productId,
+        toDeleteIds,
+        this.tx
+      );
+    }
+    if (toUpdate.length > 0) {
+      await MenuProductPriceRepository.updateMany(productId, toUpdate, this.tx);
+    }
+    if (toInsert.length > 0) {
+      await MenuProductPriceRepository.insertMany(toInsert, this.tx);
+    }
+
+    this.dirty = true;
+    return Result.ok(
+      await MenuProductPriceRepository.listByProduct(productId, this.tx)
+    );
+  }
+
+  async syncAddons(
+    productId: number,
+    nextAddons?: readonly MenuProductAddonInput[]
+  ): Promise<MenuProductAddon[]> {
+    const current = await MenuProductAddonRepository.listByProduct(
+      productId,
+      this.tx
+    );
+    if (nextAddons === undefined) {
+      return current;
+    }
+
+    const currentByAddonId = new Map(current.map((row) => [row.addonId, row]));
+    const nextIds = new Set(nextAddons.map((item) => item.addonId));
+    const toDeleteIds = current
+      .filter((row) => !nextIds.has(row.addonId))
+      .map((row) => row.addonId);
+    const toUpdate: UpdateMenuProductAddonEntry[] = [];
+    const toInsert: InsertMenuProductAddonValues[] = [];
+
+    nextAddons.forEach((item, sortOrder) => {
+      const prev = currentByAddonId.get(item.addonId);
+      if (prev) {
+        const patch: UpdateMenuProductAddonPatch = {};
+        if (item.isBaristaWay !== prev.isBaristaWay) {
+          patch.isBaristaWay = item.isBaristaWay;
+        }
+        if (sortOrder !== prev.sortOrder) patch.sortOrder = sortOrder;
+        if (Object.keys(patch).length > 0) {
+          toUpdate.push({ addonId: item.addonId, patch });
+        }
+      } else {
+        toInsert.push({
+          productId,
+          addonId: item.addonId,
+          isBaristaWay: item.isBaristaWay,
+          sortOrder,
+        });
+      }
+    });
+
+    if (
+      toDeleteIds.length === 0 &&
+      toUpdate.length === 0 &&
+      toInsert.length === 0
+    ) {
+      return current;
+    }
+
+    if (toDeleteIds.length > 0) {
+      await MenuProductAddonRepository.deleteMany(
+        productId,
+        toDeleteIds,
+        this.tx
+      );
+    }
+    if (toUpdate.length > 0) {
+      await MenuProductAddonRepository.updateMany(productId, toUpdate, this.tx);
+    }
+    if (toInsert.length > 0) {
+      await MenuProductAddonRepository.insertMany(toInsert, this.tx);
+    }
+
+    this.dirty = true;
+    return MenuProductAddonRepository.listByProduct(productId, this.tx);
+  }
+
+  async syncRelated(
+    productId: number,
+    nextRelatedIds?: readonly number[]
+  ): Promise<MenuProductRelated[]> {
+    const current = await MenuProductRelatedRepository.listByProduct(
+      productId,
+      this.tx
+    );
+    if (nextRelatedIds === undefined) {
+      return current;
+    }
+
+    const currentByTargetId = new Map(
+      current.map((row) => [row.relatedProductId, row])
+    );
+    const nextSet = new Set(nextRelatedIds);
+    const toDeleteIds = current
+      .filter((row) => !nextSet.has(row.relatedProductId))
+      .map((row) => row.relatedProductId);
+    const toUpdate: UpdateMenuProductRelatedEntry[] = [];
+    const toInsert: InsertMenuProductRelatedValues[] = [];
+
+    nextRelatedIds.forEach((relatedProductId, sortOrder) => {
+      const prev = currentByTargetId.get(relatedProductId);
+      if (prev) {
+        if (sortOrder !== prev.sortOrder) {
+          toUpdate.push({ relatedProductId, patch: { sortOrder } });
+        }
+      } else {
+        toInsert.push({ productId, relatedProductId, sortOrder });
+      }
+    });
+
+    if (
+      toDeleteIds.length === 0 &&
+      toUpdate.length === 0 &&
+      toInsert.length === 0
+    ) {
+      return current;
+    }
+
+    if (toDeleteIds.length > 0) {
+      await MenuProductRelatedRepository.deleteMany(
+        productId,
+        toDeleteIds,
+        this.tx
+      );
+    }
+    if (toUpdate.length > 0) {
+      await MenuProductRelatedRepository.updateMany(
+        productId,
+        toUpdate,
+        this.tx
+      );
+    }
+    if (toInsert.length > 0) {
+      await MenuProductRelatedRepository.insertMany(toInsert, this.tx);
+    }
+
+    this.dirty = true;
+    return MenuProductRelatedRepository.listByProduct(productId, this.tx);
+  }
+
+  async touchIfDirty(): Promise<void> {
+    if (this.dirty) {
+      await MenuConfigRepository.touch(this.clientId, this.tx);
+    }
+  }
+}
+
+class ProductImageStorage {
+  private static readonly PNG_MAGIC = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  ]);
+  private static readonly GIF87A_MAGIC = Buffer.from("GIF87a");
+  private static readonly GIF89A_MAGIC = Buffer.from("GIF89a");
+  private static readonly RIFF_MAGIC = Buffer.from("RIFF");
+  private static readonly WEBP_MAGIC = Buffer.from("WEBP");
+  private static readonly FTYP_MAGIC = Buffer.from("ftyp");
+
+  static async verifyFile(
+    file: File
+  ): Promise<Result<{ buffer: Buffer; ext: string; contentType: string }>> {
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const detected = ProductImageStorage.detectFormat(buffer);
+    const declaredMime =
+      file.type.toLowerCase() === "image/jpg"
+        ? "image/jpeg"
+        : file.type.toLowerCase();
+
+    if (!detected || detected.contentType !== declaredMime) {
+      return Result.fail(
+        MenuProductFieldErrors.ImageInvalidType,
+        "invalid image content or MIME mismatch"
+      );
+    }
+
+    return Result.ok({ buffer, ...detected });
+  }
+
+  static async upload(
+    clientId: string,
+    productId: number,
+    verified: { buffer: Buffer; ext: string; contentType: string }
+  ): Promise<UploadedObject> {
+    const shortId = randomUUID().slice(0, 8);
+    const key = `${clientId}/products/${productId}-${shortId}.${verified.ext}`;
+    return uploadObject({
+      key,
+      body: verified.buffer,
+      contentType: verified.contentType,
+      cacheControl: "public, max-age=31536000, immutable",
+    });
+  }
+
+  static async rollbackObject(key: string): Promise<void> {
+    await deleteObject(key).catch(() => {});
+  }
+
+  static async deleteAfterCommit(images: readonly string[]): Promise<void> {
+    const keys = images
+      .filter((img) => img !== "")
+      .map((img) => extractKeyFromPublicUrl(img))
+      .filter((key): key is string => key !== null);
+
+    if (keys.length === 0) return;
+
+    if (keys.length === 1) {
+      await deleteObject(keys[0]).catch((err) =>
+        logger.warn({ err, key: keys[0] }, "Failed to delete product R2 image")
+      );
+      return;
+    }
+
+    await deleteObjects(keys).catch((err) =>
+      logger.warn({ err, keys }, "Failed to bulk-delete product R2 images")
+    );
+  }
+
+  private static detectFormat(
+    buf: Buffer
+  ): { ext: string; contentType: string } | null {
+    if (
+      buf.length >= 3 &&
+      buf[0] === 0xff &&
+      buf[1] === 0xd8 &&
+      buf[2] === 0xff
+    ) {
+      return { ext: "jpg", contentType: "image/jpeg" };
+    }
+
+    if (
+      buf.length >= 8 &&
+      buf.subarray(0, 8).equals(ProductImageStorage.PNG_MAGIC)
+    ) {
+      return { ext: "png", contentType: "image/png" };
+    }
+
+    if (
+      buf.length >= 6 &&
+      (buf.subarray(0, 6).equals(ProductImageStorage.GIF87A_MAGIC) ||
+        buf.subarray(0, 6).equals(ProductImageStorage.GIF89A_MAGIC))
+    ) {
+      return { ext: "gif", contentType: "image/gif" };
+    }
+
+    if (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).equals(ProductImageStorage.RIFF_MAGIC) &&
+      buf.subarray(8, 12).equals(ProductImageStorage.WEBP_MAGIC)
+    ) {
+      return { ext: "webp", contentType: "image/webp" };
+    }
+
+    if (
+      buf.length >= 12 &&
+      buf.subarray(4, 8).equals(ProductImageStorage.FTYP_MAGIC)
+    ) {
+      const rawSize = buf.readUInt32BE(0);
+      const boxEnd = Math.min(buf.length, rawSize >= 12 ? rawSize : buf.length);
+      const major = buf.subarray(8, 12).toString("ascii");
+      if (major === "avif" || major === "avis") {
+        return { ext: "avif", contentType: "image/avif" };
+      }
+      for (let offset = 16; offset + 4 <= boxEnd; offset += 4) {
+        const brand = buf.subarray(offset, offset + 4).toString("ascii");
+        if (brand === "avif" || brand === "avis") {
+          return { ext: "avif", contentType: "image/avif" };
+        }
+      }
+    }
+
+    return null;
   }
 }
