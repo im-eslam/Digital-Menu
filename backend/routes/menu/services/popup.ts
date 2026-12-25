@@ -136,7 +136,7 @@ export class MenuPopupService {
 
     if (!deletedImage.isSuccess) return deletedImage;
 
-    await PopupImages.deleteUrl(deletedImage.value);
+    await PopupImages.delete(deletedImage.value);
     return Result.ok();
   }
 
@@ -152,66 +152,38 @@ export class MenuPopupService {
       );
     }
 
-    const uploaded = await PopupImages.upload(clientId, file);
-
-    let txOutcome: Result<{ dto: MenuPopupDto; oldImage: string | null }>;
-    try {
-      txOutcome = await db.transaction(
-        async (
-          tx
-        ): Promise<Result<{ dto: MenuPopupDto; oldImage: string | null }>> => {
-          const stillHasConfig = await MenuConfigRepository.exists(
-            clientId,
-            tx
+    return PopupImages.replace(clientId, file, (imageUrl) =>
+      db.transaction(async (tx) => {
+        const stillHasConfig = await MenuConfigRepository.exists(clientId, tx);
+        if (!stillHasConfig) {
+          return Result.fail(
+            MenuPopupErrors.MenuNotFound,
+            `menu config vanished before popup image update for clientId=${clientId}`
           );
-          if (!stillHasConfig) {
-            return Result.fail(
-              MenuPopupErrors.MenuNotFound,
-              `menu config vanished before popup image update for clientId=${clientId}`
-            );
-          }
-
-          const current = await MenuPopupRepository.getByConfig(clientId, tx);
-          const saved = current
-            ? await MenuPopupRepository.update(
-                clientId,
-                { image: uploaded.url },
-                tx
-              )
-            : await MenuPopupRepository.insert(
-                { configId: clientId, image: uploaded.url },
-                tx
-              );
-
-          if (!saved) {
-            return Result.fail(
-              MenuPopupErrors.MenuNotFound,
-              `popup vanished during image update for clientId=${clientId}`
-            );
-          }
-
-          await MenuConfigRepository.touch(clientId, tx);
-          return Result.ok({
-            dto: toMenuPopup(saved),
-            oldImage: current?.image ?? null,
-          });
         }
-      );
-    } catch (error) {
-      await PopupImages.deleteKey(uploaded.key);
-      throw error;
-    }
 
-    if (!txOutcome.isSuccess) {
-      await PopupImages.deleteKey(uploaded.key);
-      return txOutcome;
-    }
+        const current = await MenuPopupRepository.getByConfig(clientId, tx);
+        const saved = current
+          ? await MenuPopupRepository.update(clientId, { image: imageUrl }, tx)
+          : await MenuPopupRepository.insert(
+              { configId: clientId, image: imageUrl },
+              tx
+            );
 
-    if (txOutcome.value.oldImage && txOutcome.value.oldImage !== uploaded.url) {
-      await PopupImages.deleteUrl(txOutcome.value.oldImage);
-    }
+        if (!saved) {
+          return Result.fail(
+            MenuPopupErrors.MenuNotFound,
+            `popup vanished during image update for clientId=${clientId}`
+          );
+        }
 
-    return Result.ok(txOutcome.value.dto);
+        await MenuConfigRepository.touch(clientId, tx);
+        return Result.ok({
+          value: toMenuPopup(saved),
+          previousUrl: current?.image ?? null,
+        });
+      })
+    );
   }
 
   static async deleteImage(clientId: string): Promise<Result<void>> {
@@ -242,7 +214,7 @@ export class MenuPopupService {
 
     if (!deletedImage.isSuccess) return deletedImage;
 
-    await PopupImages.deleteUrl(deletedImage.value);
+    await PopupImages.delete(deletedImage.value);
     return Result.ok();
   }
 }
@@ -262,14 +234,42 @@ class PopupImages {
     });
   }
 
-  static async deleteUrl(imageUrl: string | null): Promise<void> {
+  static async replace<T>(
+    clientId: string,
+    file: File,
+    persistUrl: (
+      url: string
+    ) => Promise<Result<{ value: T; previousUrl: string | null }>>
+  ): Promise<Result<T>> {
+    const uploaded = await PopupImages.upload(clientId, file);
+
+    let persisted: Result<{ value: T; previousUrl: string | null }>;
+    try {
+      persisted = await persistUrl(uploaded.url);
+    } catch (error) {
+      await deleteObject(uploaded.key).catch(() => {});
+      throw error;
+    }
+
+    if (!persisted.isSuccess) {
+      await deleteObject(uploaded.key).catch(() => {});
+      return persisted;
+    }
+
+    if (
+      persisted.value.previousUrl &&
+      persisted.value.previousUrl !== uploaded.url
+    ) {
+      await PopupImages.delete(persisted.value.previousUrl);
+    }
+
+    return Result.ok(persisted.value.value);
+  }
+
+  static async delete(imageUrl: string | null): Promise<void> {
     if (!imageUrl) return;
     const key = extractKeyFromPublicUrl(imageUrl);
     if (!key) return;
-    await deleteObject(key).catch(() => {});
-  }
-
-  static async deleteKey(key: string): Promise<void> {
     await deleteObject(key).catch(() => {});
   }
 }

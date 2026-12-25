@@ -157,11 +157,34 @@ export class MenuProductService {
       );
       if (!relatedCheck.isSuccess) return relatedCheck;
 
-      const productValues = await ProductRecords.buildInsertValues(
-        clientId,
-        input.items,
-        tx
-      );
+      const nextSortByCategory = new Map<number | null, number>();
+      const productValues: InsertMenuProductValues[] = [];
+
+      for (const item of input.items) {
+        let sortOrder = nextSortByCategory.get(item.categoryId);
+        if (sortOrder === undefined) {
+          sortOrder = await MenuProductRepository.nextSortOrder(
+            clientId,
+            item.categoryId,
+            tx
+          );
+        }
+        nextSortByCategory.set(item.categoryId, sortOrder + 1);
+
+        productValues.push({
+          configId: clientId,
+          categoryId: item.categoryId,
+          nameEn: item.nameEn,
+          nameAr: item.nameAr,
+          descriptionEn: item.descriptionEn,
+          descriptionAr: item.descriptionAr,
+          image: "",
+          isAvailable: item.isAvailable,
+          badge: item.badge,
+          sortOrder,
+        });
+      }
+
       const createdProducts = await MenuProductRepository.insertMany(
         productValues,
         tx
@@ -207,11 +230,19 @@ export class MenuProductService {
     input: UpdateManyMenuProductsInput
   ): Promise<Result<MenuProductDto[]>> {
     return db.transaction(async (tx) => {
-      const existingById = await ProductRecords.loadByIds(
-        clientId,
-        input.items.map((item) => item.id),
-        tx
-      );
+      const existingById = new Map<number, MenuProduct>();
+      if (input.items.length === 1) {
+        const row = await MenuProductRepository.getById(
+          clientId,
+          input.items[0].id,
+          tx
+        );
+        if (row) existingById.set(row.id, row);
+      } else {
+        const rows = await MenuProductRepository.listByConfig(clientId, tx);
+        for (const row of rows) existingById.set(row.id, row);
+      }
+
       const validator = new ProductValidator(clientId, tx);
 
       const existenceCheck = validator.validateProductsExist(
@@ -254,13 +285,51 @@ export class MenuProductService {
 
       for (const item of input.items) {
         const current = existingById.get(item.id)!;
-        const patch = await ProductRecords.buildScalarPatch(
-          clientId,
-          current,
-          item,
-          nextSortByCategory,
-          tx
-        );
+        const patch: UpdateMenuProductPatch = {};
+
+        if (
+          item.categoryId !== undefined &&
+          item.categoryId !== current.categoryId
+        ) {
+          let nextSort = nextSortByCategory.get(item.categoryId);
+          if (nextSort === undefined) {
+            nextSort = await MenuProductRepository.nextSortOrder(
+              clientId,
+              item.categoryId,
+              tx
+            );
+          }
+          nextSortByCategory.set(item.categoryId, nextSort + 1);
+          patch.categoryId = item.categoryId;
+          patch.sortOrder = nextSort;
+        }
+        if (item.nameEn !== undefined && item.nameEn !== current.nameEn) {
+          patch.nameEn = item.nameEn;
+        }
+        if (item.nameAr !== undefined && item.nameAr !== current.nameAr) {
+          patch.nameAr = item.nameAr;
+        }
+        if (
+          item.descriptionEn !== undefined &&
+          item.descriptionEn !== current.descriptionEn
+        ) {
+          patch.descriptionEn = item.descriptionEn;
+        }
+        if (
+          item.descriptionAr !== undefined &&
+          item.descriptionAr !== current.descriptionAr
+        ) {
+          patch.descriptionAr = item.descriptionAr;
+        }
+        if (
+          item.isAvailable !== undefined &&
+          item.isAvailable !== current.isAvailable
+        ) {
+          patch.isAvailable = item.isAvailable;
+        }
+        if (item.badge !== undefined && item.badge !== current.badge) {
+          patch.badge = item.badge;
+        }
 
         let productRow = current;
         if (Object.keys(patch).length > 0) {
@@ -308,8 +377,8 @@ export class MenuProductService {
   }
 
   static async delete(clientId: string, id: number): Promise<Result<void>> {
-    const deletedImages = await db.transaction(
-      async (tx): Promise<Result<string[]>> => {
+    const deletedImage = await db.transaction(
+      async (tx): Promise<Result<string>> => {
         const current = await MenuProductRepository.getById(clientId, id, tx);
         if (!current) {
           return Result.fail(
@@ -320,13 +389,13 @@ export class MenuProductService {
 
         await MenuProductRepository.delete(clientId, id, tx);
         await MenuConfigRepository.touch(clientId, tx);
-        return Result.ok(current.image ? [current.image] : []);
+        return Result.ok(current.image);
       }
     );
 
-    if (!deletedImages.isSuccess) return deletedImages;
+    if (!deletedImage.isSuccess) return deletedImage;
 
-    await ProductImages.deleteUrls(deletedImages.value);
+    await ProductImages.delete(deletedImage.value);
     return Result.ok();
   }
 
@@ -361,7 +430,7 @@ export class MenuProductService {
 
     if (!deleted.isSuccess) return deleted;
 
-    await ProductImages.deleteUrls(deleted.value.images);
+    await ProductImages.deleteMany(deleted.value.images);
     return Result.ok({ deleted: deleted.value.deleted });
   }
 
@@ -423,63 +492,42 @@ export class MenuProductService {
       );
     }
 
-    const uploaded = await ProductImages.upload(clientId, id, file);
-
-    let txOutcome: Result<{ dto: MenuProductDto; oldImage: string }>;
-    try {
-      txOutcome = await db.transaction(
-        async (
-          tx
-        ): Promise<Result<{ dto: MenuProductDto; oldImage: string }>> => {
-          const current = await MenuProductRepository.getById(clientId, id, tx);
-          if (!current) {
-            return Result.fail(
-              MenuProductErrors.ProductNotFound,
-              `product ${id} vanished before image update for clientId=${clientId}`
-            );
-          }
-
-          const updated = await MenuProductRepository.update(
-            clientId,
-            id,
-            { image: uploaded.url },
-            tx
+    return ProductImages.replace(clientId, id, file, (imageUrl) =>
+      db.transaction(async (tx) => {
+        const current = await MenuProductRepository.getById(clientId, id, tx);
+        if (!current) {
+          return Result.fail(
+            MenuProductErrors.ProductNotFound,
+            `product ${id} vanished before image update for clientId=${clientId}`
           );
-          if (!updated) {
-            return Result.fail(
-              MenuProductErrors.ProductNotFound,
-              `product ${id} vanished during image update for clientId=${clientId}`
-            );
-          }
-
-          await MenuConfigRepository.touch(clientId, tx);
-          const dto = await ProductAssembler.loadFullProduct(updated, tx);
-          return Result.ok({ dto, oldImage: current.image });
         }
-      );
-    } catch (error) {
-      await ProductImages.deleteKey(uploaded.key);
-      throw error;
-    }
 
-    if (!txOutcome.isSuccess) {
-      await ProductImages.deleteKey(uploaded.key);
-      return txOutcome;
-    }
+        const updated = await MenuProductRepository.update(
+          clientId,
+          id,
+          { image: imageUrl },
+          tx
+        );
+        if (!updated) {
+          return Result.fail(
+            MenuProductErrors.ProductNotFound,
+            `product ${id} vanished during image update for clientId=${clientId}`
+          );
+        }
 
-    if (txOutcome.value.oldImage && txOutcome.value.oldImage !== uploaded.url) {
-      await ProductImages.deleteUrls([txOutcome.value.oldImage]);
-    }
-
-    return Result.ok(txOutcome.value.dto);
+        await MenuConfigRepository.touch(clientId, tx);
+        const dto = await ProductAssembler.loadFullProduct(updated, tx);
+        return Result.ok({ value: dto, previousUrl: current.image });
+      })
+    );
   }
 
   static async deleteImage(
     clientId: string,
     id: number
   ): Promise<Result<void>> {
-    const deletedImages = await db.transaction(
-      async (tx): Promise<Result<string[]>> => {
+    const deletedImage = await db.transaction(
+      async (tx): Promise<Result<string>> => {
         const current = await MenuProductRepository.getById(clientId, id, tx);
         if (!current) {
           return Result.fail(
@@ -489,130 +537,19 @@ export class MenuProductService {
         }
 
         if (current.image === "") {
-          return Result.ok([]);
+          return Result.ok("");
         }
 
         await MenuProductRepository.update(clientId, id, { image: "" }, tx);
         await MenuConfigRepository.touch(clientId, tx);
-        return Result.ok([current.image]);
+        return Result.ok(current.image);
       }
     );
 
-    if (!deletedImages.isSuccess) return deletedImages;
+    if (!deletedImage.isSuccess) return deletedImage;
 
-    await ProductImages.deleteUrls(deletedImages.value);
+    await ProductImages.delete(deletedImage.value);
     return Result.ok();
-  }
-}
-
-class ProductRecords {
-  static async loadByIds(
-    clientId: string,
-    ids: readonly number[],
-    tx: DbExecutor
-  ): Promise<Map<number, MenuProduct>> {
-    const map = new Map<number, MenuProduct>();
-    if (ids.length === 1) {
-      const row = await MenuProductRepository.getById(clientId, ids[0], tx);
-      if (row) map.set(row.id, row);
-      return map;
-    }
-
-    const rows = await MenuProductRepository.listByConfig(clientId, tx);
-    for (const row of rows) map.set(row.id, row);
-    return map;
-  }
-
-  static async buildInsertValues(
-    clientId: string,
-    items: readonly CreateMenuProductInput[],
-    tx: DbExecutor
-  ): Promise<InsertMenuProductValues[]> {
-    const nextSortByCategory = new Map<number | null, number>();
-    const values: InsertMenuProductValues[] = [];
-
-    for (const item of items) {
-      let sortOrder = nextSortByCategory.get(item.categoryId);
-      if (sortOrder === undefined) {
-        sortOrder = await MenuProductRepository.nextSortOrder(
-          clientId,
-          item.categoryId,
-          tx
-        );
-      }
-      nextSortByCategory.set(item.categoryId, sortOrder + 1);
-
-      values.push({
-        configId: clientId,
-        categoryId: item.categoryId,
-        nameEn: item.nameEn,
-        nameAr: item.nameAr,
-        descriptionEn: item.descriptionEn,
-        descriptionAr: item.descriptionAr,
-        image: "",
-        isAvailable: item.isAvailable,
-        badge: item.badge,
-        sortOrder,
-      });
-    }
-
-    return values;
-  }
-
-  static async buildScalarPatch(
-    clientId: string,
-    current: MenuProduct,
-    item: UpdateMenuProductItemInput,
-    nextSortByCategory: Map<number | null, number>,
-    tx: DbExecutor
-  ): Promise<UpdateMenuProductPatch> {
-    const patch: UpdateMenuProductPatch = {};
-
-    if (
-      item.categoryId !== undefined &&
-      item.categoryId !== current.categoryId
-    ) {
-      let nextSort = nextSortByCategory.get(item.categoryId);
-      if (nextSort === undefined) {
-        nextSort = await MenuProductRepository.nextSortOrder(
-          clientId,
-          item.categoryId,
-          tx
-        );
-      }
-      nextSortByCategory.set(item.categoryId, nextSort + 1);
-      patch.categoryId = item.categoryId;
-      patch.sortOrder = nextSort;
-    }
-    if (item.nameEn !== undefined && item.nameEn !== current.nameEn) {
-      patch.nameEn = item.nameEn;
-    }
-    if (item.nameAr !== undefined && item.nameAr !== current.nameAr) {
-      patch.nameAr = item.nameAr;
-    }
-    if (
-      item.descriptionEn !== undefined &&
-      item.descriptionEn !== current.descriptionEn
-    ) {
-      patch.descriptionEn = item.descriptionEn;
-    }
-    if (
-      item.descriptionAr !== undefined &&
-      item.descriptionAr !== current.descriptionAr
-    ) {
-      patch.descriptionAr = item.descriptionAr;
-    }
-    if (
-      item.isAvailable !== undefined &&
-      item.isAvailable !== current.isAvailable
-    ) {
-      patch.isAvailable = item.isAvailable;
-    }
-    if (item.badge !== undefined && item.badge !== current.badge) {
-      patch.badge = item.badge;
-    }
-
-    return patch;
   }
 }
 
@@ -635,7 +572,47 @@ class ProductImages {
     });
   }
 
-  static async deleteUrls(imageUrls: readonly string[]): Promise<void> {
+  static async replace<T>(
+    clientId: string,
+    productId: number,
+    file: File,
+    persistUrl: (
+      url: string
+    ) => Promise<Result<{ value: T; previousUrl: string }>>
+  ): Promise<Result<T>> {
+    const uploaded = await ProductImages.upload(clientId, productId, file);
+
+    let persisted: Result<{ value: T; previousUrl: string }>;
+    try {
+      persisted = await persistUrl(uploaded.url);
+    } catch (error) {
+      await deleteObject(uploaded.key).catch(() => {});
+      throw error;
+    }
+
+    if (!persisted.isSuccess) {
+      await deleteObject(uploaded.key).catch(() => {});
+      return persisted;
+    }
+
+    if (
+      persisted.value.previousUrl &&
+      persisted.value.previousUrl !== uploaded.url
+    ) {
+      await ProductImages.delete(persisted.value.previousUrl);
+    }
+
+    return Result.ok(persisted.value.value);
+  }
+
+  static async delete(imageUrl: string): Promise<void> {
+    if (!imageUrl) return;
+    const key = extractKeyFromPublicUrl(imageUrl);
+    if (!key) return;
+    await deleteObject(key).catch(() => {});
+  }
+
+  static async deleteMany(imageUrls: readonly string[]): Promise<void> {
     const keys = imageUrls
       .filter((url) => url !== "")
       .map((url) => extractKeyFromPublicUrl(url))
@@ -643,10 +620,6 @@ class ProductImages {
 
     if (keys.length === 0) return;
     await deleteObjects(keys).catch(() => {});
-  }
-
-  static async deleteKey(key: string): Promise<void> {
-    await deleteObject(key).catch(() => {});
   }
 }
 
