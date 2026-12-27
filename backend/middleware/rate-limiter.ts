@@ -35,12 +35,12 @@ export function rateLimit(options: {
     ...options,
     standardHeaders: "draft-7",
     keyGenerator: clientIp,
-    handler: (c) =>
+    handler: async (c, _next, limiterOptions) =>
       handleResult(
         c,
         Result.fail(
           GLOBAL_ERRORS.TooManyRequests,
-          `rate limit hit by ${clientIp(c)}`
+          `rate limit hit by ${await limiterOptions.keyGenerator(c)}`
         )
       ),
   });
