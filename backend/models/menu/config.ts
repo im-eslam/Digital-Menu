@@ -3,7 +3,7 @@ import { check, pgTable, timestamp, varchar } from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS, clients } from "../clients/clients.ts";
 
 export const MENU_CONFIG_LIMITS = {
-  currency: { min: 1, max: 10 },
+  currency: { min: 3, max: 3, pattern: /^[A-Z]{3}$/ },
 } as const;
 
 export const menuConfig = pgTable(
@@ -24,8 +24,12 @@ export const menuConfig = pgTable(
   },
   (t) => [
     check(
-      "ck_menu_config_currency_nonempty",
-      sql`length(trim(${t.currency})) > 0`
+      "ck_menu_config_currency_min_length",
+      sql`length(trim(${t.currency})) >= ${sql.raw(String(MENU_CONFIG_LIMITS.currency.min))}`
+    ),
+    check(
+      "ck_menu_config_currency_pattern",
+      sql`${t.currency} ~ '${sql.raw(MENU_CONFIG_LIMITS.currency.pattern.source)}'`
     ),
   ]
 );
