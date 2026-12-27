@@ -40,9 +40,13 @@ export const menuAddons = pgTable(
     isAvailable: boolean("is_available").notNull().default(true),
   },
   (t) => [
-    unique("uq_menu_addons_config_id").on(t.configId, t.id),
+    check(
+      "ck_menu_addons_name_min_length",
+      sql`length(trim(${t.nameEn})) >= ${sql.raw(String(MENU_ADDON_LIMITS.name.min))} AND length(trim(${t.nameAr})) >= ${sql.raw(String(MENU_ADDON_LIMITS.name.min))}`
+    ),
+    check("ck_menu_addons_price", sql`${t.price} >= 0`),
 
-    index("ix_menu_addons_config").on(t.configId, t.id),
+    unique("uq_menu_addons_config_id").on(t.configId, t.id),
 
     uniqueIndex("ix_menu_addons_name_en").on(
       t.configId,
@@ -53,12 +57,7 @@ export const menuAddons = pgTable(
       sql`lower(trim(${t.nameAr}))`
     ),
 
-    check(
-      "ck_menu_addons_name_min_length",
-      sql`length(trim(${t.nameEn})) >= ${sql.raw(String(MENU_ADDON_LIMITS.name.min))} AND length(trim(${t.nameAr})) >= ${sql.raw(String(MENU_ADDON_LIMITS.name.min))}`
-    ),
-
-    check("ck_menu_addons_price", sql`${t.price} >= 0`),
+    index("ix_menu_addons_config").on(t.configId, t.id),
   ]
 );
 

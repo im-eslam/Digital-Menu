@@ -37,9 +37,13 @@ export const menuCategories = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
-    unique("uq_menu_categories_config_id").on(t.configId, t.id),
+    check(
+      "ck_menu_categories_name_min_length",
+      sql`length(trim(${t.nameEn})) >= ${sql.raw(String(MENU_CATEGORY_LIMITS.name.min))} AND length(trim(${t.nameAr})) >= ${sql.raw(String(MENU_CATEGORY_LIMITS.name.min))}`
+    ),
+    check("ck_menu_categories_sort_order", sql`${t.sortOrder} >= 0`),
 
-    index("ix_menu_categories_config").on(t.configId, t.sortOrder, t.id),
+    unique("uq_menu_categories_config_id").on(t.configId, t.id),
 
     uniqueIndex("ix_menu_categories_name_en").on(
       t.configId,
@@ -50,12 +54,7 @@ export const menuCategories = pgTable(
       sql`lower(trim(${t.nameAr}))`
     ),
 
-    check(
-      "ck_menu_categories_name_min_length",
-      sql`length(trim(${t.nameEn})) >= ${sql.raw(String(MENU_CATEGORY_LIMITS.name.min))} AND length(trim(${t.nameAr})) >= ${sql.raw(String(MENU_CATEGORY_LIMITS.name.min))}`
-    ),
-
-    check("ck_menu_categories_sort_order", sql`${t.sortOrder} >= 0`),
+    index("ix_menu_categories_config").on(t.configId, t.sortOrder, t.id),
   ]
 );
 
