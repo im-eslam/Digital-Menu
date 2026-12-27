@@ -45,6 +45,7 @@ app.use(
 
 app.use("/api/:clientPath/admin/reviews", compress());
 app.use("/api/:clientPath/menu", compress());
+app.use("/api/:clientPath/admin/menu/products", compress());
 
 app.route("/api", DatabaseController.routes());
 app.route("/api", AuthController.routes());
