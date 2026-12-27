@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { except } from "hono/combine";
 import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { requestId } from "hono/request-id";
@@ -31,7 +32,16 @@ app.use(
   })
 );
 
-app.use("/api/*", limitBody(1 * 1024 * 1024));
+app.use(
+  "/api/*",
+  except(
+    [
+      "/api/:clientPath/admin/menu/products/:id/image",
+      "/api/:clientPath/admin/menu/popup/image",
+    ],
+    limitBody(1 * 1024 * 1024)
+  )
+);
 
 app.use("/api/:clientPath/admin/reviews", compress());
 app.use("/api/:clientPath/menu", compress());
