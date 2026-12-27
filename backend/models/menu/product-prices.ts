@@ -13,7 +13,7 @@ import { menuConfig } from "./config.ts";
 import { menuProducts } from "./products.ts";
 
 export const MENU_PRODUCT_PRICE_LIMITS = {
-  name: { min: 1, max: 60 },
+  name: { max: 60 },
 } as const;
 
 export const menuProductPrices = pgTable(
@@ -51,13 +51,8 @@ export const menuProductPrices = pgTable(
       .onUpdate("cascade"),
 
     check(
-      "ck_menu_product_prices_name_pair",
-      sql`(${t.nameEn} IS NULL) = (${t.nameAr} IS NULL)`
-    ),
-
-    check(
-      "ck_menu_product_prices_name_min_length",
-      sql`${t.nameEn} IS NULL OR (length(trim(${t.nameEn})) >= ${sql.raw(String(MENU_PRODUCT_PRICE_LIMITS.name.min))} AND length(trim(${t.nameAr})) >= ${sql.raw(String(MENU_PRODUCT_PRICE_LIMITS.name.min))})`
+      "ck_menu_product_prices_name",
+      sql`(${t.nameEn} IS NULL AND ${t.nameAr} IS NULL) OR (${t.nameEn} IS NOT NULL AND ${t.nameAr} IS NOT NULL AND length(trim(${t.nameEn})) > 0 AND length(trim(${t.nameAr})) > 0)`
     ),
 
     check("ck_menu_product_prices_price", sql`${t.price} >= 0`),
