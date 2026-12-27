@@ -8,7 +8,7 @@ import {
   uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
-import { CLIENT_LIMITS, clients } from "./clients/clients.ts";
+import { CLIENT_LIMITS, clients } from "./clients.ts";
 
 export const LANGUAGES = ["en", "ar"] as const;
 export type Language = (typeof LANGUAGES)[number];

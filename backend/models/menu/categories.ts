@@ -8,7 +8,7 @@ import {
   uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
-import { CLIENT_LIMITS } from "../clients/clients.ts";
+import { CLIENT_LIMITS } from "../clients.ts";
 import { menuConfig } from "./config.ts";
 
 export const MENU_CATEGORY_LIMITS = {
@@ -51,8 +51,8 @@ export const menuCategories = pgTable(
     ),
 
     check(
-      "ck_menu_categories_name_nonempty",
-      sql`length(trim(${t.nameEn})) > 0 AND length(trim(${t.nameAr})) > 0`
+      "ck_menu_categories_name_min_length",
+      sql`length(trim(${t.nameEn})) >= ${sql.raw(String(MENU_CATEGORY_LIMITS.name.min))} AND length(trim(${t.nameAr})) >= ${sql.raw(String(MENU_CATEGORY_LIMITS.name.min))}`
     ),
 
     check("ck_menu_categories_sort_order", sql`${t.sortOrder} >= 0`),

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Outcome } from "../common/returns.ts";
 import { db } from "../lib/db.ts";
 import { hashPassword } from "../lib/password.ts";
-import type { Client } from "../models/clients/clients.ts";
+import type { Client } from "../models/clients.ts";
 import {
   ALL_USER_PERMISSIONS,
   LANGUAGES,

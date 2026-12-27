@@ -7,7 +7,7 @@ import {
   timestamp,
   varchar,
 } from "drizzle-orm/pg-core";
-import { CLIENT_LIMITS, clients } from "./clients/clients.ts";
+import { CLIENT_LIMITS, clients } from "./clients.ts";
 
 export const REVIEW_LIMITS = {
   message: { min: 3, max: 1000 },
