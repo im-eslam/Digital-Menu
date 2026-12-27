@@ -4,6 +4,7 @@ import {
   index,
   integer,
   pgTable,
+  unique,
   uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
@@ -36,6 +37,8 @@ export const menuCategories = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
+    unique("uq_menu_categories_config_id").on(t.configId, t.id),
+
     index("ix_menu_categories_config").on(t.configId, t.sortOrder, t.id),
 
     uniqueIndex("ix_menu_categories_name_en").on(

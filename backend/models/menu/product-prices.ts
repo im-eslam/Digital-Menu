@@ -1,12 +1,15 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  foreignKey,
   index,
   integer,
   pgTable,
   uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
+import { CLIENT_LIMITS } from "../clients.ts";
+import { menuConfig } from "./config.ts";
 import { menuProducts } from "./products.ts";
 
 export const MENU_PRODUCT_PRICE_LIMITS = {
@@ -18,12 +21,14 @@ export const menuProductPrices = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    productId: integer("product_id")
+    configId: varchar("config_id", { length: CLIENT_LIMITS.id.max })
       .notNull()
-      .references(() => menuProducts.id, {
+      .references(() => menuConfig.clientId, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),
+
+    productId: integer("product_id").notNull(),
 
     nameEn: varchar("name_en", { length: MENU_PRODUCT_PRICE_LIMITS.name.max }),
     nameAr: varchar("name_ar", { length: MENU_PRODUCT_PRICE_LIMITS.name.max }),
@@ -37,6 +42,16 @@ export const menuProductPrices = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
+    foreignKey({
+      columns: [t.configId, t.productId],
+      foreignColumns: [menuProducts.configId, menuProducts.id],
+      name: "fk_menu_product_prices_product",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+
+    index("ix_menu_product_prices_config").on(t.configId),
+
     index("ix_menu_product_prices_product").on(t.productId, t.sortOrder, t.id),
 
     uniqueIndex("ix_menu_product_prices_single_unlabeled")
