@@ -1,7 +1,18 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, varchar } from "drizzle-orm/pg-core";
+import {
+  check,
+  index,
+  integer,
+  pgTable,
+  unique,
+  varchar,
+} from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS } from "../clients.ts";
 import { menuConfig } from "./config.ts";
+
+export const MENU_PAIRING_LIMITS = {
+  name: { min: 1, max: 120 },
+} as const;
 
 export const menuPairings = pgTable(
   "menu_pairings",
@@ -15,6 +26,13 @@ export const menuPairings = pgTable(
         onUpdate: "cascade",
       }),
 
+    nameEn: varchar("name_en", {
+      length: MENU_PAIRING_LIMITS.name.max,
+    }).notNull(),
+    nameAr: varchar("name_ar", {
+      length: MENU_PAIRING_LIMITS.name.max,
+    }).notNull(),
+
     price: integer("price").notNull(),
     discount: integer("discount").notNull().default(0),
     final: integer("final")
@@ -24,7 +42,14 @@ export const menuPairings = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
+    unique("uq_menu_pairings_config_id").on(t.configId, t.id),
+
     index("ix_menu_pairings_config").on(t.configId, t.sortOrder, t.id),
+
+    check(
+      "ck_menu_pairings_name_nonempty",
+      sql`length(trim(${t.nameEn})) > 0 AND length(trim(${t.nameAr})) > 0`
+    ),
 
     check("ck_menu_pairings_price", sql`${t.price} >= 0`),
 

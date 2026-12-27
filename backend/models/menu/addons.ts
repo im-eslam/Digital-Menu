@@ -5,6 +5,7 @@ import {
   index,
   integer,
   pgTable,
+  unique,
   uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
@@ -39,6 +40,8 @@ export const menuAddons = pgTable(
     isAvailable: boolean("is_available").notNull().default(true),
   },
   (t) => [
+    unique("uq_menu_addons_config_id").on(t.configId, t.id),
+
     index("ix_menu_addons_config").on(t.configId, t.id),
 
     uniqueIndex("ix_menu_addons_name_en").on(

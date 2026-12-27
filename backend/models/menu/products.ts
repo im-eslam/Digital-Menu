@@ -5,6 +5,7 @@ import {
   index,
   integer,
   pgTable,
+  unique,
   varchar,
 } from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS } from "../clients.ts";
@@ -71,6 +72,8 @@ export const menuProducts = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
+    unique("uq_menu_products_config_id").on(t.configId, t.id),
+
     index("ix_menu_products_config").on(t.configId, t.sortOrder, t.id),
 
     index("ix_menu_products_config_category").on(

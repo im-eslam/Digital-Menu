@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  foreignKey,
   index,
   integer,
   pgTable,
@@ -23,16 +24,19 @@ export const menuSignatures = pgTable(
         onUpdate: "cascade",
       }),
 
-    productId: integer("product_id")
-      .notNull()
-      .references(() => menuProducts.id, {
-        onDelete: "cascade",
-        onUpdate: "cascade",
-      }),
+    productId: integer("product_id").notNull(),
 
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
+    foreignKey({
+      columns: [t.configId, t.productId],
+      foreignColumns: [menuProducts.configId, menuProducts.id],
+      name: "fk_menu_signatures_product",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+
     uniqueIndex("ix_menu_signatures_product").on(t.productId),
 
     index("ix_menu_signatures_config").on(t.configId, t.sortOrder, t.id),
