@@ -49,6 +49,7 @@ export const menuCategories = pgTable(
       t.configId,
       sql`lower(trim(${t.nameEn}))`
     ),
+    
     uniqueIndex("ix_menu_categories_name_ar").on(
       t.configId,
       sql`lower(trim(${t.nameAr}))`

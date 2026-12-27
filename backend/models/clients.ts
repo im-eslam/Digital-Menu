@@ -33,10 +33,12 @@ export const clients = pgTable(
       "ck_clients_id_pattern",
       sql`${t.id} ~ '${sql.raw(CLIENT_LIMITS.id.pattern.source)}'`
     ),
+
     check(
       "ck_clients_path_pattern",
       sql`${t.path} ~ '${sql.raw(CLIENT_LIMITS.path.pattern.source)}'`
     ),
+    
     check(
       "ck_clients_name_min_length",
       sql`length(trim(${t.name})) >= ${sql.raw(String(CLIENT_LIMITS.name.min))}`

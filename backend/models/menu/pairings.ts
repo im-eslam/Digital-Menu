@@ -47,8 +47,8 @@ export const menuPairings = pgTable(
     index("ix_menu_pairings_config").on(t.configId, t.sortOrder, t.id),
 
     check(
-      "ck_menu_pairings_name_nonempty",
-      sql`length(trim(${t.nameEn})) > 0 AND length(trim(${t.nameAr})) > 0`
+      "ck_menu_pairings_name_min_length",
+      sql`length(trim(${t.nameEn})) >= ${sql.raw(String(MENU_PAIRING_LIMITS.name.min))} AND length(trim(${t.nameAr})) >= ${sql.raw(String(MENU_PAIRING_LIMITS.name.min))}`
     ),
 
     check("ck_menu_pairings_price", sql`${t.price} >= 0`),

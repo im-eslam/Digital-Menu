@@ -13,7 +13,6 @@ import { menuCategories } from "./categories.ts";
 import { menuConfig } from "./config.ts";
 
 export const BADGES = ["new", "top"] as const;
-
 export type Badge = (typeof BADGES)[number];
 
 export const MENU_PRODUCT_LIMITS = {
@@ -72,6 +71,18 @@ export const menuProducts = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
+    check(
+      "ck_menu_products_name_min_length",
+      sql`length(trim(${t.nameEn})) >= ${sql.raw(String(MENU_PRODUCT_LIMITS.name.min))} AND length(trim(${t.nameAr})) >= ${sql.raw(String(MENU_PRODUCT_LIMITS.name.min))}`
+    ),
+
+    check(
+      "ck_menu_products_badge",
+      sql`${t.badge} IS NULL OR ${t.badge} IN (${sql.raw(BADGES.map((v) => `'${v}'`).join(", "))})`
+    ),
+
+    check("ck_menu_products_sort_order", sql`${t.sortOrder} >= 0`),
+
     unique("uq_menu_products_config_id").on(t.configId, t.id),
 
     index("ix_menu_products_config").on(t.configId, t.sortOrder, t.id),
@@ -84,18 +95,6 @@ export const menuProducts = pgTable(
     ),
 
     index("ix_menu_products_category").on(t.categoryId),
-
-    check(
-      "ck_menu_products_name_nonempty",
-      sql`length(trim(${t.nameEn})) > 0 AND length(trim(${t.nameAr})) > 0`
-    ),
-
-    check(
-      "ck_menu_products_badge",
-      sql`${t.badge} IS NULL OR ${t.badge} IN (${sql.raw(BADGES.map((v) => `'${v}'`).join(", "))})`
-    ),
-
-    check("ck_menu_products_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );
 

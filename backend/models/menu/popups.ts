@@ -11,8 +11,8 @@ import { CLIENT_LIMITS } from "../clients.ts";
 import { menuConfig } from "./config.ts";
 
 export const MENU_POPUP_LIMITS = {
-  image: { max: 500 },
-  targetUrl: { max: 500 },
+  image: { min: 1, max: 500 },
+  targetUrl: { min: 1, max: 500 },
 } as const;
 
 export const menuPopups = pgTable(
@@ -37,17 +37,17 @@ export const menuPopups = pgTable(
   (t) => [
     uniqueIndex("ix_menu_popups_config").on(t.configId),
 
+    check(
+      "ck_menu_popups_image_min_length",
+      sql`${t.image} IS NULL OR length(trim(${t.image})) >= ${sql.raw(String(MENU_POPUP_LIMITS.image.min))}`
+    ),
+
+    check(
+      "ck_menu_popups_target_url_min_length",
+      sql`${t.targetUrl} IS NULL OR length(trim(${t.targetUrl})) >= ${sql.raw(String(MENU_POPUP_LIMITS.targetUrl.min))}`
+    ),
+
     check("ck_menu_popups_delay", sql`${t.delaySeconds} >= 0`),
-
-    check(
-      "ck_menu_popups_image_nonempty",
-      sql`${t.image} IS NULL OR length(trim(${t.image})) > 0`
-    ),
-
-    check(
-      "ck_menu_popups_target_url_nonempty",
-      sql`${t.targetUrl} IS NULL OR length(trim(${t.targetUrl})) > 0`
-    ),
 
     check(
       "ck_menu_popups_enabled_requires_image",
