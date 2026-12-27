@@ -3,6 +3,12 @@ import { REVIEW_LIMITS } from "../../../models/reviews.ts";
 
 const PG_INT_MAX = 2_147_483_647;
 
+export const REVIEW_QUERY_LIMITS = {
+  search: { max: 120 },
+  bulkDelete: { maxIds: 100 },
+  paging: { defaultPerPage: 20, maxPerPage: 100, maxPage: 10_000 },
+} as const;
+
 const hasNoNullBytes = (value: string): boolean => !value.includes("\0");
 
 const positiveInt = (max: number) =>
@@ -33,7 +39,7 @@ export const reviewContactSchema = z
 export const reviewSearchSchema = z
   .string()
   .trim()
-  .max(REVIEW_LIMITS.search.max)
+  .max(REVIEW_QUERY_LIMITS.search.max)
   .refine(hasNoNullBytes);
 
 export const createReviewInputSchema = z
@@ -51,10 +57,10 @@ export const listReviewsQuerySchema = z.object({
   q: reviewSearchSchema
     .optional()
     .transform((value) => (value ? value : undefined)),
-  page: numericParam(REVIEW_LIMITS.paging.maxPage).optional().default(1),
-  perPage: numericParam(REVIEW_LIMITS.paging.maxPerPage)
+  page: numericParam(REVIEW_QUERY_LIMITS.paging.maxPage).optional().default(1),
+  perPage: numericParam(REVIEW_QUERY_LIMITS.paging.maxPerPage)
     .optional()
-    .default(REVIEW_LIMITS.paging.defaultPerPage),
+    .default(REVIEW_QUERY_LIMITS.paging.defaultPerPage),
 });
 
 export const deleteReviewsInputSchema = z
@@ -62,7 +68,7 @@ export const deleteReviewsInputSchema = z
     ids: z
       .array(positiveInt(PG_INT_MAX))
       .min(1)
-      .max(REVIEW_LIMITS.bulkDelete.maxIds)
+      .max(REVIEW_QUERY_LIMITS.bulkDelete.maxIds)
       .transform((ids) => [...new Set(ids)]),
   })
   .strict();

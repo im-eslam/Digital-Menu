@@ -29,12 +29,18 @@ export const clients = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [
-    check("ck_clients_id_pattern", sql`${t.id} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
+    check(
+      "ck_clients_id_pattern",
+      sql`${t.id} ~ '${sql.raw(CLIENT_LIMITS.id.pattern.source)}'`
+    ),
     check(
       "ck_clients_path_pattern",
-      sql`${t.path} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`
+      sql`${t.path} ~ '${sql.raw(CLIENT_LIMITS.path.pattern.source)}'`
     ),
-    check("ck_clients_name_nonempty", sql`length(trim(${t.name})) > 0`),
+    check(
+      "ck_clients_name_min_length",
+      sql`length(trim(${t.name})) >= ${sql.raw(String(CLIENT_LIMITS.name.min))}`
+    ),
 
     uniqueIndex("ix_clients_path").on(t.path),
   ]

@@ -1,12 +1,12 @@
 import { and, asc, desc, eq, ne, or } from "drizzle-orm";
 import { db, type DbExecutor } from "../lib/db.ts";
-import { users, type User } from "../models/users.ts";
+import { users, type Language, type User } from "../models/users.ts";
 
 export type InsertUserValues = {
   clientId: string | null;
   username: string;
   passwordHash: string;
-  language: string;
+  language: Language;
   isMaster?: boolean;
   permissions?: number;
 };

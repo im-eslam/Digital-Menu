@@ -67,11 +67,11 @@ export const users = pgTable(
   (t) => [
     check(
       "ck_users_username_pattern",
-      sql`${t.username} ~ '^[a-zA-Z0-9][a-zA-Z0-9._-]{2,49}$'`
+      sql`${t.username} ~ '${sql.raw(USER_LIMITS.username.pattern.source)}'`
     ),
     check(
       "ck_users_password_hash_min_length",
-      sql`length(trim(${t.passwordHash})) >= ${USER_LIMITS.passwordHash.min}`
+      sql`length(trim(${t.passwordHash})) >= ${sql.raw(String(USER_LIMITS.passwordHash.min))}`
     ),
     check(
       "ck_users_language",

@@ -14,7 +14,7 @@ export const DEFAULT_WORKING_HOURS: ClientWorkingHours = Array.from(
 );
 
 export const CLIENT_INFO_LIMITS = {
-  phone: { max: 30, pattern: /^[+\d][\d\s().-]*$/ },
+  phone: { max: 30, pattern: /^[+0-9][0-9 ().-]*$/ },
   url: { max: 500 },
   workingHours: {
     days: 7,
@@ -94,15 +94,11 @@ export const clientInfo = pgTable(
   (t) => [
     check(
       "ck_client_info_phone_pattern",
-      sql`${t.phone} = '' OR ${t.phone} ~ '^[+0-9][0-9 ().-]*$'`
+      sql`${t.phone} = '' OR ${t.phone} ~ '${sql.raw(CLIENT_INFO_LIMITS.phone.pattern.source)}'`
     ),
     check(
       "ck_client_info_working_hours_shape",
-      sql`jsonb_typeof(${t.workingHours}) = 'array' AND jsonb_array_length(${t.workingHours}) = ${CLIENT_INFO_LIMITS.workingHours.days}`
-    ),
-    check(
-      "ck_client_info_working_hours_entries",
-      sql`(SELECT bool_and(elem ? 'day' AND elem ? 'open' AND elem ? 'close') FROM jsonb_array_elements(${t.workingHours}) elem)`
+      sql`jsonb_typeof(${t.workingHours}) = 'array' AND jsonb_array_length(${t.workingHours}) = ${sql.raw(String(CLIENT_INFO_LIMITS.workingHours.days))}`
     ),
   ]
 );

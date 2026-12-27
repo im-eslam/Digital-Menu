@@ -46,7 +46,7 @@ export const reviews = pgTable(
   (t) => [
     check(
       "ck_reviews_message_min_length",
-      sql`length(trim(${t.message})) >= ${REVIEW_LIMITS.message.min}`
+      sql`length(trim(${t.message})) >= ${sql.raw(String(REVIEW_LIMITS.message.min))}`
     ),
 
     index("ix_reviews_client_created").on(
