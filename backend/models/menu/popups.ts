@@ -1,12 +1,5 @@
 import { sql } from "drizzle-orm";
-import {
-  boolean,
-  check,
-  integer,
-  pgTable,
-  uniqueIndex,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { boolean, check, integer, pgTable, varchar } from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS } from "../clients.ts";
 import { menuConfig } from "./config.ts";
 
@@ -18,10 +11,8 @@ export const MENU_POPUP_LIMITS = {
 export const menuPopups = pgTable(
   "menu_popups",
   {
-    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-
     configId: varchar("config_id", { length: CLIENT_LIMITS.id.max })
-      .notNull()
+      .primaryKey()
       .references(() => menuConfig.clientId, {
         onDelete: "cascade",
         onUpdate: "cascade",
@@ -51,8 +42,6 @@ export const menuPopups = pgTable(
       "ck_menu_popups_enabled_requires_image",
       sql`NOT ${t.enabled} OR ${t.image} IS NOT NULL`
     ),
-
-    uniqueIndex("ix_menu_popups_config").on(t.configId),
   ]
 );
 

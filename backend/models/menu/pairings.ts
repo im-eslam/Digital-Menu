@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   index,
   integer,
@@ -38,6 +39,8 @@ export const menuPairings = pgTable(
     final: integer("final")
       .notNull()
       .generatedAlwaysAs(sql`price - discount`),
+
+    isAvailable: boolean("is_available").notNull().default(true),
 
     sortOrder: integer("sort_order").notNull().default(0),
   },

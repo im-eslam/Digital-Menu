@@ -60,7 +60,7 @@ export class MenuPopupRepository {
     const rows = await executor
       .delete(menuPopups)
       .where(eq(menuPopups.configId, configId))
-      .returning({ id: menuPopups.id });
+      .returning({ configId: menuPopups.configId });
     return rows.length > 0;
   }
 }

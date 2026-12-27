@@ -82,7 +82,7 @@ export const users = pgTable(
 
     check(
       "ck_users_permissions_shape",
-      sql`${t.isMaster} OR ${t.permissions} BETWEEN 0 AND ${sql.raw(String(ALL_USER_PERMISSIONS))}`
+      sql`(${t.isMaster} AND ${t.permissions} = 0) OR (NOT ${t.isMaster} AND ${t.permissions} BETWEEN 0 AND ${sql.raw(String(ALL_USER_PERMISSIONS))})`
     ),
 
     check(
