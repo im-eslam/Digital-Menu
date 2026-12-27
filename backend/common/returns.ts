@@ -9,16 +9,16 @@ export type Result<Value> = Success<Value> | Failure<AppError>;
 export type Outcome<Value, Reason> = Success<Value> | Failure<Reason>;
 
 type Success<Value> = { readonly isSuccess: true; readonly value: Value };
-type Failure<Error> = {
+type Failure<Reason> = {
   readonly isSuccess: false;
-  readonly error: Error;
+  readonly error: Reason;
   readonly cause?: unknown;
 };
 
 function ok<Value>(value?: Value): Success<Value> {
   return { isSuccess: true, value } as Success<Value>;
 }
-function fail<Error>(error: Error, cause?: unknown): Failure<Error> {
+function fail<Reason>(error: Reason, cause?: unknown): Failure<Reason> {
   return cause !== undefined
     ? { isSuccess: false, error, cause }
     : { isSuccess: false, error };

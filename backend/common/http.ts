@@ -32,8 +32,7 @@ function logError(
   if (statusCode >= 500) {
     logger.error({ ...fields, err: cause }, "Server error");
   } else {
-    const err = cause instanceof Error ? cause : undefined;
-    logger.warn({ ...fields, err }, "Request rejected");
+    logger.warn({ ...fields, err: cause }, "Request rejected");
   }
 }
 
