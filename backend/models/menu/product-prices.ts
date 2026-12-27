@@ -50,14 +50,6 @@ export const menuProductPrices = pgTable(
       .onDelete("cascade")
       .onUpdate("cascade"),
 
-    index("ix_menu_product_prices_config").on(t.configId),
-
-    index("ix_menu_product_prices_product").on(t.productId, t.sortOrder, t.id),
-
-    uniqueIndex("ix_menu_product_prices_single_unlabeled")
-      .on(t.productId)
-      .where(sql`${t.nameEn} IS NULL`),
-
     check(
       "ck_menu_product_prices_name_pair",
       sql`(${t.nameEn} IS NULL) = (${t.nameAr} IS NULL)`
@@ -76,6 +68,14 @@ export const menuProductPrices = pgTable(
     ),
 
     check("ck_menu_product_prices_sort_order", sql`${t.sortOrder} >= 0`),
+
+    uniqueIndex("ix_menu_product_prices_single_unlabeled")
+      .on(t.productId)
+      .where(sql`${t.nameEn} IS NULL`),
+
+    index("ix_menu_product_prices_config").on(t.configId),
+
+    index("ix_menu_product_prices_product").on(t.productId, t.sortOrder, t.id),
   ]
 );
 

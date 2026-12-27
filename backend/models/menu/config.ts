@@ -27,7 +27,7 @@ export const menuConfig = pgTable(
       "ck_menu_config_currency_min_length",
       sql`length(trim(${t.currency})) >= ${sql.raw(String(MENU_CONFIG_LIMITS.currency.min))}`
     ),
-    
+
     check(
       "ck_menu_config_currency_pattern",
       sql`${t.currency} ~ '${sql.raw(MENU_CONFIG_LIMITS.currency.pattern.source)}'`

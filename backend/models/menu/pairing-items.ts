@@ -50,6 +50,10 @@ export const menuPairingItems = pgTable(
       .onDelete("cascade")
       .onUpdate("cascade"),
 
+    check("ck_menu_pairing_items_quantity", sql`${t.quantity} >= 1`),
+
+    check("ck_menu_pairing_items_sort_order", sql`${t.sortOrder} >= 0`),
+
     uniqueIndex("ix_menu_pairing_items_pair").on(t.pairingId, t.productId),
 
     index("ix_menu_pairing_items_config").on(t.configId),
@@ -57,10 +61,6 @@ export const menuPairingItems = pgTable(
     index("ix_menu_pairing_items_pairing").on(t.pairingId, t.sortOrder, t.id),
 
     index("ix_menu_pairing_items_product").on(t.productId),
-
-    check("ck_menu_pairing_items_quantity", sql`${t.quantity} >= 1`),
-
-    check("ck_menu_pairing_items_sort_order", sql`${t.sortOrder} >= 0`),
   ]
 );
 

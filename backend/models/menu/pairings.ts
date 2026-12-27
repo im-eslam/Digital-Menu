@@ -42,10 +42,6 @@ export const menuPairings = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
-    unique("uq_menu_pairings_config_id").on(t.configId, t.id),
-
-    index("ix_menu_pairings_config").on(t.configId, t.sortOrder, t.id),
-
     check(
       "ck_menu_pairings_name_min_length",
       sql`length(trim(${t.nameEn})) >= ${sql.raw(String(MENU_PAIRING_LIMITS.name.min))} AND length(trim(${t.nameAr})) >= ${sql.raw(String(MENU_PAIRING_LIMITS.name.min))}`
@@ -59,6 +55,10 @@ export const menuPairings = pgTable(
     ),
 
     check("ck_menu_pairings_sort_order", sql`${t.sortOrder} >= 0`),
+
+    unique("uq_menu_pairings_config_id").on(t.configId, t.id),
+
+    index("ix_menu_pairings_config").on(t.configId, t.sortOrder, t.id),
   ]
 );
 

@@ -79,10 +79,15 @@ export const users = pgTable(
       "ck_users_language",
       sql`${t.language} IN (${sql.raw(LANGUAGES.map((l) => `'${l}'`).join(", "))})`
     ),
-    
+
     check(
       "ck_users_permissions_shape",
       sql`${t.isMaster} OR ${t.permissions} BETWEEN 0 AND ${sql.raw(String(ALL_USER_PERMISSIONS))}`
+    ),
+
+    check(
+      "ck_users_master_matches_client",
+      sql`${t.isMaster} = (${t.clientId} IS NULL)`
     ),
 
     uniqueIndex("ix_users_username_per_client")
@@ -92,11 +97,6 @@ export const users = pgTable(
     uniqueIndex("ix_users_single_master")
       .on(sql`(1)`)
       .where(sql`${t.isMaster}`),
-
-    check(
-      "ck_users_master_matches_client",
-      sql`${t.isMaster} = (${t.clientId} IS NULL)`
-    ),
   ]
 );
 

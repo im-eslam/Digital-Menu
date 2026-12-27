@@ -35,8 +35,6 @@ export const menuPopups = pgTable(
     delaySeconds: integer("delay_seconds").notNull().default(1),
   },
   (t) => [
-    uniqueIndex("ix_menu_popups_config").on(t.configId),
-
     check(
       "ck_menu_popups_image_min_length",
       sql`${t.image} IS NULL OR length(trim(${t.image})) >= ${sql.raw(String(MENU_POPUP_LIMITS.image.min))}`
@@ -53,6 +51,8 @@ export const menuPopups = pgTable(
       "ck_menu_popups_enabled_requires_image",
       sql`NOT ${t.enabled} OR ${t.image} IS NOT NULL`
     ),
+
+    uniqueIndex("ix_menu_popups_config").on(t.configId),
   ]
 );
 

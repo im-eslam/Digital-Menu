@@ -52,7 +52,7 @@ export const menuAddons = pgTable(
       t.configId,
       sql`lower(trim(${t.nameEn}))`
     ),
-    
+
     uniqueIndex("ix_menu_addons_name_ar").on(
       t.configId,
       sql`lower(trim(${t.nameAr}))`
