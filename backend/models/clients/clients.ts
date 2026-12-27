@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   pgTable,
   timestamp,
   uniqueIndex,
@@ -7,8 +9,8 @@ import {
 } from "drizzle-orm/pg-core";
 
 export const CLIENT_LIMITS = {
-  id: { min: 2, max: 50, pattern: /^[a-z0-9]+(-[a-z0-9]+)*$/ },
-  path: { min: 2, max: 50, pattern: /^[a-z0-9]+(-[a-z0-9]+)*$/ },
+  id: { min: 1, max: 50, pattern: /^[a-z0-9]+(-[a-z0-9]+)*$/ },
+  path: { min: 1, max: 50, pattern: /^[a-z0-9]+(-[a-z0-9]+)*$/ },
   name: { min: 1, max: 120 },
 } as const;
 
@@ -26,7 +28,16 @@ export const clients = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("ix_clients_path").on(t.path)]
+  (t) => [
+    check("ck_clients_id_pattern", sql`${t.id} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
+    check(
+      "ck_clients_path_pattern",
+      sql`${t.path} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`
+    ),
+    check("ck_clients_name_nonempty", sql`length(trim(${t.name})) > 0`),
+
+    uniqueIndex("ix_clients_path").on(t.path),
+  ]
 );
 
 export type Client = typeof clients.$inferSelect;

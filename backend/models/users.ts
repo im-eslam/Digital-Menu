@@ -8,16 +8,10 @@ import {
   uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
-import { CLIENT_LIMITS, clients } from "./clients.ts";
+import { CLIENT_LIMITS, clients } from "./clients/clients.ts";
 
 export const LANGUAGES = ["en", "ar"] as const;
-
-export const USER_LIMITS = {
-  username: { min: 3, max: 50, pattern: /^[a-zA-Z0-9][a-zA-Z0-9._-]{2,49}$/ },
-  password: { min: 10, max: 72 },
-  language: { max: 2 },
-  passwordHash: { max: 255 },
-} as const;
+export type Language = (typeof LANGUAGES)[number];
 
 export const USER_PERMISSIONS = {
   reviews: 1 << 0,
@@ -29,6 +23,13 @@ export const ALL_USER_PERMISSIONS = Object.values(USER_PERMISSIONS).reduce(
   (acc, bit) => acc | bit,
   0
 );
+
+export const USER_LIMITS = {
+  username: { min: 3, max: 50, pattern: /^[a-zA-Z0-9][a-zA-Z0-9._-]{2,49}$/ },
+  password: { min: 10, max: 72 },
+  language: { min: 2, max: 2 },
+  passwordHash: { min: 1, max: 255 },
+} as const;
 
 export const users = pgTable(
   "users",
@@ -50,7 +51,10 @@ export const users = pgTable(
       length: USER_LIMITS.passwordHash.max,
     }).notNull(),
 
-    language: varchar("language", { length: USER_LIMITS.language.max })
+    language: varchar("language", {
+      length: USER_LIMITS.language.max,
+      enum: LANGUAGES,
+    })
       .notNull()
       .default(LANGUAGES[0]),
 
@@ -61,6 +65,23 @@ export const users = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [
+    check(
+      "ck_users_username_pattern",
+      sql`${t.username} ~ '^[a-zA-Z0-9][a-zA-Z0-9._-]{2,49}$'`
+    ),
+    check(
+      "ck_users_password_hash_min_length",
+      sql`length(trim(${t.passwordHash})) >= ${USER_LIMITS.passwordHash.min}`
+    ),
+    check(
+      "ck_users_language",
+      sql`${t.language} IN (${sql.raw(LANGUAGES.map((l) => `'${l}'`).join(", "))})`
+    ),
+    check(
+      "ck_users_permissions_shape",
+      sql`${t.isMaster} OR ${t.permissions} BETWEEN 0 AND ${sql.raw(String(ALL_USER_PERMISSIONS))}`
+    ),
+
     uniqueIndex("ix_users_username_per_client")
       .on(t.clientId, t.username)
       .where(sql`${t.clientId} IS NOT NULL`),
@@ -70,18 +91,8 @@ export const users = pgTable(
       .where(sql`${t.isMaster}`),
 
     check(
-      "ck_users_language",
-      sql`${t.language} IN (${sql.raw(LANGUAGES.map((l) => `'${l}'`).join(", "))})`
-    ),
-
-    check(
       "ck_users_master_matches_client",
       sql`${t.isMaster} = (${t.clientId} IS NULL)`
-    ),
-
-    check(
-      "ck_users_permissions_shape",
-      sql`${t.isMaster} OR ${t.permissions} BETWEEN 0 AND ${sql.raw(String(ALL_USER_PERMISSIONS))}`
     ),
   ]
 );

@@ -1,19 +1,18 @@
+import { sql } from "drizzle-orm";
 import {
+  check,
   index,
   integer,
   pgTable,
   timestamp,
   varchar,
 } from "drizzle-orm/pg-core";
-import { CLIENT_LIMITS, clients } from "./clients.ts";
+import { CLIENT_LIMITS, clients } from "./clients/clients.ts";
 
 export const REVIEW_LIMITS = {
   message: { min: 3, max: 1000 },
   name: { max: 80 },
   contact: { max: 120 },
-  search: { max: 120 },
-  bulkDelete: { maxIds: 100 },
-  paging: { defaultPerPage: 20, maxPerPage: 100, maxPage: 10_000 },
 } as const;
 
 export const reviews = pgTable(
@@ -45,6 +44,11 @@ export const reviews = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [
+    check(
+      "ck_reviews_message_min_length",
+      sql`length(trim(${t.message})) >= ${REVIEW_LIMITS.message.min}`
+    ),
+
     index("ix_reviews_client_created").on(
       t.clientId,
       t.createdAt.desc(),

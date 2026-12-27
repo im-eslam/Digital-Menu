@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { db, type DbExecutor } from "../lib/db.ts";
-import { clients, type Client } from "../models/clients.ts";
+import { clients, type Client } from "../models/clients/clients.ts";
 
 export type InsertClientValues = {
   id: string;
