@@ -308,7 +308,6 @@ async function assertTenantUsernameAvailable(
   const taken = await UserRepository.isUsernameTaken(username, {
     clientId,
     excludeId,
-    includeMaster: true,
   });
   if (taken) {
     return Outcome.fail(
@@ -326,7 +325,6 @@ async function assertMasterUsernameAvailable(
   const taken = await UserRepository.isUsernameTaken(username, {
     clientId: null,
     excludeId,
-    includeMaster: true,
   });
   if (taken) {
     return Outcome.fail(

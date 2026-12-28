@@ -57,7 +57,6 @@ async function assertUsernameAvailable(
   const taken = await UserRepository.isUsernameTaken(username, {
     clientId,
     excludeId,
-    includeMaster: true,
   });
   if (taken) {
     return Result.fail(

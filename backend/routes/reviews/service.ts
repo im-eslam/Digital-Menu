@@ -75,7 +75,7 @@ export class ReviewsService {
     clientId: string,
     ids: DeleteReviewsInput["ids"]
   ): Promise<Result<DeletedReviewsDto>> {
-    const deleted = await ReviewRepository.deleteByIds(clientId, ids);
+    const deleted = await ReviewRepository.deleteMany(clientId, ids);
     return Result.ok({ deleted });
   }
 
