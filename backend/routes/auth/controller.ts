@@ -8,20 +8,13 @@ import { loginInputSchema } from "./dtos/auth-write-dto.ts";
 import { AUTH_FIELD_ERROR_MAP, AuthFieldErrors } from "./errors.ts";
 import { AuthService } from "./service.ts";
 
-export type AuthContext = {
-  user: User;
-  clientId: string;
+export type AuthContextEnv = {
+  Variables: { user: User; clientId: string };
 };
 
 export type AuthUserContextEnv = {
-  Variables: Pick<AuthContext, "user">;
+  Variables: { user: User };
 };
-
-export type AuthContextEnv = {
-  Variables: AuthContext;
-};
-
-type PublicAuthContext = Context<Env, "/:clientPath/*">;
 
 export class AuthController {
   static routes(): Hono {
@@ -51,7 +44,7 @@ export class AuthController {
    */
   static readonly requireAuth = createMiddleware<AuthContextEnv>(
     async (c, next) => {
-      const result = await AuthService.authenticate(
+      const result = await AuthService.authenticateForClient(
         c.req.header("Authorization"),
         c.req.param("clientPath") ?? ""
       );
@@ -98,7 +91,7 @@ export class AuthController {
     });
   }
 
-  static async login(c: PublicAuthContext): Promise<Response> {
+  static async login(c: Context<Env, "/:clientPath/*">): Promise<Response> {
     const body = await readJsonBody(c, AuthFieldErrors.InvalidInput);
     if (!body.isSuccess) {
       return handleResult(c, body);

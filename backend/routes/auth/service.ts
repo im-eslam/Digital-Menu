@@ -1,10 +1,6 @@
 import { Result } from "../../common/returns.ts";
 import { verifyPassword } from "../../lib/password.ts";
-import {
-  authenticateToken,
-  issueToken,
-  type TokenPayload,
-} from "../../lib/token.ts";
+import { authenticateToken, issueToken } from "../../lib/token.ts";
 import type { Client } from "../../models/clients.ts";
 import type { User } from "../../models/users.ts";
 import { ClientRepository } from "../../repositories/clients.ts";
@@ -14,13 +10,37 @@ import type { UserLoginResponse } from "./dtos/auth-read-dto.ts";
 import type { LoginInput } from "./dtos/auth-write-dto.ts";
 import { AuthErrors } from "./errors.ts";
 
+type LoginCandidate =
+  | { kind: "master"; user: User }
+  | { kind: "tenant"; user: User; client: Client }
+  | { kind: "none" };
+
 function hasPermissions(user: User, required: number): boolean {
   return user.isMaster || (user.permissions & required) === required;
 }
 
-async function resolveTokenAndUser(
+async function resolveLoginCandidate(
+  client: Client | null,
+  master: User | null,
+  username: string
+): Promise<LoginCandidate> {
+  if (master !== null && master.username === username) {
+    return { kind: "master", user: master };
+  }
+
+  if (client !== null) {
+    const tenantUser = await UserRepository.getByUsername(client.id, username);
+    if (tenantUser !== null) {
+      return { kind: "tenant", user: tenantUser, client };
+    }
+  }
+
+  return { kind: "none" };
+}
+
+async function loadAuthenticatedUser(
   authorizationHeader: string | undefined
-): Promise<Result<{ token: TokenPayload; user: User }>> {
+): Promise<Result<User>> {
   const token = await authenticateToken(authorizationHeader);
   if (!token.isSuccess) {
     return Result.fail(
@@ -46,10 +66,10 @@ async function resolveTokenAndUser(
     );
   }
 
-  return Result.ok({ token: token.value, user });
+  return Result.ok(user);
 }
 
-function verifyTenantClient(
+function verifyTenantAccess(
   user: User,
   client: Client | null,
   clientPath: string
@@ -80,51 +100,47 @@ export class AuthService {
       ClientRepository.getByPath(clientPath),
       UserRepository.getMaster(),
     ]);
-    const tenantUser = client
-      ? await UserRepository.getByUsername(client.id, input.username)
-      : null;
-
-    const matchedMaster =
-      master !== null && master.username === input.username ? master : null;
-    const candidate = matchedMaster ?? tenantUser;
-
-    const passwordValid = await verifyPassword(
-      input.password,
-      candidate?.passwordHash ?? null
+    const candidate = await resolveLoginCandidate(
+      client,
+      master,
+      input.username
     );
-    
-    if (!candidate || !passwordValid) {
+
+    const passwordMatches = await verifyPassword(
+      input.password,
+      candidate.kind === "none" ? null : candidate.user.passwordHash
+    );
+    if (candidate.kind === "none" || !passwordMatches) {
       return Result.fail(
         AuthErrors.InvalidCredentials,
         `login failed for username=${input.username} clientPath=${clientPath} (${
-          candidate ? "password mismatch" : "no matching user"
+          candidate.kind === "none" ? "no matching user" : "password mismatch"
         })`
       );
     }
 
-    if (!candidate.isMaster && (!client || !client.isActive)) {
+    if (candidate.kind === "tenant" && !candidate.client.isActive) {
       return Result.fail(
         AuthErrors.ClientInactive,
-        `client ${candidate.clientId} inactive`
+        `client ${candidate.client.id} inactive`
       );
     }
 
-    const token = await issueToken(candidate.id, candidate.clientId);
-    return Result.ok({ token, user: toUser(candidate) });
+    const token = await issueToken(candidate.user.id, candidate.user.clientId);
+    return Result.ok({ token, user: toUser(candidate.user) });
   }
 
-  static async authenticate(
+  static async authenticateForClient(
     authorizationHeader: string | undefined,
     clientPath: string
   ): Promise<Result<{ user: User; clientId: string }>> {
-    const [resolved, client] = await Promise.all([
-      resolveTokenAndUser(authorizationHeader),
+    const [userResult, client] = await Promise.all([
+      loadAuthenticatedUser(authorizationHeader),
       ClientRepository.getByPath(clientPath),
     ]);
-    if (!resolved.isSuccess) return resolved;
+    if (!userResult.isSuccess) return userResult;
 
-    const { user } = resolved.value;
-
+    const user = userResult.value;
     if (user.isMaster) {
       if (!client) {
         return Result.fail(
@@ -135,29 +151,29 @@ export class AuthService {
       return Result.ok({ user, clientId: client.id });
     }
 
-    const tenantClient = verifyTenantClient(user, client, clientPath);
-    if (!tenantClient.isSuccess) return tenantClient;
+    const clientResult = verifyTenantAccess(user, client, clientPath);
+    if (!clientResult.isSuccess) return clientResult;
 
-    return Result.ok({ user, clientId: tenantClient.value.id });
+    return Result.ok({ user, clientId: clientResult.value.id });
   }
 
   static async authenticateUser(
     authorizationHeader: string | undefined,
     clientPath: string
   ): Promise<Result<User>> {
-    const [resolved, client] = await Promise.all([
-      resolveTokenAndUser(authorizationHeader),
+    const [userResult, client] = await Promise.all([
+      loadAuthenticatedUser(authorizationHeader),
       ClientRepository.getByPath(clientPath),
     ]);
-    if (!resolved.isSuccess) return resolved;
+    if (!userResult.isSuccess) return userResult;
 
-    const { user } = resolved.value;
+    const user = userResult.value;
     if (user.isMaster) {
       return Result.ok(user);
     }
 
-    const tenantClient = verifyTenantClient(user, client, clientPath);
-    if (!tenantClient.isSuccess) return tenantClient;
+    const clientResult = verifyTenantAccess(user, client, clientPath);
+    if (!clientResult.isSuccess) return clientResult;
 
     return Result.ok(user);
   }

@@ -38,8 +38,8 @@ Currently flat (`password.ts`, `token.ts`, `r2.ts`, `db.ts`, `env.ts`, `logger.t
 1. **No logging.** `lib/` functions don't import or call `logger`. Logging is the caller's responsibility — a `lib/` function fails or returns, and whatever called it decides whether/how that's logged. The one exception is `db.ts`'s connection-pool error handler (see below) — a background event with no caller to hand the error to, not a function failure, so there's no "caller hierarchy" for it to bubble up through.
 2. **`Outcome`, not `Result` — and only when a failure is worth surfacing explicitly.** `lib/` has no concept of HTTP, so it never returns `Result` (that's `common/`'s HTTP-facing type). Most `lib/` functions don't return `Outcome` either: a wrong password is just `false`, a missing storage object is just `null`. `Outcome` is reserved for cases where the caller genuinely needs to branch on _why_ something failed — e.g. `token.ts`'s `authenticateToken` distinguishes `missing_token` / `expired` / `invalid` because the HTTP layer maps each to different handling.
 ### What's in here today
-- **`password.ts`** — hashing and verifying passwords (bcrypt), with a timing-safe dummy comparison when no stored hash exists, to avoid leaking "user doesn't exist" via response time.
-- **`token.ts`** — JWT issuing and verification. `authenticateToken` returns `Outcome<TokenPayload, TokenFailureReason>` — the one place in `lib/` where `Outcome` carries real, distinct failure reasons the caller needs.
+- **`password.ts`** — hashing and verifying passwords (`bcryptjs`, `COST_ROUNDS = 10`), exporting `isPasswordTruncated` (wraps `truncates()` for bcrypt's 72-UTF-8-byte limit) and a timing-safe `DUMMY_HASH` comparison when no stored hash exists, to avoid leaking "user doesn't exist" via response time.
+- **`token.ts`** — HS256 JWT issuing (`iat` + 2h `exp`) and verification (`hono/jwt`). `authenticateToken` returns `Outcome<TokenPayload, TokenFailureReason>` (`missing_token` / `expired` / `invalid`) — the one place in `lib/` where `Outcome` carries real, distinct failure reasons the caller needs — while stripping raw JWT strings out of Hono's thrown error messages so bearer tokens never leak into logs.
 - **`r2.ts`** — object storage (Cloudflare R2 via S3-compatible SDK): upload, get, head, list, delete, delete-by-prefix. Not-found is `null`, not `Outcome` — expected absence, not a failure worth naming.
 - **`db.ts`** — the Postgres connection pool and Drizzle client. Exports `db`, `DbTransaction`, `DbExecutor`.
 - **`env.ts`** — parses and validates `process.env` once at startup via Zod; throws synchronously on invalid config (this is the one place throwing is correct — there's no caller yet to return an `Outcome` to, and no request in flight to log against).
@@ -389,3 +389,31 @@ Pure operator CLI (`npm run script:clients -- <command>`) — intentionally no H
 
 ### Exit codes
 - `0` (ok), `101–104` (CLI parse errors), `201` (`edit_without_options`), `202` (`delete_without_confirmation`), `203` (`invalid_id`), `204` (`invalid_path`), `205` (`invalid_name`), `206` (`client_not_found`), `207` (`duplicate_id`), `208` (`duplicate_path`), `255` (unexpected error).
+
+## D.4 — Auth feature (`routes/auth/`)
+Handles stateless HS256 Bearer JWT authentication and permission authorization across all admin routes. Exposes **one** public endpoint (`POST /api/:clientPath/admin/login`); everything else is reusable Hono middleware (`requireAuth`, `requireUser`, `requirePermission`).
+
+### 1. DTOs & Errors (`dtos/`, `errors.ts`)
+- **Self-contained (no cross-feature dependency on `routes/users/errors.ts` or `user-write-dto.ts`):**
+  - `loginInputSchema` (`auth-write-dto.ts`): `.strict()` object with `username` (`.trim().toLowerCase().min(1).max(USER_LIMITS.username.max)`) and `password` (`.min(1).max(USER_LIMITS.password.max)` + `!isPasswordTruncated(value)`).
+  - `UserLoginResponse` (`auth-read-dto.ts`): `{ token: string; user: UserProfile }` (never includes `passwordHash`).
+- **Narrowed field errors (`AuthFieldErrors`):** only `USERNAME_REQUIRED`, `PASSWORD_REQUIRED`, and `INVALID_INPUT` (short/malformed usernames fail login with `401 INVALID_CREDENTIALS` instead of leaking username format rules).
+- **Domain errors (`AuthErrors`):** `UNAUTHORIZED` (401), `TOKEN_EXPIRED` (401), `INVALID_CREDENTIALS` (401), `CLIENT_INACTIVE` (403), `INSUFFICIENT_PERMISSIONS` (403), `CLIENT_NOT_FOUND` (404).
+
+### 2. Service (`service.ts` — `AuthService`)
+Pure business logic with no Hono context types; internal helpers (`resolveLoginCandidate`, `loadAuthenticatedUser`, `verifyTenantAccess`, `hasPermissions`) stay unexported at module level:
+- **`login(clientPath, input)`** — 4-step constant-time flow:
+  1. Fetches `client` (`getByPath`) and `master` (`getMaster`) in parallel.
+  2. Resolves the matching user via `resolveLoginCandidate` (`"master"` | `"tenant"` | `"none"`) — checks master first (skipping the tenant lookup when matched, since master and tenant usernames are disjoint).
+  3. Runs **one** `verifyPassword` call (`candidate.user.passwordHash` or `null` → `DUMMY_HASH`) — rejecting `"none"` or mismatch with `401 INVALID_CREDENTIALS`.
+  4. Enforces user-type access rules (`"tenant"` requires `client.isActive`, else `403 CLIENT_INACTIVE`; `"master"` bypasses inactive/missing client) and issues the JWT.
+- **`authenticateForClient(authHeader, clientPath)`** → `Result<{ user, clientId }>`: verifies JWT + loads user + enforces `user.clientId === token.clientId` via `loadAuthenticatedUser`. Master requires a resolved client (`404 CLIENT_NOT_FOUND` if missing, bypasses `isActive`); tenant users verify path match (`401`) and `isActive` (`403`) via `verifyTenantAccess`.
+- **`authenticateUser(authHeader, clientPath)`** → `Result<User>`: same checks for tenant users, but master succeeds without requiring `:clientPath` to match a client (so master can always access `/admin/me`).
+- **`authorizePermission(user, required)`** → `Result<void>`: passes if `user.isMaster` or `(user.permissions & required) === required`; otherwise `403 INSUFFICIENT_PERMISSIONS`.
+
+### 3. Controller & Middlewares (`controller.ts` — `AuthController`)
+Owns the two Hono `Env` types consumed by downstream controllers: `AuthContextEnv` (`{ Variables: { user: User; clientId: string } }`) and `AuthUserContextEnv` (`{ Variables: { user: User } }`).
+- **`POST /api/:clientPath/admin/login`** — rate-limited (`10` requests / `15` min per client IP); returns `200 UserLoginResponse` (`400`, `401`, `403`, `429`). *(No `/logout` route — Bearer JWTs are stateless.)*
+- **`AuthController.requireAuth`** — calls `AuthService.authenticateForClient`, sets `user` and `clientId` on context (`401`, `403`, `404`).
+- **`AuthController.requireUser`** — calls `AuthService.authenticateUser`, sets `user` only (`401`, `403`), used on `/admin/me`.
+- **`AuthController.requirePermission(flag)`** — calls `AuthService.authorizePermission(c.get("user"), flag)` (`403`).
