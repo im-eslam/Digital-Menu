@@ -228,10 +228,10 @@ export class UsersController {
     }
 
     const result = await UsersService.update(
-      c.get("user").id,
       c.get("clientId"),
       parsedId.value.id,
-      parsedBody.value
+      parsedBody.value,
+      c.get("user").id
     );
     return handleResult(c, result);
   }
@@ -248,9 +248,9 @@ export class UsersController {
     }
 
     const result = await UsersService.delete(
-      c.get("user").id,
       c.get("clientId"),
-      parsed.value.id
+      parsed.value.id,
+      c.get("user").id
     );
     return handleResult(c, result);
   }

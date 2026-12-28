@@ -160,10 +160,10 @@ export class UsersService {
   }
 
   static async update(
-    actorId: number,
     clientId: string,
     id: number,
-    input: UpdateUserInput
+    input: UpdateUserInput,
+    actorId: number
   ): Promise<Result<UserProfile>> {
     const resolved = await getClientUser(clientId, id);
     if (!resolved.isSuccess) {
@@ -182,9 +182,9 @@ export class UsersService {
   }
 
   static async delete(
-    actorId: number,
     clientId: string,
-    id: number
+    id: number,
+    actorId: number
   ): Promise<Result<void>> {
     const resolved = await getClientUser(clientId, id);
     if (!resolved.isSuccess) {
