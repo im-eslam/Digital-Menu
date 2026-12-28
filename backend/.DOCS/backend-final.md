@@ -375,3 +375,17 @@ Centralizes every Drizzle Kit and schema-reset task so developers never invoke r
 - **`generate` / `migrate` / `studio`** — spawns the local `node_modules/drizzle-kit/bin.cjs` via `runDrizzleKit(command)` (returning `Outcome<void, FailureReason>`) with `stdio: "inherit"`. Injects `--network-family-autoselection-attempt-timeout=2000` into the child process's `NODE_OPTIONS` (deduplicated if already set) so Drizzle Kit's own connection avoids IPv6/IPv4 happy-eyeballs timeouts against Neon PostgreSQL. Handles spawn `result.error`, treats `SIGINT` (Ctrl+C in `studio`) as `Outcome.ok()`, and maps non-zero status to `drizzle_kit_failed`.
 - **`reset --yes`** — `main()` enforces `--yes` (exiting `201` if omitted); `reset()` logs the target host/DB parsed from `env.databaseUrl` and runs `DatabaseRepository.resetSchema()` (`DROP SCHEMA IF EXISTS drizzle CASCADE; DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public`).
 - **Exit codes:** `0` (ok), `101–104` (CLI parse errors), `201` (`reset_without_confirmation`), `202` (`drizzle_kit_failed`), `255` (unexpected error).
+
+## D.3 — Clients feature (`scripts/clients.ts`)
+Pure operator CLI (`npm run script:clients -- <command>`) — intentionally no HTTP routes, since tenant provisioning, suspension, ID/path renaming, and cascading tenant deletion are platform-admin-only operations.
+
+### Commands & behavior
+- **`help`** — prints usage and exits `0`.
+- **`list`** — calls `ClientRepository.list()` and prints `console.table(rows)` (or a creation hint when empty).
+- **`create <id> <path> <name>`** — validates all 3 inputs via `Validate` (Zod schemas derived directly from `CLIENT_LIMITS`, trimming `name`), verifies uniqueness via `assertIdAvailable` / `assertPathAvailable`, and inserts an active client.
+- **`edit <id> [--name] [--id] [--path]`** — `main()` requires at least one option (exit `201` otherwise); `edit()` validates supplied fields, loads the client via `requireClient`, checks uniqueness only when `newId` or `newPath` actually changes, and updates via `ClientRepository.update` (renaming `id` cascades cleanly through `users`, `reviews`, and `menu_config`).
+- **`enable <id>` / `disable <id>`** — single atomic `ClientRepository.update(id, { isActive: true | false })`, returning `client_not_found` (`206`) if no row matched.
+- **`delete <id> --yes`** — `main()` enforces `--yes` (exit `202` if omitted); `remove()` runs a single atomic `ClientRepository.delete(id)` (cascades all tenant data while leaving the master user untouched), returning `client_not_found` (`206`) if no row matched.
+
+### Exit codes
+- `0` (ok), `101–104` (CLI parse errors), `201` (`edit_without_options`), `202` (`delete_without_confirmation`), `203` (`invalid_id`), `204` (`invalid_path`), `205` (`invalid_name`), `206` (`client_not_found`), `207` (`duplicate_id`), `208` (`duplicate_path`), `255` (unexpected error).

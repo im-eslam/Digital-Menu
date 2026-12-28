@@ -21,7 +21,7 @@ Commands:
   edit <id> [options]           Change name/id/path. At least one option is required
   enable <id>                   Re-activate a disabled client
   disable <id>                  Deactivate a client without deleting its data
-  delete <id> --yes             Permanently delete a client
+  delete <id> [options]         Permanently delete a client
 
 Options for edit:
   --name <name>                 New display name
@@ -70,7 +70,7 @@ const COMMANDS = {
   },
 } satisfies Record<string, CommandSpec>;
 
-type ClientsFailureReason =
+type FailureReason =
   | CliFailureReason
   | "edit_without_options"
   | "delete_without_confirmation"
@@ -83,7 +83,7 @@ type ClientsFailureReason =
 
 const SUCCESS = 0;
 const UNEXPECTED_ERROR = 255;
-const EXIT_CODE: Record<ClientsFailureReason, number> = {
+const EXIT_CODE: Record<FailureReason, number> = {
   no_command: 101,
   invalid_options: 102,
   unknown_command: 103,
@@ -117,7 +117,7 @@ class Validate {
     .min(CLIENT_LIMITS.name.min)
     .max(CLIENT_LIMITS.name.max);
 
-  static id(raw: string): Outcome<string, ClientsFailureReason> {
+  static id(raw: string): Outcome<string, FailureReason> {
     const result = Validate.idSchema.safeParse(raw);
     if (!result.success) {
       return Outcome.fail(
@@ -128,7 +128,7 @@ class Validate {
     return Outcome.ok(result.data);
   }
 
-  static path(raw: string): Outcome<string, ClientsFailureReason> {
+  static path(raw: string): Outcome<string, FailureReason> {
     const result = Validate.pathSchema.safeParse(raw);
     if (!result.success) {
       return Outcome.fail(
@@ -139,7 +139,7 @@ class Validate {
     return Outcome.ok(result.data);
   }
 
-  static name(raw: string): Outcome<string, ClientsFailureReason> {
+  static name(raw: string): Outcome<string, FailureReason> {
     const result = Validate.nameSchema.safeParse(raw);
     if (!result.success) {
       return Outcome.fail(
@@ -153,7 +153,7 @@ class Validate {
 
 async function assertIdAvailable(
   id: string
-): Promise<Outcome<void, ClientsFailureReason>> {
+): Promise<Outcome<void, FailureReason>> {
   if ((await ClientRepository.getById(id)) !== null) {
     return Outcome.fail("duplicate_id", `ID "${id}" is already taken`);
   }
@@ -162,16 +162,16 @@ async function assertIdAvailable(
 
 async function assertPathAvailable(
   path: string
-): Promise<Outcome<void, ClientsFailureReason>> {
+): Promise<Outcome<void, FailureReason>> {
   if ((await ClientRepository.getByPath(path)) !== null) {
     return Outcome.fail("duplicate_path", `Path "${path}" is already taken`);
   }
   return Outcome.ok();
 }
 
-async function requireClient(
+async function assertClient(
   id: string
-): Promise<Outcome<Client, ClientsFailureReason>> {
+): Promise<Outcome<Client, FailureReason>> {
   const client = await ClientRepository.getById(id);
   if (client === null) {
     return Outcome.fail("client_not_found", `No client "${id}"`);
@@ -194,32 +194,25 @@ async function create(
   rawId: string,
   rawPath: string,
   rawName: string
-): Promise<Outcome<void, ClientsFailureReason>> {
+): Promise<Outcome<void, FailureReason>> {
   const idResult = Validate.id(rawId);
-  if (!idResult.isSuccess) {
-    return Outcome.fail(idResult.error, idResult.cause);
-  }
+  if (!idResult.isSuccess) return idResult;
+
   const pathResult = Validate.path(rawPath);
-  if (!pathResult.isSuccess) {
-    return Outcome.fail(pathResult.error, pathResult.cause);
-  }
+  if (!pathResult.isSuccess) return pathResult;
+
   const nameResult = Validate.name(rawName);
-  if (!nameResult.isSuccess) {
-    return Outcome.fail(nameResult.error, nameResult.cause);
-  }
+  if (!nameResult.isSuccess) return nameResult;
 
   const id = idResult.value;
   const path = pathResult.value;
   const name = nameResult.value;
 
   const idAvailable = await assertIdAvailable(id);
-  if (!idAvailable.isSuccess) {
-    return Outcome.fail(idAvailable.error, idAvailable.cause);
-  }
+  if (!idAvailable.isSuccess) return idAvailable;
+
   const pathAvailable = await assertPathAvailable(path);
-  if (!pathAvailable.isSuccess) {
-    return Outcome.fail(pathAvailable.error, pathAvailable.cause);
-  }
+  if (!pathAvailable.isSuccess) return pathAvailable;
 
   await ClientRepository.insert({ id, name, path });
   console.log(`Created "${id}" (path: "${path}")`);
@@ -229,52 +222,40 @@ async function create(
 async function edit(
   rawId: string,
   options: { name?: string; newId?: string; newPath?: string }
-): Promise<Outcome<void, ClientsFailureReason>> {
+): Promise<Outcome<void, FailureReason>> {
   let name: string | undefined;
   if (options.name !== undefined) {
     const nameResult = Validate.name(options.name);
-    if (!nameResult.isSuccess) {
-      return Outcome.fail(nameResult.error, nameResult.cause);
-    }
+    if (!nameResult.isSuccess) return nameResult;
     name = nameResult.value;
   }
 
   let newId: string | undefined;
   if (options.newId !== undefined) {
     const newIdResult = Validate.id(options.newId);
-    if (!newIdResult.isSuccess) {
-      return Outcome.fail(newIdResult.error, newIdResult.cause);
-    }
+    if (!newIdResult.isSuccess) return newIdResult;
     newId = newIdResult.value;
   }
 
   let newPath: string | undefined;
   if (options.newPath !== undefined) {
     const newPathResult = Validate.path(options.newPath);
-    if (!newPathResult.isSuccess) {
-      return Outcome.fail(newPathResult.error, newPathResult.cause);
-    }
+    if (!newPathResult.isSuccess) return newPathResult;
     newPath = newPathResult.value;
   }
 
-  const clientResult = await requireClient(rawId);
-  if (!clientResult.isSuccess) {
-    return Outcome.fail(clientResult.error, clientResult.cause);
-  }
+  const clientResult = await assertClient(rawId);
+  if (!clientResult.isSuccess) return clientResult;
   const client = clientResult.value;
 
   if (newId !== undefined && newId !== client.id) {
     const idAvailable = await assertIdAvailable(newId);
-    if (!idAvailable.isSuccess) {
-      return Outcome.fail(idAvailable.error, idAvailable.cause);
-    }
+    if (!idAvailable.isSuccess) return idAvailable;
   }
 
   if (newPath !== undefined && newPath !== client.path) {
     const pathAvailable = await assertPathAvailable(newPath);
-    if (!pathAvailable.isSuccess) {
-      return Outcome.fail(pathAvailable.error, pathAvailable.cause);
-    }
+    if (!pathAvailable.isSuccess) return pathAvailable;
   }
 
   const patch: UpdateClientPatch = {};
@@ -287,41 +268,32 @@ async function edit(
   return Outcome.ok();
 }
 
-async function enable(
-  rawId: string
-): Promise<Outcome<void, ClientsFailureReason>> {
-  const clientResult = await requireClient(rawId);
-  if (!clientResult.isSuccess) {
-    return Outcome.fail(clientResult.error, clientResult.cause);
+async function enable(rawId: string): Promise<Outcome<void, FailureReason>> {
+  const updated = await ClientRepository.update(rawId, { isActive: true });
+  if (updated === null) {
+    return Outcome.fail("client_not_found", `No client "${rawId}"`);
   }
 
-  await ClientRepository.update(rawId, { isActive: true });
   console.log(`Enabled "${rawId}" (isActive: true)`);
   return Outcome.ok();
 }
 
-async function disable(
-  rawId: string
-): Promise<Outcome<void, ClientsFailureReason>> {
-  const clientResult = await requireClient(rawId);
-  if (!clientResult.isSuccess) {
-    return Outcome.fail(clientResult.error, clientResult.cause);
+async function disable(rawId: string): Promise<Outcome<void, FailureReason>> {
+  const updated = await ClientRepository.update(rawId, { isActive: false });
+  if (updated === null) {
+    return Outcome.fail("client_not_found", `No client "${rawId}"`);
   }
 
-  await ClientRepository.update(rawId, { isActive: false });
   console.log(`Disabled "${rawId}" (isActive: false)`);
   return Outcome.ok();
 }
 
-async function remove(
-  rawId: string
-): Promise<Outcome<void, ClientsFailureReason>> {
-  const clientResult = await requireClient(rawId);
-  if (!clientResult.isSuccess) {
-    return Outcome.fail(clientResult.error, clientResult.cause);
+async function remove(rawId: string): Promise<Outcome<void, FailureReason>> {
+  const deleted = await ClientRepository.delete(rawId);
+  if (!deleted) {
+    return Outcome.fail("client_not_found", `No client "${rawId}"`);
   }
 
-  await ClientRepository.delete(rawId);
   console.log(`Deleted "${rawId}" and all of its data`);
   return Outcome.ok();
 }
@@ -329,7 +301,7 @@ async function remove(
 async function main(): Promise<number> {
   const parsedCommand = parseCliCommand(COMMANDS);
   if (!parsedCommand.isSuccess) {
-    console.error(`${parsedCommand.cause}\n\n${USAGE}`);
+    console.error(`${parsedCommand.cause}`);
     return EXIT_CODE[parsedCommand.error];
   }
 
@@ -350,7 +322,7 @@ async function main(): Promise<number> {
       const [id, path, name] = positionals;
       const result = await create(id, path, name);
       if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
+        console.error(`${result.cause}`);
         return EXIT_CODE[result.error];
       }
       return SUCCESS;
@@ -364,14 +336,14 @@ async function main(): Promise<number> {
 
       if (name === undefined && newId === undefined && newPath === undefined) {
         console.error(
-          `edit needs at least one option: --name, --id, or --path\n\n${USAGE}`
+          "edit needs at least one option: --name, --id, or --path"
         );
         return EXIT_CODE.edit_without_options;
       }
 
       const result = await edit(id, { name, newId, newPath });
       if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
+        console.error(`${result.cause}`);
         return EXIT_CODE[result.error];
       }
       return SUCCESS;
@@ -381,7 +353,7 @@ async function main(): Promise<number> {
       const [id] = positionals;
       const result = await enable(id);
       if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
+        console.error(`${result.cause}`);
         return EXIT_CODE[result.error];
       }
       return SUCCESS;
@@ -391,7 +363,7 @@ async function main(): Promise<number> {
       const [id] = positionals;
       const result = await disable(id);
       if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
+        console.error(`${result.cause}`);
         return EXIT_CODE[result.error];
       }
       return SUCCESS;
@@ -400,20 +372,17 @@ async function main(): Promise<number> {
     case "delete": {
       const [id] = positionals;
       if (!values.yes) {
-        console.error(`delete is permanent. Add --yes to confirm.\n\n${USAGE}`);
+        console.error("delete is permanent. Add --yes to confirm.");
         return EXIT_CODE.delete_without_confirmation;
       }
 
       const result = await remove(id);
       if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
+        console.error(`${result.cause}`);
         return EXIT_CODE[result.error];
       }
       return SUCCESS;
     }
-
-    default:
-      return UNEXPECTED_ERROR;
   }
 }
 
