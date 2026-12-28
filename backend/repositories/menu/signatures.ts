@@ -4,7 +4,7 @@ import {
   menuSignatures,
   type MenuSignature,
 } from "../../models/menu/signatures.ts";
-import { buildNextSortOrder, buildSortOrderCase } from "./_helpers.ts";
+import { buildNextSortOrder, buildSortOrderCase } from "../_helpers.ts";
 
 export type InsertMenuSignatureValues = {
   configId: string;

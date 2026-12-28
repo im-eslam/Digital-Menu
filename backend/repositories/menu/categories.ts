@@ -8,7 +8,7 @@ import {
   buildNextSortOrder,
   buildSortOrderCase,
   hasDefinedValues,
-} from "./_helpers.ts";
+} from "../_helpers.ts";
 
 export type InsertMenuCategoryValues = {
   configId: string;
