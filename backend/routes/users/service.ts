@@ -6,7 +6,6 @@ import {
   type UpdateUserPatch,
 } from "../../repositories/users.ts";
 import { AuthErrors } from "../auth/errors.ts";
-import { AuthService } from "../auth/service.ts";
 import { toUser, type UserProfile } from "./dtos/user-read-dto.ts";
 import type {
   CreateUserInput,
@@ -65,6 +64,7 @@ async function applyUserUpdate(
     }
     patch.username = input.username;
   }
+
   if (input.language !== undefined) patch.language = input.language;
   if (input.permissions !== undefined) patch.permissions = input.permissions;
   if (input.password !== undefined) {
@@ -87,6 +87,44 @@ async function applyUserUpdate(
 }
 
 export class UsersService {
+  static async list(clientId: string): Promise<Result<UserProfile[]>> {
+    const rows = await UserRepository.listByClient(clientId);
+    return Result.ok(rows.map(toUser));
+  }
+
+  static async getById(
+    clientId: string,
+    id: number
+  ): Promise<Result<UserProfile>> {
+    const user = await getClientUser(clientId, id);
+    if (!user.isSuccess) {
+      return user;
+    }
+    return Result.ok(toUser(user.value));
+  }
+
+  static async create(
+    clientId: string,
+    input: CreateUserInput
+  ): Promise<Result<UserProfile>> {
+    const available = await assertUsernameAvailable(clientId, input.username);
+    if (!available.isSuccess) {
+      return available;
+    }
+
+    const passwordHash = await hashPassword(input.password);
+    const created = await UserRepository.insert({
+      isMaster: false,
+      clientId,
+      username: input.username,
+      passwordHash,
+      language: input.language,
+      permissions: input.permissions,
+    });
+
+    return Result.ok(toUser(created));
+  }
+
   static async updateProfile(
     current: User,
     input: UpdateProfileInput
@@ -121,55 +159,8 @@ export class UsersService {
     );
   }
 
-  static async list(clientId: string): Promise<Result<UserProfile[]>> {
-    const rows = await UserRepository.listByClient(clientId);
-    return Result.ok(rows.map(toUser));
-  }
-
-  static async getById(
-    clientId: string,
-    id: number
-  ): Promise<Result<UserProfile>> {
-    const target = await getClientUser(clientId, id);
-    if (!target.isSuccess) {
-      return target;
-    }
-    return Result.ok(toUser(target.value));
-  }
-
-  static async create(
-    actor: User,
-    clientId: string,
-    input: CreateUserInput
-  ): Promise<Result<UserProfile>> {
-    const grantCheck = AuthService.authorizePermission(
-      actor,
-      input.permissions
-    );
-    if (!grantCheck.isSuccess) {
-      return grantCheck;
-    }
-
-    const available = await assertUsernameAvailable(clientId, input.username);
-    if (!available.isSuccess) {
-      return available;
-    }
-
-    const passwordHash = await hashPassword(input.password);
-    const created = await UserRepository.insert({
-      isMaster: false,
-      clientId,
-      username: input.username,
-      passwordHash,
-      language: input.language,
-      permissions: input.permissions,
-    });
-
-    return Result.ok(toUser(created));
-  }
-
   static async update(
-    actor: User,
+    actorId: number,
     clientId: string,
     id: number,
     input: UpdateUserInput
@@ -180,36 +171,18 @@ export class UsersService {
     }
     const current = resolved.value;
 
-    if (current.id === actor.id) {
+    if (current.id === actorId) {
       return Result.fail(
         UserErrors.CannotUpdateSelf,
-        `user ${actor.id} attempted to update itself`
+        `user ${actorId} attempted to update itself`
       );
-    }
-
-    const modifyCheck = AuthService.authorizePermission(
-      actor,
-      current.permissions
-    );
-    if (!modifyCheck.isSuccess) {
-      return modifyCheck;
-    }
-
-    if (input.permissions !== undefined) {
-      const grantCheck = AuthService.authorizePermission(
-        actor,
-        input.permissions
-      );
-      if (!grantCheck.isSuccess) {
-        return grantCheck;
-      }
     }
 
     return applyUserUpdate(current, input, UserErrors.UserNotFound);
   }
 
   static async delete(
-    actor: User,
+    actorId: number,
     clientId: string,
     id: number
   ): Promise<Result<void>> {
@@ -219,19 +192,11 @@ export class UsersService {
     }
     const target = resolved.value;
 
-    if (target.id === actor.id) {
+    if (target.id === actorId) {
       return Result.fail(
         UserErrors.CannotDeleteSelf,
-        `user ${actor.id} attempted to delete itself`
+        `user ${actorId} attempted to delete itself`
       );
-    }
-
-    const deleteCheck = AuthService.authorizePermission(
-      actor,
-      target.permissions
-    );
-    if (!deleteCheck.isSuccess) {
-      return deleteCheck;
     }
 
     const deleted = await UserRepository.delete(target.id, clientId);

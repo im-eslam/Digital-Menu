@@ -419,7 +419,7 @@ Owns the two Hono `Env` types consumed by downstream controllers: `AuthContextEn
 - **`AuthController.requirePermission(flag)`** — calls `AuthService.authorizePermission(c.get("user"), flag)` (`403`).
 
 ## D.5 — Users feature (`routes/users/` + `scripts/users.ts`)
-Manages self-service profile updates, tenant admin user CRUD (guarded by `manageUsers` permission + privilege-ceiling rules), and operator CLI management for both tenant and master accounts.
+Manages self-service profile updates, tenant admin user CRUD (guarded by `manageUsers` permission, treating `manageUsers` as full tenant admin), and operator CLI management for both tenant and master accounts.
 
 ### 1. DTOs & Errors (`routes/users/dtos/`, `errors.ts`)
 - **`UserProfile` / `toUser(row)` (`user-read-dto.ts`):** `{ id, username, language: Language, isMaster, permissions }` — shared with `routes/auth/` and never exposes `passwordHash` or `clientId`.
@@ -438,11 +438,11 @@ Manages self-service profile updates, tenant admin user CRUD (guarded by `manage
 - **Self-profile routes** (protected by `AuthController.requireUser` — works for master even without a valid `:clientPath`, and consumes `c.get("user")` directly without a redundant `getById` query):
   - **`GET /api/:clientPath/admin/me`** → `UsersController.getProfile` maps `c.get("user")` directly via `toUser` → `200 UserProfile` (no service method needed).
   - **`PATCH /api/:clientPath/admin/me`** → `UsersService.updateProfile(user, input)` → `200 UserProfile`. Changing `password` requires `currentPassword` (`400 CURRENT_PASSWORD_REQUIRED`) verified via `verifyPassword` (`401 INVALID_CURRENT_PASSWORD`), then delegates persistence to the shared `applyUserUpdate` helper (checking `assertUsernameAvailable` only when `username` changes, hashing `password`, and skipping empty patches).
-- **Tenant user management routes** (protected by `AuthController.requireAuth` + `AuthController.requirePermission(USER_PERMISSIONS.manageUsers)`):
+- **Tenant user management routes** (protected by `AuthController.requireAuth` + `AuthController.requirePermission(USER_PERMISSIONS.manageUsers)` — `manageUsers` acts as full tenant admin):
   - **`GET /api/:clientPath/admin/users`** (`list`) & **`GET /api/:clientPath/admin/users/:id`** (`getById`) — tenant-scoped only (`target.clientId === clientId && !target.isMaster`, else `404 USER_NOT_FOUND`, keeping master and cross-tenant users invisible).
-  - **`POST /api/:clientPath/admin/users`** (`create`) — privilege-ceiling check (`AuthService.authorizePermission(actor, input.permissions)` prevents granting permissions the actor does not hold) + `assertUsernameAvailable` (`409`).
-  - **`PATCH /api/:clientPath/admin/users/:id`** (`update`) — blocks self-update (`403 CANNOT_UPDATE_SELF`), enforces privilege ceiling against **both** `current.permissions` (cannot tamper with higher/peer-privileged users) and `input.permissions` (cannot elevate above actor), then delegates to `applyUserUpdate`.
-  - **`DELETE /api/:clientPath/admin/users/:id`** (`delete`) — blocks self-delete (`403 CANNOT_DELETE_SELF`), enforces privilege ceiling against `target.permissions`, and deletes tenant-scoped via `UserRepository.delete(target.id, clientId)` (`204`).
+  - **`POST /api/:clientPath/admin/users`** (`create`) — checks `assertUsernameAvailable` (`409`), hashes password, and inserts a non-master tenant user (`200 UserProfile`).
+  - **`PATCH /api/:clientPath/admin/users/:id`** (`update`) — resolves tenant user (`404`), blocks self-update (`403 CANNOT_UPDATE_SELF`), and delegates to `applyUserUpdate`.
+  - **`DELETE /api/:clientPath/admin/users/:id`** (`delete`) — resolves tenant user (`404`), blocks self-delete (`403 CANNOT_DELETE_SELF`), and deletes tenant-scoped via `UserRepository.delete(target.id, clientId)` (`204`).
 
 ### 3. Operational CLI (`scripts/users.ts` — `npm run script:users -- <command>`)
 Follows the D.1 CLI standard (`FailureReason`, direct `Outcome` passthroughs, concise `stderr`, exhaustive `switch`, `--yes` confirmation in `main()`), validating passwords with `!isPasswordTruncated` and usernames/languages/permissions against `models/users.ts`:

@@ -27,6 +27,20 @@ export class UsersController {
     const router = new Hono<AuthContextEnv>();
 
     /**
+     * @name GET /api/:clientPath/admin/users
+     * @returns {Response} 200 - UserProfile[]
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
+     */
+    router.get(
+      "/:clientPath/admin/users",
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
+      UsersController.listUsers
+    );
+
+    /**
      * @name GET /api/:clientPath/admin/me
      * @returns {Response} 200 - UserProfile
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
@@ -36,20 +50,6 @@ export class UsersController {
       "/:clientPath/admin/me",
       AuthController.requireUser,
       UsersController.getProfile
-    );
-
-    /**
-     * @name PATCH /api/:clientPath/admin/me
-     * @returns {Response} 200 - UserProfile
-     * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "CURRENT_PASSWORD_REQUIRED" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "INVALID_INPUT" }
-     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" | "INVALID_CURRENT_PASSWORD" }
-     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
-     * @returns {Response} 409 - { errorCode: "USERNAME_TAKEN" }
-     */
-    router.patch(
-      "/:clientPath/admin/me",
-      AuthController.requireUser,
-      UsersController.updateProfile
     );
 
     /**
@@ -68,20 +68,6 @@ export class UsersController {
     );
 
     /**
-     * @name GET /api/:clientPath/admin/users
-     * @returns {Response} 200 - UserProfile[]
-     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
-     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
-     */
-    router.get(
-      "/:clientPath/admin/users",
-      AuthController.requireAuth,
-      AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
-      UsersController.listUsers
-    );
-
-    /**
      * @name POST /api/:clientPath/admin/users
      * @returns {Response} 200 - UserProfile
      * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "PERMISSIONS_INVALID" | "INVALID_INPUT" }
@@ -95,6 +81,20 @@ export class UsersController {
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
       UsersController.createUser
+    );
+
+    /**
+     * @name PATCH /api/:clientPath/admin/me
+     * @returns {Response} 200 - UserProfile
+     * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "CURRENT_PASSWORD_REQUIRED" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" | "INVALID_CURRENT_PASSWORD" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+     * @returns {Response} 409 - { errorCode: "USERNAME_TAKEN" }
+     */
+    router.patch(
+      "/:clientPath/admin/me",
+      AuthController.requireUser,
+      UsersController.updateProfile
     );
 
     /**
@@ -131,31 +131,13 @@ export class UsersController {
     return router;
   }
 
-  static getProfile(c: ProfileContext): Response {
-    return handleResult(c, Result.ok(toUser(c.get("user"))));
+  static async listUsers(c: UserContext): Promise<Response> {
+    const result = await UsersService.list(c.get("clientId"));
+    return handleResult(c, result);
   }
 
-  static async updateProfile(c: ProfileContext): Promise<Response> {
-    const body = await readJsonBody(c, UserFieldErrors.InvalidInput);
-    if (!body.isSuccess) {
-      return handleResult(c, body);
-    }
-
-    const parsed = parseInput(
-      updateProfileInputSchema,
-      body.value,
-      USER_FIELD_ERROR_MAP,
-      UserFieldErrors.InvalidInput
-    );
-    if (!parsed.isSuccess) {
-      return handleResult(c, parsed);
-    }
-
-    const result = await UsersService.updateProfile(
-      c.get("user"),
-      parsed.value
-    );
-    return handleResult(c, result);
+  static getProfile(c: ProfileContext): Response {
+    return handleResult(c, Result.ok(toUser(c.get("user"))));
   }
 
   static async getUserById(c: UserItemContext): Promise<Response> {
@@ -176,11 +158,6 @@ export class UsersController {
     return handleResult(c, result);
   }
 
-  static async listUsers(c: UserContext): Promise<Response> {
-    const result = await UsersService.list(c.get("clientId"));
-    return handleResult(c, result);
-  }
-
   static async createUser(c: UserContext): Promise<Response> {
     const body = await readJsonBody(c, UserFieldErrors.InvalidInput);
     if (!body.isSuccess) {
@@ -197,9 +174,28 @@ export class UsersController {
       return handleResult(c, parsed);
     }
 
-    const result = await UsersService.create(
+    const result = await UsersService.create(c.get("clientId"), parsed.value);
+    return handleResult(c, result);
+  }
+
+  static async updateProfile(c: ProfileContext): Promise<Response> {
+    const body = await readJsonBody(c, UserFieldErrors.InvalidInput);
+    if (!body.isSuccess) {
+      return handleResult(c, body);
+    }
+
+    const parsed = parseInput(
+      updateProfileInputSchema,
+      body.value,
+      USER_FIELD_ERROR_MAP,
+      UserFieldErrors.InvalidInput
+    );
+    if (!parsed.isSuccess) {
+      return handleResult(c, parsed);
+    }
+
+    const result = await UsersService.updateProfile(
       c.get("user"),
-      c.get("clientId"),
       parsed.value
     );
     return handleResult(c, result);
@@ -232,7 +228,7 @@ export class UsersController {
     }
 
     const result = await UsersService.update(
-      c.get("user"),
+      c.get("user").id,
       c.get("clientId"),
       parsedId.value.id,
       parsedBody.value
@@ -252,7 +248,7 @@ export class UsersController {
     }
 
     const result = await UsersService.delete(
-      c.get("user"),
+      c.get("user").id,
       c.get("clientId"),
       parsed.value.id
     );
