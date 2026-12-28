@@ -39,7 +39,7 @@ Currently flat (`password.ts`, `token.ts`, `r2.ts`, `db.ts`, `env.ts`, `logger.t
 2. **`Outcome`, not `Result` — and only when a failure is worth surfacing explicitly.** `lib/` has no concept of HTTP, so it never returns `Result` (that's `common/`'s HTTP-facing type). Most `lib/` functions don't return `Outcome` either: a wrong password is just `false`, a missing storage object is just `null`. `Outcome` is reserved for cases where the caller genuinely needs to branch on _why_ something failed — e.g. `token.ts`'s `authenticateToken` distinguishes `missing_token` / `expired` / `invalid` because the HTTP layer maps each to different handling.
 ### What's in here today
 - **`password.ts`** — hashing and verifying passwords (`bcryptjs`, `COST_ROUNDS = 10`), exporting `isPasswordTruncated` (wraps `truncates()` for bcrypt's 72-UTF-8-byte limit) and a timing-safe `DUMMY_HASH` comparison when no stored hash exists, to avoid leaking "user doesn't exist" via response time.
-- **`token.ts`** — HS256 JWT issuing (`iat` + 2h `exp`) and verification (`hono/jwt`). `authenticateToken` returns `Outcome<TokenPayload, TokenFailureReason>` (`missing_token` / `expired` / `invalid`) — the one place in `lib/` where `Outcome` carries real, distinct failure reasons the caller needs — while stripping raw JWT strings out of Hono's thrown error messages so bearer tokens never leak into logs.
+- **`token.ts`** — HS256 JWT issuing (`iat` + 2h `exp`) and verification (`hono/jwt`). `authenticateToken` returns `Outcome<TokenPayload, TokenFailureReason>` (`missing_token` / `expired` / `invalid`) — enforcing `iat`, `exp`, non-empty/nullable `clientId`, and PG `int32`-bounded `userId` while stripping raw JWT strings out of Hono's thrown error messages so bearer tokens never leak into logs.
 - **`r2.ts`** — object storage (Cloudflare R2 via S3-compatible SDK): upload, get, head, list, delete, delete-by-prefix. Not-found is `null`, not `Outcome` — expected absence, not a failure worth naming.
 - **`db.ts`** — the Postgres connection pool and Drizzle client. Exports `db`, `DbTransaction`, `DbExecutor`.
 - **`env.ts`** — parses and validates `process.env` once at startup via Zod; throws synchronously on invalid config (this is the one place throwing is correct — there's no caller yet to return an `Outcome` to, and no request in flight to log against).
@@ -383,7 +383,7 @@ Pure operator CLI (`npm run script:clients -- <command>`) — intentionally no H
 - **`help`** — prints usage and exits `0`.
 - **`list`** — calls `ClientRepository.list()` and prints `console.table(rows)` (or a creation hint when empty).
 - **`create <id> <path> <name>`** — validates all 3 inputs via `Validate` (Zod schemas derived directly from `CLIENT_LIMITS`, trimming `name`), verifies uniqueness via `assertIdAvailable` / `assertPathAvailable`, and inserts an active client.
-- **`edit <id> [--name] [--id] [--path]`** — `main()` requires at least one option (exit `201` otherwise); `edit()` validates supplied fields, loads the client via `requireClient`, checks uniqueness only when `newId` or `newPath` actually changes, and updates via `ClientRepository.update` (renaming `id` cascades cleanly through `users`, `reviews`, and `menu_config`).
+- **`edit <id> [--name] [--id] [--path]`** — `main()` requires at least one option (exit `201` otherwise); `edit()` validates supplied fields, loads the client via `assertClient`, checks uniqueness only when `newId` or `newPath` actually changes, and updates via `ClientRepository.update` (renaming `id` cascades cleanly through `users`, `reviews`, and `menu_config`).
 - **`enable <id>` / `disable <id>`** — single atomic `ClientRepository.update(id, { isActive: true | false })`, returning `client_not_found` (`206`) if no row matched.
 - **`delete <id> --yes`** — `main()` enforces `--yes` (exit `202` if omitted); `remove()` runs a single atomic `ClientRepository.delete(id)` (cascades all tenant data while leaving the master user untouched), returning `client_not_found` (`206`) if no row matched.
 
@@ -395,7 +395,7 @@ Handles stateless HS256 Bearer JWT authentication and permission authorization a
 
 ### 1. DTOs & Errors (`dtos/`, `errors.ts`)
 - **Self-contained (no cross-feature dependency on `routes/users/errors.ts` or `user-write-dto.ts`):**
-  - `loginInputSchema` (`auth-write-dto.ts`): `.strict()` object with `username` (`.trim().toLowerCase().min(1).max(USER_LIMITS.username.max)`) and `password` (`.min(1).max(USER_LIMITS.password.max)` + `!isPasswordTruncated(value)`).
+  - `loginInputSchema` (`auth-write-dto.ts`): `.strict()` object with `username` (`.trim().toLowerCase().min(1).max(USER_LIMITS.username.max)` + no `\0` NUL bytes) and `password` (`.min(1).max(USER_LIMITS.password.max)` + `!isPasswordTruncated(value)`).
   - `UserLoginResponse` (`auth-read-dto.ts`): `{ token: string; user: UserProfile }` (never includes `passwordHash`).
 - **Narrowed field errors (`AuthFieldErrors`):** only `USERNAME_REQUIRED`, `PASSWORD_REQUIRED`, and `INVALID_INPUT` (short/malformed usernames fail login with `401 INVALID_CREDENTIALS` instead of leaking username format rules).
 - **Domain errors (`AuthErrors`):** `UNAUTHORIZED` (401), `TOKEN_EXPIRED` (401), `INVALID_CREDENTIALS` (401), `CLIENT_INACTIVE` (403), `INSUFFICIENT_PERMISSIONS` (403), `CLIENT_NOT_FOUND` (404).
@@ -417,3 +417,36 @@ Owns the two Hono `Env` types consumed by downstream controllers: `AuthContextEn
 - **`AuthController.requireAuth`** — calls `AuthService.authenticateForClient`, sets `user` and `clientId` on context (`401`, `403`, `404`).
 - **`AuthController.requireUser`** — calls `AuthService.authenticateUser`, sets `user` only (`401`, `403`), used on `/admin/me`.
 - **`AuthController.requirePermission(flag)`** — calls `AuthService.authorizePermission(c.get("user"), flag)` (`403`).
+
+## D.5 — Users feature (`routes/users/` + `scripts/users.ts`)
+Manages self-service profile updates, tenant admin user CRUD (guarded by `manageUsers` permission + privilege-ceiling rules), and operator CLI management for both tenant and master accounts.
+
+### 1. DTOs & Errors (`routes/users/dtos/`, `errors.ts`)
+- **`UserProfile` / `toUser(row)` (`user-read-dto.ts`):** `{ id, username, language: Language, isMaster, permissions }` — shared with `routes/auth/` and never exposes `passwordHash` or `clientId`.
+- **Write schemas (`user-write-dto.ts`):** all `.strict()` and derived from `USER_LIMITS`, `LANGUAGES`, `ALL_USER_PERMISSIONS`:
+  - `userUsernameSchema`: `.trim().toLowerCase().min(3).max(50).regex(USER_LIMITS.username.pattern)`.
+  - `userPasswordSchema`: `.min(10).max(72)` + `!isPasswordTruncated(value)` (72 UTF-8 bytes, matching `auth-write-dto.ts`).
+  - `userLanguageSchema`: `z.enum(LANGUAGES)`.
+  - `userPermissionsSchema`: integer `0..ALL_USER_PERMISSIONS`.
+  - `userIdParamSchema`: numeric `:id` parsed and bounded to Postgres `int32` (`1..2_147_483_647`).
+  - `updateProfileInputSchema` (`currentPassword` optional `min(1).max(72)` + `!isPasswordTruncated`, requires at least one of `username | password | language`) and `updateUserInputSchema` (requires at least one of `username | password | language | permissions`).
+- **Errors (`errors.ts`):**
+  - `UserErrors`: `INVALID_CURRENT_PASSWORD` (401), `CANNOT_UPDATE_SELF` (403), `CANNOT_DELETE_SELF` (403), `USER_NOT_FOUND` (404), `USERNAME_TAKEN` (409).
+  - `UserFieldErrors` + `USER_FIELD_ERROR_MAP`: `USERNAME_REQUIRED` / `TOO_SHORT` / `TOO_LONG` / `INVALID_FORMAT`, `PASSWORD_REQUIRED` / `TOO_SHORT` / `TOO_LONG` (including `custom` for >72 UTF-8 bytes on both `password` and `currentPassword`), `CURRENT_PASSWORD_REQUIRED`, `LANGUAGE_INVALID`, `PERMISSIONS_INVALID`, `INVALID_INPUT`.
+
+### 2. Service & Controller (`routes/users/service.ts`, `controller.ts`)
+- **Self-profile routes** (protected by `AuthController.requireUser` — works for master even without a valid `:clientPath`, and consumes `c.get("user")` directly without a redundant `getById` query):
+  - **`GET /api/:clientPath/admin/me`** → `UsersService.getProfile(user)` → `200 UserProfile`.
+  - **`PATCH /api/:clientPath/admin/me`** → `UsersService.updateProfile(user, input)` → `200 UserProfile`. Short-circuits no-op patches; changing `password` requires `currentPassword` (`400 CURRENT_PASSWORD_REQUIRED`) verified via `verifyPassword` (`401 INVALID_CURRENT_PASSWORD`); changing `username` enforces tenant+master uniqueness (or global uniqueness for master) via `assertUsernameAvailable` (`409 USERNAME_TAKEN`).
+- **Tenant user management routes** (protected by `AuthController.requireAuth` + `AuthController.requirePermission(USER_PERMISSIONS.manageUsers)`):
+  - **`GET /api/:clientPath/admin/users`** (`list`) & **`GET /api/:clientPath/admin/users/:id`** (`getById`) — tenant-scoped only (`target.clientId === clientId && !target.isMaster`, else `404 USER_NOT_FOUND`, keeping master and cross-tenant users invisible).
+  - **`POST /api/:clientPath/admin/users`** (`create`) — privilege-ceiling check (`AuthService.authorizePermission(actor, input.permissions)` prevents granting permissions the actor does not hold) + `assertUsernameAvailable` (`409`).
+  - **`PATCH /api/:clientPath/admin/users/:id`** (`update`) — blocks self-update (`403 CANNOT_UPDATE_SELF`), enforces privilege ceiling against **both** `current.permissions` (cannot tamper with higher/peer-privileged users) and `input.permissions` (cannot elevate above actor), skips no-op patches, and enforces username availability.
+  - **`DELETE /api/:clientPath/admin/users/:id`** (`delete`) — blocks self-delete (`403 CANNOT_DELETE_SELF`), enforces privilege ceiling against `target.permissions`, and deletes tenant-scoped via `UserRepository.delete(target.id, clientId)` (`204`).
+
+### 3. Operational CLI (`scripts/users.ts` — `npm run script:users -- <command>`)
+Follows the D.1 CLI standard (`FailureReason`, direct `Outcome` passthroughs, concise `stderr`, exhaustive `switch`, `--yes` confirmation in `main()`), validating passwords with `!isPasswordTruncated` and usernames/languages/permissions against `models/users.ts`:
+- **Tenant commands:** `help`, `list [--client <id>]`, `create <client-id> <username> <password> [--language] [--permissions]` (defaults: `"en"`, `"all"`), `edit <client-id> <username> [--username] [--password] [--language] [--permissions]`, `delete <client-id> <username> --yes`.
+- **Master commands:** `master-show`, `master-create <username> <password> [--language]`, `master-edit [--username] [--password] [--language]`, `master-delete --yes`.
+- **Permission syntax:** comma-separated names (`reviews, menu, manageUsers`), `"all"`, `"none"`, or integer bitmask (`0–7`).
+- **Exit codes:** `0` (ok), `101–104` (CLI parse errors), `201` (`edit_without_options`), `202` (`delete_without_confirmation`), `203` (`invalid_username`), `204` (`invalid_password`), `205` (`invalid_language`), `206` (`invalid_permissions`), `207` (`client_not_found`), `208` (`user_not_found`), `209` (`master_not_found`), `210` (`master_already_exists`), `211` (`duplicate_username`), `255` (unexpected error).

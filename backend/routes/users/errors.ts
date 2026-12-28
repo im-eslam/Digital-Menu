@@ -55,11 +55,13 @@ export const USER_FIELD_ERROR_MAP: FieldErrorMap = {
   password: {
     too_small: UserFieldErrors.PasswordTooShort,
     too_big: UserFieldErrors.PasswordTooLong,
+    custom: UserFieldErrors.PasswordTooLong,
     invalid_type: UserFieldErrors.PasswordRequired,
   },
   currentPassword: {
     too_small: UserFieldErrors.CurrentPasswordRequired,
     too_big: UserFieldErrors.PasswordTooLong,
+    custom: UserFieldErrors.PasswordTooLong,
     invalid_type: UserFieldErrors.CurrentPasswordRequired,
   },
   language: {

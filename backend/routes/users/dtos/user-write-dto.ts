@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isPasswordTruncated } from "../../../lib/password.ts";
 import {
   ALL_USER_PERMISSIONS,
   LANGUAGES,
@@ -18,7 +19,8 @@ export const userUsernameSchema = z
 export const userPasswordSchema = z
   .string()
   .min(USER_LIMITS.password.min)
-  .max(USER_LIMITS.password.max);
+  .max(USER_LIMITS.password.max)
+  .refine((value) => !isPasswordTruncated(value));
 
 export const userLanguageSchema = z.enum(LANGUAGES);
 
@@ -33,9 +35,7 @@ export const userIdParamSchema = z.object({
     .string()
     .regex(/^\d+$/)
     .transform(Number)
-    .pipe(
-      z.number().refine((n) => Number.isInteger(n) && n >= 1 && n <= PG_INT_MAX)
-    ),
+    .pipe(z.number().int().min(1).max(PG_INT_MAX)),
 });
 
 export const createUserInputSchema = z
@@ -55,7 +55,12 @@ const baseUpdateUserSchema = z.object({
 
 export const updateProfileInputSchema = baseUpdateUserSchema
   .extend({
-    currentPassword: z.string().min(1).max(USER_LIMITS.password.max).optional(),
+    currentPassword: z
+      .string()
+      .min(1)
+      .max(USER_LIMITS.password.max)
+      .refine((value) => !isPasswordTruncated(value))
+      .optional(),
   })
   .strict()
   .refine(

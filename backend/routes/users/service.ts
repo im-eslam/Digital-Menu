@@ -68,29 +68,14 @@ async function assertUsernameAvailable(
 }
 
 export class UsersService {
-  static async getProfile(id: number): Promise<Result<UserProfile>> {
-    const user = await UserRepository.getById(id);
-    if (!user) {
-      return Result.fail(
-        AuthErrors.Unauthorized,
-        `user ${id} not found or deleted`
-      );
-    }
+  static getProfile(user: User): Result<UserProfile> {
     return Result.ok(toUser(user));
   }
 
   static async updateProfile(
-    id: number,
+    current: User,
     input: UpdateProfileInput
   ): Promise<Result<UserProfile>> {
-    const current = await UserRepository.getById(id);
-    if (!current) {
-      return Result.fail(
-        AuthErrors.Unauthorized,
-        `user ${id} not found or deleted`
-      );
-    }
-
     const patch = diffUserFields(current, {
       username: input.username,
       language: input.language,

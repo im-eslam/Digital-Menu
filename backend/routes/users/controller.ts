@@ -129,8 +129,8 @@ export class UsersController {
     return router;
   }
 
-  static async getProfile(c: ProfileContext): Promise<Response> {
-    const result = await UsersService.getProfile(c.get("user").id);
+  static getProfile(c: ProfileContext): Response {
+    const result = UsersService.getProfile(c.get("user"));
     return handleResult(c, result);
   }
 
@@ -151,7 +151,7 @@ export class UsersController {
     }
 
     const result = await UsersService.updateProfile(
-      c.get("user").id,
+      c.get("user"),
       parsed.value
     );
     return handleResult(c, result);

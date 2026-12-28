@@ -9,7 +9,8 @@ export const loginInputSchema = z
       .trim()
       .toLowerCase()
       .min(1)
-      .max(USER_LIMITS.username.max),
+      .max(USER_LIMITS.username.max)
+      .refine((value) => !value.includes("\0")),
     password: z
       .string()
       .min(1)

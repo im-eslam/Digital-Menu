@@ -5,10 +5,13 @@ import { Outcome } from "../common/returns.ts";
 import { env } from "./env.ts";
 
 const TOKEN_TTL_SECONDS = 2 * 60 * 60;
+const PG_INT32_MAX = 2_147_483_647;
 
 const tokenPayloadSchema = z.object({
-  userId: z.number().int().min(1),
+  userId: z.number().int().min(1).max(PG_INT32_MAX),
   clientId: z.string().min(1).nullable(),
+  iat: z.number().int(),
+  exp: z.number().int(),
 });
 
 function extractBearerToken(
@@ -21,7 +24,10 @@ function extractBearerToken(
   return parts[1];
 }
 
-export type TokenPayload = z.infer<typeof tokenPayloadSchema>;
+export type TokenPayload = Pick<
+  z.infer<typeof tokenPayloadSchema>,
+  "userId" | "clientId"
+>;
 export type TokenFailureReason = "missing_token" | "expired" | "invalid";
 
 export async function authenticateToken(

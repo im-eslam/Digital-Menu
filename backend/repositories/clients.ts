@@ -33,6 +33,8 @@ export class ClientRepository {
     path: string,
     executor: DbExecutor = db
   ): Promise<Client | null> {
+    if (path.includes("\0")) return null;
+
     const [row] = await executor
       .select()
       .from(clients)

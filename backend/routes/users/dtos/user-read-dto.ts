@@ -1,9 +1,9 @@
-import type { User } from "../../../models/users.ts";
+import type { Language, User } from "../../../models/users.ts";
 
 export interface UserProfile {
   readonly id: number;
   readonly username: string;
-  readonly language: string;
+  readonly language: Language;
   readonly isMaster: boolean;
   readonly permissions: number;
 }

@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { Outcome } from "../common/returns.ts";
 import { db } from "../lib/db.ts";
-import { hashPassword } from "../lib/password.ts";
+import { hashPassword, isPasswordTruncated } from "../lib/password.ts";
 import type { Client } from "../models/clients.ts";
 import {
   ALL_USER_PERMISSIONS,
   LANGUAGES,
   USER_LIMITS,
   USER_PERMISSIONS,
+  type Language,
   type User,
 } from "../models/users.ts";
 import { ClientRepository } from "../repositories/clients.ts";
@@ -18,7 +19,6 @@ import {
   type CommandSpec,
 } from "./lib/cli-args.ts";
 
-type Language = (typeof LANGUAGES)[number];
 type PermissionName = keyof typeof USER_PERMISSIONS;
 
 const PERMISSION_NAMES = Object.keys(USER_PERMISSIONS) as PermissionName[];
@@ -122,7 +122,7 @@ const COMMANDS = {
   },
 } satisfies Record<string, CommandSpec>;
 
-type UsersFailureReason =
+type FailureReason =
   | CliFailureReason
   | "edit_without_options"
   | "delete_without_confirmation"
@@ -138,7 +138,7 @@ type UsersFailureReason =
 
 const SUCCESS = 0;
 const UNEXPECTED_ERROR = 255;
-const EXIT_CODE: Record<UsersFailureReason, number> = {
+const EXIT_CODE: Record<FailureReason, number> = {
   no_command: 101,
   invalid_options: 102,
   unknown_command: 103,
@@ -168,11 +168,12 @@ class Validate {
   static passwordSchema = z
     .string()
     .min(USER_LIMITS.password.min)
-    .max(USER_LIMITS.password.max);
+    .max(USER_LIMITS.password.max)
+    .refine((value) => !isPasswordTruncated(value));
 
   static languageSchema = z.enum(LANGUAGES);
 
-  static username(raw: string): Outcome<string, UsersFailureReason> {
+  static username(raw: string): Outcome<string, FailureReason> {
     const result = Validate.usernameSchema.safeParse(raw);
     if (!result.success) {
       return Outcome.fail(
@@ -183,18 +184,18 @@ class Validate {
     return Outcome.ok(result.data);
   }
 
-  static password(raw: string): Outcome<string, UsersFailureReason> {
+  static password(raw: string): Outcome<string, FailureReason> {
     const result = Validate.passwordSchema.safeParse(raw);
     if (!result.success) {
       return Outcome.fail(
         "invalid_password",
-        `Invalid password. Use ${USER_LIMITS.password.min}–${USER_LIMITS.password.max} characters.`
+        `Invalid password. Use ${USER_LIMITS.password.min}–${USER_LIMITS.password.max} characters (max ${USER_LIMITS.password.max} UTF-8 bytes).`
       );
     }
     return Outcome.ok(result.data);
   }
 
-  static language(raw: string): Outcome<Language, UsersFailureReason> {
+  static language(raw: string): Outcome<Language, FailureReason> {
     const result = Validate.languageSchema.safeParse(raw);
     if (!result.success) {
       return Outcome.fail(
@@ -205,7 +206,7 @@ class Validate {
     return Outcome.ok(result.data);
   }
 
-  static permissions(raw: string): Outcome<number, UsersFailureReason> {
+  static permissions(raw: string): Outcome<number, FailureReason> {
     const trimmed = raw.trim().toLowerCase();
     if (trimmed.length === 0) {
       return Outcome.fail(
@@ -270,7 +271,7 @@ function formatUserRow(row: User) {
 
 async function requireClient(
   clientId: string
-): Promise<Outcome<Client, UsersFailureReason>> {
+): Promise<Outcome<Client, FailureReason>> {
   const client = await ClientRepository.getById(clientId);
   if (client === null) {
     return Outcome.fail("client_not_found", `No client "${clientId}"`);
@@ -281,7 +282,7 @@ async function requireClient(
 async function requireTenantUser(
   clientId: string,
   username: string
-): Promise<Outcome<User, UsersFailureReason>> {
+): Promise<Outcome<User, FailureReason>> {
   const user = await UserRepository.getByUsername(clientId, username);
   if (user === null) {
     return Outcome.fail(
@@ -292,7 +293,7 @@ async function requireTenantUser(
   return Outcome.ok(user);
 }
 
-async function requireMaster(): Promise<Outcome<User, UsersFailureReason>> {
+async function requireMaster(): Promise<Outcome<User, FailureReason>> {
   const master = await UserRepository.getMaster();
   if (master === null) {
     return Outcome.fail("master_not_found", "No master user exists");
@@ -304,7 +305,7 @@ async function assertTenantUsernameAvailable(
   clientId: string,
   username: string,
   excludeId?: number
-): Promise<Outcome<void, UsersFailureReason>> {
+): Promise<Outcome<void, FailureReason>> {
   const taken = await UserRepository.isUsernameTaken(username, {
     clientId,
     excludeId,
@@ -321,7 +322,7 @@ async function assertTenantUsernameAvailable(
 async function assertMasterUsernameAvailable(
   username: string,
   excludeId?: number
-): Promise<Outcome<void, UsersFailureReason>> {
+): Promise<Outcome<void, FailureReason>> {
   const taken = await UserRepository.isUsernameTaken(username, {
     clientId: null,
     excludeId,
@@ -335,15 +336,11 @@ async function assertMasterUsernameAvailable(
   return Outcome.ok();
 }
 
-async function list(
-  clientId?: string
-): Promise<Outcome<void, UsersFailureReason>> {
+async function list(clientId?: string): Promise<Outcome<void, FailureReason>> {
   let rows: User[];
   if (clientId !== undefined) {
     const clientResult = await requireClient(clientId);
-    if (!clientResult.isSuccess) {
-      return Outcome.fail(clientResult.error, clientResult.cause);
-    }
+    if (!clientResult.isSuccess) return clientResult;
     rows = await UserRepository.listByClient(clientId);
   } else {
     rows = await UserRepository.list();
@@ -367,38 +364,29 @@ async function create(
   rawUsername: string,
   rawPassword: string,
   options: { language?: string; permissions?: string }
-): Promise<Outcome<void, UsersFailureReason>> {
+): Promise<Outcome<void, FailureReason>> {
   const usernameResult = Validate.username(rawUsername);
-  if (!usernameResult.isSuccess) {
-    return Outcome.fail(usernameResult.error, usernameResult.cause);
-  }
+  if (!usernameResult.isSuccess) return usernameResult;
+
   const passwordResult = Validate.password(rawPassword);
-  if (!passwordResult.isSuccess) {
-    return Outcome.fail(passwordResult.error, passwordResult.cause);
-  }
+  if (!passwordResult.isSuccess) return passwordResult;
 
   let language: Language = LANGUAGES[0];
   if (options.language !== undefined) {
     const languageResult = Validate.language(options.language);
-    if (!languageResult.isSuccess) {
-      return Outcome.fail(languageResult.error, languageResult.cause);
-    }
+    if (!languageResult.isSuccess) return languageResult;
     language = languageResult.value;
   }
 
   let permissions: number = ALL_USER_PERMISSIONS;
   if (options.permissions !== undefined) {
     const permissionsResult = Validate.permissions(options.permissions);
-    if (!permissionsResult.isSuccess) {
-      return Outcome.fail(permissionsResult.error, permissionsResult.cause);
-    }
+    if (!permissionsResult.isSuccess) return permissionsResult;
     permissions = permissionsResult.value;
   }
 
   const clientResult = await requireClient(clientId);
-  if (!clientResult.isSuccess) {
-    return Outcome.fail(clientResult.error, clientResult.cause);
-  }
+  if (!clientResult.isSuccess) return clientResult;
 
   const username = usernameResult.value;
   const password = passwordResult.value;
@@ -407,9 +395,7 @@ async function create(
     clientId,
     username
   );
-  if (!usernameAvailable.isSuccess) {
-    return Outcome.fail(usernameAvailable.error, usernameAvailable.cause);
-  }
+  if (!usernameAvailable.isSuccess) return usernameAvailable;
 
   const passwordHash = await hashPassword(password);
   const created = await UserRepository.insert({
@@ -436,60 +422,46 @@ async function edit(
     language?: string;
     permissions?: string;
   }
-): Promise<Outcome<void, UsersFailureReason>> {
+): Promise<Outcome<void, FailureReason>> {
   const targetUsernameResult = Validate.username(rawTargetUsername);
-  if (!targetUsernameResult.isSuccess) {
-    return Outcome.fail(targetUsernameResult.error, targetUsernameResult.cause);
-  }
+  if (!targetUsernameResult.isSuccess) return targetUsernameResult;
 
   let newUsername: string | undefined;
   if (options.username !== undefined) {
     const usernameResult = Validate.username(options.username);
-    if (!usernameResult.isSuccess) {
-      return Outcome.fail(usernameResult.error, usernameResult.cause);
-    }
+    if (!usernameResult.isSuccess) return usernameResult;
     newUsername = usernameResult.value;
   }
 
   let password: string | undefined;
   if (options.password !== undefined) {
     const passwordResult = Validate.password(options.password);
-    if (!passwordResult.isSuccess) {
-      return Outcome.fail(passwordResult.error, passwordResult.cause);
-    }
+    if (!passwordResult.isSuccess) return passwordResult;
     password = passwordResult.value;
   }
 
   let language: Language | undefined;
   if (options.language !== undefined) {
     const languageResult = Validate.language(options.language);
-    if (!languageResult.isSuccess) {
-      return Outcome.fail(languageResult.error, languageResult.cause);
-    }
+    if (!languageResult.isSuccess) return languageResult;
     language = languageResult.value;
   }
 
   let permissions: number | undefined;
   if (options.permissions !== undefined) {
     const permissionsResult = Validate.permissions(options.permissions);
-    if (!permissionsResult.isSuccess) {
-      return Outcome.fail(permissionsResult.error, permissionsResult.cause);
-    }
+    if (!permissionsResult.isSuccess) return permissionsResult;
     permissions = permissionsResult.value;
   }
 
   const clientResult = await requireClient(clientId);
-  if (!clientResult.isSuccess) {
-    return Outcome.fail(clientResult.error, clientResult.cause);
-  }
+  if (!clientResult.isSuccess) return clientResult;
 
   const userResult = await requireTenantUser(
     clientId,
     targetUsernameResult.value
   );
-  if (!userResult.isSuccess) {
-    return Outcome.fail(userResult.error, userResult.cause);
-  }
+  if (!userResult.isSuccess) return userResult;
   const current = userResult.value;
 
   if (newUsername !== undefined && newUsername !== current.username) {
@@ -498,9 +470,7 @@ async function edit(
       newUsername,
       current.id
     );
-    if (!usernameAvailable.isSuccess) {
-      return Outcome.fail(usernameAvailable.error, usernameAvailable.cause);
-    }
+    if (!usernameAvailable.isSuccess) return usernameAvailable;
   }
 
   const patch: UpdateUserPatch = {};
@@ -519,24 +489,18 @@ async function edit(
 async function remove(
   clientId: string,
   rawTargetUsername: string
-): Promise<Outcome<void, UsersFailureReason>> {
+): Promise<Outcome<void, FailureReason>> {
   const targetUsernameResult = Validate.username(rawTargetUsername);
-  if (!targetUsernameResult.isSuccess) {
-    return Outcome.fail(targetUsernameResult.error, targetUsernameResult.cause);
-  }
+  if (!targetUsernameResult.isSuccess) return targetUsernameResult;
 
   const clientResult = await requireClient(clientId);
-  if (!clientResult.isSuccess) {
-    return Outcome.fail(clientResult.error, clientResult.cause);
-  }
+  if (!clientResult.isSuccess) return clientResult;
 
   const userResult = await requireTenantUser(
     clientId,
     targetUsernameResult.value
   );
-  if (!userResult.isSuccess) {
-    return Outcome.fail(userResult.error, userResult.cause);
-  }
+  if (!userResult.isSuccess) return userResult;
   const current = userResult.value;
 
   await UserRepository.delete(current.id, clientId);
@@ -562,22 +526,17 @@ async function masterCreate(
   rawUsername: string,
   rawPassword: string,
   options: { language?: string }
-): Promise<Outcome<void, UsersFailureReason>> {
+): Promise<Outcome<void, FailureReason>> {
   const usernameResult = Validate.username(rawUsername);
-  if (!usernameResult.isSuccess) {
-    return Outcome.fail(usernameResult.error, usernameResult.cause);
-  }
+  if (!usernameResult.isSuccess) return usernameResult;
+
   const passwordResult = Validate.password(rawPassword);
-  if (!passwordResult.isSuccess) {
-    return Outcome.fail(passwordResult.error, passwordResult.cause);
-  }
+  if (!passwordResult.isSuccess) return passwordResult;
 
   let language: Language = LANGUAGES[0];
   if (options.language !== undefined) {
     const languageResult = Validate.language(options.language);
-    if (!languageResult.isSuccess) {
-      return Outcome.fail(languageResult.error, languageResult.cause);
-    }
+    if (!languageResult.isSuccess) return languageResult;
     language = languageResult.value;
   }
 
@@ -593,9 +552,7 @@ async function masterCreate(
   const password = passwordResult.value;
 
   const usernameAvailable = await assertMasterUsernameAvailable(username);
-  if (!usernameAvailable.isSuccess) {
-    return Outcome.fail(usernameAvailable.error, usernameAvailable.cause);
-  }
+  if (!usernameAvailable.isSuccess) return usernameAvailable;
 
   const passwordHash = await hashPassword(password);
   const created = await UserRepository.insert({
@@ -616,38 +573,30 @@ async function masterEdit(options: {
   username?: string;
   password?: string;
   language?: string;
-}): Promise<Outcome<void, UsersFailureReason>> {
+}): Promise<Outcome<void, FailureReason>> {
   let newUsername: string | undefined;
   if (options.username !== undefined) {
     const usernameResult = Validate.username(options.username);
-    if (!usernameResult.isSuccess) {
-      return Outcome.fail(usernameResult.error, usernameResult.cause);
-    }
+    if (!usernameResult.isSuccess) return usernameResult;
     newUsername = usernameResult.value;
   }
 
   let password: string | undefined;
   if (options.password !== undefined) {
     const passwordResult = Validate.password(options.password);
-    if (!passwordResult.isSuccess) {
-      return Outcome.fail(passwordResult.error, passwordResult.cause);
-    }
+    if (!passwordResult.isSuccess) return passwordResult;
     password = passwordResult.value;
   }
 
   let language: Language | undefined;
   if (options.language !== undefined) {
     const languageResult = Validate.language(options.language);
-    if (!languageResult.isSuccess) {
-      return Outcome.fail(languageResult.error, languageResult.cause);
-    }
+    if (!languageResult.isSuccess) return languageResult;
     language = languageResult.value;
   }
 
   const masterResult = await requireMaster();
-  if (!masterResult.isSuccess) {
-    return Outcome.fail(masterResult.error, masterResult.cause);
-  }
+  if (!masterResult.isSuccess) return masterResult;
   const current = masterResult.value;
 
   if (newUsername !== undefined && newUsername !== current.username) {
@@ -655,9 +604,7 @@ async function masterEdit(options: {
       newUsername,
       current.id
     );
-    if (!usernameAvailable.isSuccess) {
-      return Outcome.fail(usernameAvailable.error, usernameAvailable.cause);
-    }
+    if (!usernameAvailable.isSuccess) return usernameAvailable;
   }
 
   const patch: UpdateUserPatch = {};
@@ -672,11 +619,9 @@ async function masterEdit(options: {
   return Outcome.ok();
 }
 
-async function masterRemove(): Promise<Outcome<void, UsersFailureReason>> {
+async function masterRemove(): Promise<Outcome<void, FailureReason>> {
   const masterResult = await requireMaster();
-  if (!masterResult.isSuccess) {
-    return Outcome.fail(masterResult.error, masterResult.cause);
-  }
+  if (!masterResult.isSuccess) return masterResult;
   const current = masterResult.value;
 
   await UserRepository.delete(current.id);
@@ -687,7 +632,7 @@ async function masterRemove(): Promise<Outcome<void, UsersFailureReason>> {
 async function main(): Promise<number> {
   const parsedCommand = parseCliCommand(COMMANDS);
   if (!parsedCommand.isSuccess) {
-    console.error(`${parsedCommand.cause}\n\n${USAGE}`);
+    console.error(`${parsedCommand.cause}`);
     return EXIT_CODE[parsedCommand.error];
   }
 
@@ -703,7 +648,7 @@ async function main(): Promise<number> {
       const client = values["client"] as string | undefined;
       const result = await list(client);
       if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
+        console.error(`${result.cause}`);
         return EXIT_CODE[result.error];
       }
       return SUCCESS;
@@ -719,7 +664,7 @@ async function main(): Promise<number> {
         permissions,
       });
       if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
+        console.error(`${result.cause}`);
         return EXIT_CODE[result.error];
       }
       return SUCCESS;
@@ -739,7 +684,7 @@ async function main(): Promise<number> {
         permissions === undefined
       ) {
         console.error(
-          `edit needs at least one option: --username, --password, --language, or --permissions\n\n${USAGE}`
+          "edit needs at least one option: --username, --password, --language, or --permissions"
         );
         return EXIT_CODE.edit_without_options;
       }
@@ -751,7 +696,7 @@ async function main(): Promise<number> {
         permissions,
       });
       if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
+        console.error(`${result.cause}`);
         return EXIT_CODE[result.error];
       }
       return SUCCESS;
@@ -760,13 +705,13 @@ async function main(): Promise<number> {
     case "delete": {
       const [clientId, targetUsername] = positionals;
       if (!values.yes) {
-        console.error(`delete is permanent. Add --yes to confirm.\n\n${USAGE}`);
+        console.error("delete is permanent. Add --yes to confirm.");
         return EXIT_CODE.delete_without_confirmation;
       }
 
       const result = await remove(clientId, targetUsername);
       if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
+        console.error(`${result.cause}`);
         return EXIT_CODE[result.error];
       }
       return SUCCESS;
@@ -783,7 +728,7 @@ async function main(): Promise<number> {
 
       const result = await masterCreate(username, password, { language });
       if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
+        console.error(`${result.cause}`);
         return EXIT_CODE[result.error];
       }
       return SUCCESS;
@@ -800,14 +745,14 @@ async function main(): Promise<number> {
         language === undefined
       ) {
         console.error(
-          `master-edit needs at least one option: --username, --password, or --language\n\n${USAGE}`
+          "master-edit needs at least one option: --username, --password, or --language"
         );
         return EXIT_CODE.edit_without_options;
       }
 
       const result = await masterEdit({ username, password, language });
       if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
+        console.error(`${result.cause}`);
         return EXIT_CODE[result.error];
       }
       return SUCCESS;
@@ -815,22 +760,17 @@ async function main(): Promise<number> {
 
     case "master-delete": {
       if (!values.yes) {
-        console.error(
-          `master-delete is permanent. Add --yes to confirm.\n\n${USAGE}`
-        );
+        console.error("master-delete is permanent. Add --yes to confirm.");
         return EXIT_CODE.delete_without_confirmation;
       }
 
       const result = await masterRemove();
       if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
+        console.error(`${result.cause}`);
         return EXIT_CODE[result.error];
       }
       return SUCCESS;
     }
-
-    default:
-      return UNEXPECTED_ERROR;
   }
 }
 
