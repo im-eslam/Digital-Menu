@@ -1,4 +1,4 @@
-import { and, asc, eq, getTableColumns, inArray } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, isNull } from "drizzle-orm";
 import { db, type DbExecutor } from "../lib/db.ts";
 import {
   menuProductPrices,
@@ -12,14 +12,8 @@ import {
   hasDefinedValues,
 } from "./_helpers.ts";
 
-export type InsertMenuProductPriceValues = {
-  productId: number;
-  nameEn?: string | null;
-  nameAr?: string | null;
-  price: number;
-  discount?: number;
-  sortOrder?: number;
-};
+export type InsertMenuProductPriceValues =
+  typeof menuProductPrices.$inferInsert;
 
 export type UpdateMenuProductPricePatch = Partial<
   Pick<
@@ -33,15 +27,14 @@ export type UpdateMenuProductPriceEntry = {
 };
 
 export class MenuProductPriceRepository {
-  static async listByConfig(
-    configId: string,
+  static async list(
+    configId: number,
     executor: DbExecutor = db
   ): Promise<MenuProductPrice[]> {
     return executor
-      .select(getTableColumns(menuProductPrices))
+      .select()
       .from(menuProductPrices)
-      .innerJoin(menuProducts, eq(menuProductPrices.productId, menuProducts.id))
-      .where(eq(menuProducts.configId, configId))
+      .where(eq(menuProductPrices.configId, configId))
       .orderBy(
         asc(menuProductPrices.productId),
         asc(menuProductPrices.sortOrder),
@@ -50,7 +43,7 @@ export class MenuProductPriceRepository {
   }
 
   static async listByCategory(
-    configId: string,
+    configId: number,
     categoryId: number | null,
     executor: DbExecutor = db
   ): Promise<MenuProductPrice[]> {
@@ -94,6 +87,23 @@ export class MenuProductPriceRepository {
         and(
           eq(menuProductPrices.productId, productId),
           eq(menuProductPrices.id, id)
+        )
+      )
+      .limit(1);
+    return row ?? null;
+  }
+
+  static async getUnlabeledByProduct(
+    productId: number,
+    executor: DbExecutor = db
+  ): Promise<MenuProductPrice | null> {
+    const [row] = await executor
+      .select()
+      .from(menuProductPrices)
+      .where(
+        and(
+          eq(menuProductPrices.productId, productId),
+          isNull(menuProductPrices.nameEn)
         )
       )
       .limit(1);

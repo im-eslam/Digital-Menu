@@ -225,17 +225,6 @@ export class MenuCategoryRepository {
     return rows.length;
   }
 
-  static async deleteAll(
-    configId: number,
-    executor: DbExecutor = db
-  ): Promise<number> {
-    const rows = await executor
-      .delete(menuCategories)
-      .where(eq(menuCategories.configId, configId))
-      .returning({ id: menuCategories.id });
-    return rows.length;
-  }
-
   static async nextSortOrder(
     configId: number,
     executor: DbExecutor = db

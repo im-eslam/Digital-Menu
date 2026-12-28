@@ -12,11 +12,8 @@ import {
   hasDefinedValues,
 } from "./_helpers.ts";
 
-export type InsertMenuProductRelatedValues = {
-  productId: number;
-  relatedProductId: number;
-  sortOrder?: number;
-};
+export type InsertMenuProductRelatedValues =
+  typeof menuProductRelated.$inferInsert;
 
 export type UpdateMenuProductRelatedPatch = Partial<
   Pick<MenuProductRelated, "relatedProductId" | "sortOrder">
@@ -27,18 +24,14 @@ export type UpdateMenuProductRelatedEntry = {
 };
 
 export class MenuProductRelatedRepository {
-  static async listByConfig(
-    configId: string,
+  static async list(
+    configId: number,
     executor: DbExecutor = db
   ): Promise<MenuProductRelated[]> {
     return executor
-      .select(getTableColumns(menuProductRelated))
+      .select()
       .from(menuProductRelated)
-      .innerJoin(
-        menuProducts,
-        eq(menuProductRelated.productId, menuProducts.id)
-      )
-      .where(eq(menuProducts.configId, configId))
+      .where(eq(menuProductRelated.configId, configId))
       .orderBy(
         asc(menuProductRelated.productId),
         asc(menuProductRelated.sortOrder),
@@ -47,7 +40,7 @@ export class MenuProductRelatedRepository {
   }
 
   static async listByCategory(
-    configId: string,
+    configId: number,
     categoryId: number | null,
     executor: DbExecutor = db
   ): Promise<MenuProductRelated[]> {

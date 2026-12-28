@@ -1,10 +1,6 @@
 import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { db, type DbExecutor } from "../lib/db.ts";
-import {
-  menuProducts,
-  type Badge,
-  type MenuProduct,
-} from "../models/menu-products.ts";
+import { menuProducts, type MenuProduct } from "../models/menu-products.ts";
 import {
   buildNextSortOrder,
   buildSortOrderCase,
@@ -12,18 +8,7 @@ import {
   hasDefinedValues,
 } from "./_helpers.ts";
 
-export type InsertMenuProductValues = {
-  configId: string;
-  categoryId?: number | null;
-  nameEn: string;
-  nameAr: string;
-  descriptionEn?: string;
-  descriptionAr?: string;
-  image?: string;
-  isAvailable?: boolean;
-  badge?: Badge | null;
-  sortOrder?: number;
-};
+export type InsertMenuProductValues = typeof menuProducts.$inferInsert;
 
 export type UpdateMenuProductPatch = Partial<
   Pick<
@@ -45,8 +30,8 @@ export type UpdateMenuProductEntry = {
 };
 
 export class MenuProductRepository {
-  static async listByConfig(
-    configId: string,
+  static async list(
+    configId: number,
     executor: DbExecutor = db
   ): Promise<MenuProduct[]> {
     return executor
@@ -57,7 +42,7 @@ export class MenuProductRepository {
   }
 
   static async listByCategory(
-    configId: string,
+    configId: number,
     categoryId: number | null,
     executor: DbExecutor = db
   ): Promise<MenuProduct[]> {
@@ -74,7 +59,7 @@ export class MenuProductRepository {
   }
 
   static async getById(
-    configId: string,
+    configId: number,
     id: number,
     executor: DbExecutor = db
   ): Promise<MenuProduct | null> {
@@ -87,7 +72,7 @@ export class MenuProductRepository {
   }
 
   static async existByIds(
-    configId: string,
+    configId: number,
     ids: readonly number[],
     executor: DbExecutor = db
   ): Promise<boolean> {
@@ -130,7 +115,7 @@ export class MenuProductRepository {
   }
 
   static async update(
-    configId: string,
+    configId: number,
     id: number,
     patch: UpdateMenuProductPatch,
     executor: DbExecutor = db
@@ -148,7 +133,7 @@ export class MenuProductRepository {
   }
 
   static async updateMany(
-    configId: string,
+    configId: number,
     entries: readonly UpdateMenuProductEntry[],
     executor: DbExecutor = db
   ): Promise<MenuProduct[]> {
@@ -167,8 +152,46 @@ export class MenuProductRepository {
     return updated;
   }
 
+  static async clearCategory(
+    configId: number,
+    categoryId: number,
+    executor: DbExecutor = db
+  ): Promise<number> {
+    const rows = await executor
+      .update(menuProducts)
+      .set({ categoryId: null })
+      .where(
+        and(
+          eq(menuProducts.configId, configId),
+          eq(menuProducts.categoryId, categoryId)
+        )
+      )
+      .returning({ id: menuProducts.id });
+    return rows.length;
+  }
+
+  static async clearCategories(
+    configId: number,
+    categoryIds: readonly number[],
+    executor: DbExecutor = db
+  ): Promise<number> {
+    if (categoryIds.length === 0) return 0;
+
+    const rows = await executor
+      .update(menuProducts)
+      .set({ categoryId: null })
+      .where(
+        and(
+          eq(menuProducts.configId, configId),
+          inArray(menuProducts.categoryId, [...categoryIds])
+        )
+      )
+      .returning({ id: menuProducts.id });
+    return rows.length;
+  }
+
   static async delete(
-    configId: string,
+    configId: number,
     id: number,
     executor: DbExecutor = db
   ): Promise<boolean> {
@@ -180,7 +203,7 @@ export class MenuProductRepository {
   }
 
   static async deleteMany(
-    configId: string,
+    configId: number,
     ids: readonly number[],
     executor: DbExecutor = db
   ): Promise<number> {
@@ -199,7 +222,7 @@ export class MenuProductRepository {
   }
 
   static async nextSortOrder(
-    configId: string,
+    configId: number,
     categoryId: number | null,
     executor: DbExecutor = db
   ): Promise<number> {
@@ -216,7 +239,7 @@ export class MenuProductRepository {
   }
 
   static async reorderByCategory(
-    configId: string,
+    configId: number,
     categoryId: number | null,
     orderedIds: readonly number[],
     executor: DbExecutor = db

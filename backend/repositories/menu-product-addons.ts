@@ -12,12 +12,8 @@ import {
   hasDefinedValues,
 } from "./_helpers.ts";
 
-export type InsertMenuProductAddonValues = {
-  productId: number;
-  addonId: number;
-  isBaristaWay?: boolean;
-  sortOrder?: number;
-};
+export type InsertMenuProductAddonValues =
+  typeof menuProductAddons.$inferInsert;
 
 export type UpdateMenuProductAddonPatch = Partial<
   Pick<MenuProductAddon, "isBaristaWay" | "sortOrder">
@@ -28,15 +24,14 @@ export type UpdateMenuProductAddonEntry = {
 };
 
 export class MenuProductAddonRepository {
-  static async listByConfig(
-    configId: string,
+  static async list(
+    configId: number,
     executor: DbExecutor = db
   ): Promise<MenuProductAddon[]> {
     return executor
-      .select(getTableColumns(menuProductAddons))
+      .select()
       .from(menuProductAddons)
-      .innerJoin(menuProducts, eq(menuProductAddons.productId, menuProducts.id))
-      .where(eq(menuProducts.configId, configId))
+      .where(eq(menuProductAddons.configId, configId))
       .orderBy(
         asc(menuProductAddons.productId),
         asc(menuProductAddons.sortOrder),
@@ -45,7 +40,7 @@ export class MenuProductAddonRepository {
   }
 
   static async listByCategory(
-    configId: string,
+    configId: number,
     categoryId: number | null,
     executor: DbExecutor = db
   ): Promise<MenuProductAddon[]> {
@@ -75,6 +70,17 @@ export class MenuProductAddonRepository {
       .from(menuProductAddons)
       .where(eq(menuProductAddons.productId, productId))
       .orderBy(asc(menuProductAddons.sortOrder), asc(menuProductAddons.id));
+  }
+
+  static async listByAddon(
+    addonId: number,
+    executor: DbExecutor = db
+  ): Promise<MenuProductAddon[]> {
+    return executor
+      .select()
+      .from(menuProductAddons)
+      .where(eq(menuProductAddons.addonId, addonId))
+      .orderBy(asc(menuProductAddons.productId), asc(menuProductAddons.id));
   }
 
   static async getById(

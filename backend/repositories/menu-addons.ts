@@ -175,15 +175,6 @@ export class MenuAddonRepository {
     return updated;
   }
 
-  static async setAvailable(
-    configId: number,
-    id: number,
-    isAvailable: boolean,
-    executor: DbExecutor = db
-  ): Promise<MenuAddon | null> {
-    return MenuAddonRepository.update(configId, id, { isAvailable }, executor);
-  }
-
   static async delete(
     configId: number,
     id: number,
@@ -208,17 +199,6 @@ export class MenuAddonRepository {
       .where(
         and(eq(menuAddons.configId, configId), inArray(menuAddons.id, [...ids]))
       )
-      .returning({ id: menuAddons.id });
-    return rows.length;
-  }
-
-  static async deleteAll(
-    configId: number,
-    executor: DbExecutor = db
-  ): Promise<number> {
-    const rows = await executor
-      .delete(menuAddons)
-      .where(eq(menuAddons.configId, configId))
       .returning({ id: menuAddons.id });
     return rows.length;
   }
