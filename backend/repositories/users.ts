@@ -50,23 +50,19 @@ export class UserRepository {
   static async getByUsername(
     username: string,
     clientId: string,
-    options?: { includeMaster?: boolean },
     executor: DbExecutor = db
   ): Promise<User | null> {
-    const tenantMatch = and(
-      eq(users.clientId, clientId),
-      eq(users.username, username),
-      eq(users.isMaster, false)
-    );
-    const masterMatch = and(
-      eq(users.isMaster, true),
-      eq(users.username, username)
-    );
-    const where = options?.includeMaster
-      ? or(tenantMatch, masterMatch)
-      : tenantMatch;
-
-    const [row] = await executor.select().from(users).where(where).limit(1);
+    const [row] = await executor
+      .select()
+      .from(users)
+      .where(
+        and(
+          eq(users.clientId, clientId),
+          eq(users.username, username),
+          eq(users.isMaster, false)
+        )
+      )
+      .limit(1);
     return row ?? null;
   }
 

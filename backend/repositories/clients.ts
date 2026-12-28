@@ -100,6 +100,14 @@ export class ClientRepository {
     return updated;
   }
 
+  static async setActive(
+    id: string,
+    isActive: boolean,
+    executor: DbExecutor = db
+  ): Promise<Client | null> {
+    return ClientRepository.update(id, { isActive }, executor);
+  }
+
   static async delete(id: string, executor: DbExecutor = db): Promise<boolean> {
     const rows = await executor
       .delete(clients)
@@ -118,6 +126,11 @@ export class ClientRepository {
       .delete(clients)
       .where(inArray(clients.id, [...ids]))
       .returning({ id: clients.id });
+    return rows.length;
+  }
+
+  static async deleteAll(executor: DbExecutor = db): Promise<number> {
+    const rows = await executor.delete(clients).returning({ id: clients.id });
     return rows.length;
   }
 }
