@@ -1,22 +1,16 @@
-import { and, asc, eq, getTableColumns, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, type DbExecutor } from "../lib/db.ts";
 import {
   menuPairingItems,
   type MenuPairingItem,
 } from "../models/menu-pairing-items.ts";
-import { menuPairings } from "../models/menu-pairings.ts";
 import {
   buildNextSortOrder,
   buildSortOrderCase,
   hasDefinedValues,
 } from "./_helpers.ts";
 
-export type InsertMenuPairingItemValues = {
-  pairingId: number;
-  productId: number;
-  quantity?: number;
-  sortOrder?: number;
-};
+export type InsertMenuPairingItemValues = typeof menuPairingItems.$inferInsert;
 
 export type UpdateMenuPairingItemPatch = Partial<
   Pick<MenuPairingItem, "quantity" | "sortOrder">
@@ -27,15 +21,14 @@ export type UpdateMenuPairingItemEntry = {
 };
 
 export class MenuPairingItemRepository {
-  static async listByConfig(
-    configId: string,
+  static async list(
+    configId: number,
     executor: DbExecutor = db
   ): Promise<MenuPairingItem[]> {
     return executor
-      .select(getTableColumns(menuPairingItems))
+      .select()
       .from(menuPairingItems)
-      .innerJoin(menuPairings, eq(menuPairingItems.pairingId, menuPairings.id))
-      .where(eq(menuPairings.configId, configId))
+      .where(eq(menuPairingItems.configId, configId))
       .orderBy(
         asc(menuPairingItems.pairingId),
         asc(menuPairingItems.sortOrder),
@@ -52,6 +45,17 @@ export class MenuPairingItemRepository {
       .from(menuPairingItems)
       .where(eq(menuPairingItems.pairingId, pairingId))
       .orderBy(asc(menuPairingItems.sortOrder), asc(menuPairingItems.id));
+  }
+
+  static async listByProduct(
+    productId: number,
+    executor: DbExecutor = db
+  ): Promise<MenuPairingItem[]> {
+    return executor
+      .select()
+      .from(menuPairingItems)
+      .where(eq(menuPairingItems.productId, productId))
+      .orderBy(asc(menuPairingItems.pairingId), asc(menuPairingItems.id));
   }
 
   static async getById(

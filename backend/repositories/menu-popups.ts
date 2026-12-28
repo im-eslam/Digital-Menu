@@ -3,21 +3,27 @@ import { db, type DbExecutor } from "../lib/db.ts";
 import { menuPopups, type MenuPopup } from "../models/menu-popups.ts";
 import { hasDefinedValues } from "./_helpers.ts";
 
-export type InsertMenuPopupValues = {
-  configId: string;
-  enabled?: boolean;
-  image?: string | null;
-  targetUrl?: string | null;
-  delaySeconds?: number;
-};
+export type InsertMenuPopupValues = typeof menuPopups.$inferInsert;
 
 export type UpdateMenuPopupPatch = Partial<
   Pick<MenuPopup, "enabled" | "image" | "targetUrl" | "delaySeconds">
 >;
 
 export class MenuPopupRepository {
+  static async getById(
+    id: number,
+    executor: DbExecutor = db
+  ): Promise<MenuPopup | null> {
+    const [row] = await executor
+      .select()
+      .from(menuPopups)
+      .where(eq(menuPopups.id, id))
+      .limit(1);
+    return row ?? null;
+  }
+
   static async getByConfig(
-    configId: string,
+    configId: number,
     executor: DbExecutor = db
   ): Promise<MenuPopup | null> {
     const [row] = await executor
@@ -37,7 +43,7 @@ export class MenuPopupRepository {
   }
 
   static async update(
-    configId: string,
+    configId: number,
     patch: UpdateMenuPopupPatch,
     executor: DbExecutor = db
   ): Promise<MenuPopup | null> {
@@ -54,7 +60,7 @@ export class MenuPopupRepository {
   }
 
   static async delete(
-    configId: string,
+    configId: number,
     executor: DbExecutor = db
   ): Promise<boolean> {
     const rows = await executor

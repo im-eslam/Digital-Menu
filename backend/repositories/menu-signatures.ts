@@ -6,15 +6,11 @@ import {
 } from "../models/menu-signatures.ts";
 import { buildNextSortOrder, buildSortOrderCase } from "./_helpers.ts";
 
-export type InsertMenuSignatureValues = {
-  configId: string;
-  productId: number;
-  sortOrder?: number;
-};
+export type InsertMenuSignatureValues = typeof menuSignatures.$inferInsert;
 
 export class MenuSignatureRepository {
-  static async listByConfig(
-    configId: string,
+  static async list(
+    configId: number,
     executor: DbExecutor = db
   ): Promise<MenuSignature[]> {
     return executor
@@ -25,7 +21,7 @@ export class MenuSignatureRepository {
   }
 
   static async getById(
-    configId: string,
+    configId: number,
     id: number,
     executor: DbExecutor = db
   ): Promise<MenuSignature | null> {
@@ -39,8 +35,26 @@ export class MenuSignatureRepository {
     return row ?? null;
   }
 
+  static async getByProduct(
+    configId: number,
+    productId: number,
+    executor: DbExecutor = db
+  ): Promise<MenuSignature | null> {
+    const [row] = await executor
+      .select()
+      .from(menuSignatures)
+      .where(
+        and(
+          eq(menuSignatures.configId, configId),
+          eq(menuSignatures.productId, productId)
+        )
+      )
+      .limit(1);
+    return row ?? null;
+  }
+
   static async exists(
-    configId: string,
+    configId: number,
     productId: number,
     executor: DbExecutor = db
   ): Promise<boolean> {
@@ -81,7 +95,7 @@ export class MenuSignatureRepository {
   }
 
   static async delete(
-    configId: string,
+    configId: number,
     productId: number,
     executor: DbExecutor = db
   ): Promise<boolean> {
@@ -98,7 +112,7 @@ export class MenuSignatureRepository {
   }
 
   static async deleteMany(
-    configId: string,
+    configId: number,
     productIds: readonly number[],
     executor: DbExecutor = db
   ): Promise<number> {
@@ -117,7 +131,7 @@ export class MenuSignatureRepository {
   }
 
   static async nextSortOrder(
-    configId: string,
+    configId: number,
     executor: DbExecutor = db
   ): Promise<number> {
     const [row] = await executor
@@ -128,7 +142,7 @@ export class MenuSignatureRepository {
   }
 
   static async reorder(
-    configId: string,
+    configId: number,
     orderedProductIds: readonly number[],
     executor: DbExecutor = db
   ): Promise<void> {

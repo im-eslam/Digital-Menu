@@ -1,0 +1,243 @@
+# Phase A - Core Code 
+## A.1 — `common/` — the mini framework
+`common/` is the layer every route and service is built on. It has one job split into four parts: carry success/failure between modules, name the vocabulary they use, translate that into HTTP, and translate Zod into that same vocabulary.
+### 1. `types/` — vocabulary
+- **`error-category.ts`** — `ErrorCategory`, the closed set of error kinds (`Validation`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `PayloadTooLarge`, `TooManyRequests`, `InternalServerError`). Shared between `returns.ts` (types `AppError.type`) and `http.ts` (indexes `HTTP_ERROR_STATUS`). Lives on its own because it's vocabulary, not logic — two files depend on it independently.
+- **`global-errors.ts`** — `GLOBAL_ERRORS`, concrete `AppError` values not tied to any one feature (404, 413, 429, 500), used by the global not-found handler, body-size limit, rate limiter, and `app.onError`. `satisfies Record<string, AppError>` means it fails to compile if a value stops matching the `AppError` shape.
+### 2. `returns.ts` — the in-app language
+Defines how success and failure move between modules, with no knowledge of HTTP:
+
+- `AppError` — `{ type: ErrorCategory; code: string }`. `type` is the category that gets translated to a status code later, in `http.ts`; `code` is the opaque string the response body exposes.
+- `Result<Value>` — the return type for anything eventually exposed to the web. A success carries `value`; a failure carries an `AppError` plus an optional `cause` (used for logging only, never returned to the client).
+- `Outcome<Value, Reason>` — the general form, for failures that aren't an `AppError`. `Result<T>` is `Outcome<T, AppError>` specialized.
+- `Result.ok()` / `Result.fail()` and `Outcome.ok()` / `Outcome.fail()` are the only way to construct either type; both support a no-value `ok()` call for the void-success case.
+
+This is the highest-risk file in `common/` — every service's return type depends on it, so a small edit here has the largest blast radius in the backend. This isn't theoretical: a Prettier formatting fix to this exact file once broke the `code:check` pipeline. Treat any change here as a change to a contract the whole backend relies on, not a local edit.
+### 3. `validation.ts` — Zod translation
+One function, `parseInput(schema, value, fieldErrorMap, fallback)`. Runs `schema.safeParse`; on success returns `Result.ok(parsed.data)`. On failure, takes the _first_ Zod issue only, looks up `fieldErrorMap[field][issueCode]` for a feature-specific `AppError`, and falls back to the caller's `fallback` if no mapping exists. `FieldErrorMap` (`Record<field, Record<issueCode, AppError>>`) is defined here and built per-feature by each caller — this file never grows as features are added.
+### 4. `http.ts` — HTTP translation
+The single point where HTTP enters and leaves the app, and the single point of logging.
+- **`handleResult(c, result)`** — maps a `Result` to a `Response`. Failure → `HTTP_ERROR_STATUS` (the one exhaustive `ErrorCategory → status code` map) plus `{ errorCode }` in the body. Success with no value → `204`. Success with a value → `200` with the value as JSON.
+- **`logError(...)`** — logs every failure: `errorCode`, `statusCode`, `method`, `path`, `requestId`, and `cause` unconditionally. `statusCode >= 500` logs at `error`; otherwise `warn`.
+- **`readJsonBody(c, invalidInputError)`** — wraps `c.req.json()`, converting a parse failure into a `Result.fail` using a caller-supplied `AppError`.
+### Dependency direction
+```
+types/error-category.ts, types/global-errors.ts   (vocabulary)
+                ↓
+            returns.ts                              (the language — depends only on error-category.ts)
+                ↓                    ↓
+            http.ts              validation.ts       (translators — never import each other)
+```
+
+`returns.ts` must never import from `http.ts` or `validation.ts`. Not enforced by tooling — holds by convention, which is why it's stated here explicitly.
+
+## A.2 — `lib/` — shared utilities
+`lib/` holds functionality that doesn't belong to a single feature — used by one feature today but not logically tied to it, and often reused elsewhere (scripts, other features). Grouped by **functionality, not domain/feature** — e.g. if it grows, a grouping like "storage" or "auth-crypto" is correct, a grouping like "users" or "orders" is not, since that would reintroduce the coupling `lib/` exists to avoid.
+
+Currently flat (`password.ts`, `token.ts`, `r2.ts`, `db.ts`, `env.ts`, `logger.ts`) — correct for the current file count. Each file has one clearly distinct concern; grouping now would mean guessing at a taxonomy before there's evidence for one. Revisit only once two or more files share a real sub-concern.
+### Rules every file in `lib/` follows
+1. **No logging.** `lib/` functions don't import or call `logger`. Logging is the caller's responsibility — a `lib/` function fails or returns, and whatever called it decides whether/how that's logged. The one exception is `db.ts`'s connection-pool error handler (see below) — a background event with no caller to hand the error to, not a function failure, so there's no "caller hierarchy" for it to bubble up through.
+2. **`Outcome`, not `Result` — and only when a failure is worth surfacing explicitly.** `lib/` has no concept of HTTP, so it never returns `Result` (that's `common/`'s HTTP-facing type). Most `lib/` functions don't return `Outcome` either: a wrong password is just `false`, a missing storage object is just `null`. `Outcome` is reserved for cases where the caller genuinely needs to branch on _why_ something failed — e.g. `token.ts`'s `authenticateToken` distinguishes `missing_token` / `expired` / `invalid` because the HTTP layer maps each to different handling.
+### What's in here today
+- **`password.ts`** — hashing and verifying passwords (bcrypt), with a timing-safe dummy comparison when no stored hash exists, to avoid leaking "user doesn't exist" via response time.
+- **`token.ts`** — JWT issuing and verification. `authenticateToken` returns `Outcome<TokenPayload, TokenFailureReason>` — the one place in `lib/` where `Outcome` carries real, distinct failure reasons the caller needs.
+- **`r2.ts`** — object storage (Cloudflare R2 via S3-compatible SDK): upload, get, head, list, delete, delete-by-prefix. Not-found is `null`, not `Outcome` — expected absence, not a failure worth naming.
+- **`db.ts`** — the Postgres connection pool and Drizzle client. Exports `db`, `DbTransaction`, `DbExecutor`.
+- **`env.ts`** — parses and validates `process.env` once at startup via Zod; throws synchronously on invalid config (this is the one place throwing is correct — there's no caller yet to return an `Outcome` to, and no request in flight to log against).
+- **`logger.ts`** — the `pino` logger itself, with secret-field redaction. Infrastructure, not a `lib/` consumer — the two rules above describe how other `lib/` files relate to this one, not a rule this file follows itself.
+### Known deviation
+`db.ts`'s `pool.on("error", ...)` logs directly, the one exception to rule 1 above. Deliberate: pool errors are asynchronous driver-level events, not something raised inside a function call that a caller is awaiting — there's nothing to bubble the failure up to.
+## A.3 — `middleware/` — request pipeline
+`middleware/` is distinct from `lib/`: these functions are wired directly into Hono's request pipeline (`app.use(...)`, or per-route in a controller's `routes()`), know about `Context`, and are allowed to use `Result` / `handleResult` / `GLOBAL_ERRORS` because they're HTTP-facing by definition — unlike `lib/`, which stays ignorant of HTTP entirely.
+### `body-limit.ts`
+A thin factory wrapping Hono's built-in `bodyLimit`:
+
+```ts
+export function limitBody(maxSize: number): MiddlewareHandler {
+  return bodyLimit({
+    maxSize,
+    onError: (c) => handleResult(c, Result.fail(GLOBAL_ERRORS.PayloadTooLarge)),
+  });
+}
+```
+
+No internal state, no per-route override logic — it just turns a size limit into a middleware that responds via the app's normal error shape on overflow.
+
+**Why there's no override mechanism inside this file:** stacking two `limitBody(...)` middlewares on the same request does not produce an "override." Hono runs middleware in registration order, and middleware that rejects a request (via `onError`) never calls `next()` — so a stricter, earlier `limitBody` always wins over a looser, later one; the later one never even runs. An override has to happen at the routing layer, not inside this function.
+
+**How overrides are actually done, in `app.ts`:** the global default is applied to `/api/*`, with specific routes that need a larger limit excluded via `hono/combine`'s `except(...)`:
+
+```ts
+app.use(
+  "/api/*",
+  except(
+    [
+      "/api/:clientPath/admin/menu/products/:id/image",
+      "/api/:clientPath/admin/menu/popup/image",
+    ],
+    limitBody(1 * 1024 * 1024)
+  )
+);
+```
+
+Each excluded route then declares its own, larger `limitBody(...)` directly in its own route registration (same pattern as `rateLimit({...})` being applied per-route) — so every request passes through exactly one `limitBody` check: the global default, or that route's own, never both.
+
+**Rule going forward:** any new route needing a non-default body limit must be added to this `except(...)` list in `app.ts` _and_ given its own `limitBody(...)` at its route registration. Adding only one half silently breaks it — leaving it out of `except` means the route is still rejected by the global 1MB limit before its own, larger `limitBody` ever runs; adding it to `except` without a route-level `limitBody` means that route has no body limit at all.
+### `rate-limiter.ts`
+```ts
+export function rateLimit(options: { windowMs: number; limit: number }): MiddlewareHandler {
+  return rateLimiter({
+    ...options,
+    standardHeaders: "draft-7",
+    keyGenerator: clientIp,
+    handler: async (c, _next, limiterOptions) =>
+      handleResult(
+        c,
+        Result.fail(
+          GLOBAL_ERRORS.TooManyRequests,
+          `rate limit hit by ${await limiterOptions.keyGenerator(c)}`
+        )
+      ),
+  });
+}
+```
+
+Applied per-route (e.g. `router.post("/:clientPath/admin/login", rateLimit({ windowMs: ..., limit: ... }), AuthController.login)`), not globally — each route that needs rate limiting declares its own window and limit.
+
+- **`clientIp(c)`** — the key a client is bucketed by. Prefers `x-forwarded-for` (last entry, trimmed) only when `env.trustProxy` is set; otherwise falls back to the raw connection's remote address via `getConnInfo`; `"unknown"` if neither is available. This is intentionally more careful than the library's own basic docs example (`c.req.header("x-forwarded-for") ?? ""`), which the library's own docs warn against using blindly since multiple clients can share an IP (NAT, corporate networks, VPNs).
+- **`handler`** reads the key via `limiterOptions.keyGenerator(c)` (the library's own config, passed in as the handler's third argument) rather than recomputing it — so the log line can never drift out of sync with whatever `keyGenerator` is actually configured to do.
+- **Store:** uses the library's default in-memory store. This means rate-limit counters are per-process — if this ever runs as more than one instance/process behind a load balancer, each instance tracks its own count independently, effectively multiplying the real limit by the number of instances. Revisit with the library's `RedisStore` if/when this moves to multi-instance deployment.
+### What's not in `middleware/` and why
+Validation, auth-token checks, and anything feature-specific stay in their own feature's controller/routes — `middleware/` only holds cross-cutting concerns applied broadly across routes (body size, rate limiting), not anything tied to a single feature's domain logic.
+## A.4 — Root files — `app.ts` and `server.ts`
+### `app.ts` — the app, assembled
+Builds the Hono app and wires every cross-cutting concern around the feature controllers, in registration order (order matters: Hono runs middleware in the order it's registered, and a middleware that rejects a request never reaches anything registered after it).
+
+1. **`requestId()`, `secureHeaders()`** — on `*`, every request, including any outside `/api`.
+2. **`cors(...)`** — scoped to `/api/*`. Registered _before_ the body-limit middleware deliberately: CORS headers must be attached even to a rejected (e.g. 413) response, and a CORS preflight (`OPTIONS`) request has no body to check in the first place.
+3. **`except([...], limitBody(1MB))`** — the global body-size default on `/api/*`, excluding routes that need a larger limit:
+    
+    ```ts
+    app.use(
+      "/api/*",
+      except(
+        [
+          "/api/:clientPath/admin/menu/products/:id/image",
+          "/api/:clientPath/admin/menu/popup/image",
+        ],
+        limitBody(1 * 1024 * 1024)
+      )
+    );
+    ```
+    
+    Each excluded route must declare its own, larger `limitBody(...)` directly at its own route registration — see `middleware/body-limit.ts`'s section for why stacking two `limitBody` checks does not "override" (the stricter one always runs first and wins).
+    
+4. **`compress()`** — applied individually to specific large-listing `GET` endpoints, not broadly, so small or non-`GET` responses on the same prefix aren't compressed for no benefit:
+    
+    ```ts
+    app.use("/api/:clientPath/admin/reviews", compress());
+    app.use("/api/:clientPath/menu", compress());
+    app.use("/api/:clientPath/admin/menu/products", compress());
+    ```
+    
+    A path here with no trailing `/*` matches only that exact path, not anything nested under it — confirmed correct for all three lines against the actual route definitions in each controller.
+    
+5. **`app.route("/api", ...)`** — one line per feature controller. `DatabaseController` is registered first because it owns DB health/management concerns, not because of path overlap with the other controllers (there is none).
+6. **`app.notFound(...)` / `app.onError(...)`** — the two global fallbacks, both going through the same `handleResult` / `Result.fail` / `GLOBAL_ERRORS` path every feature route uses, so an unmatched route or an uncaught exception produces the same response shape as any other error.
+
+**Rule for adding a route that needs a non-default body limit:** it must be added to the `except` list here _and_ given its own `limitBody(...)` at its route registration. Doing only one half breaks it silently — see `middleware/`'s section.
+
+**Rule for adding a new large-listing endpoint:** add it to the `compress()` list here explicitly, by its exact path, rather than reaching for a prefix wildcard — a wildcard would also compress small single-item `GET`, `PATCH`, `POST`, and `204` responses on the same prefix.
+### `server.ts` — process entry point
+Starts the Node server via `@hono/node-server`'s `serve({ fetch: app.fetch, port: env.port }, ...)`, logging the bound port on startup. Graceful shutdown is wired to both `SIGINT` and `SIGTERM`, calling `server.close(...)` and exiting `1` if the close itself errors, `0` otherwise.
+
+No forced-timeout fallback today — if `server.close`'s callback never fires (e.g. a connection that never drains), shutdown waits indefinitely. Not a defect, just an open-ended wait worth knowing about; a `setTimeout(() => process.exit(1), N)` alongside `server.close()` would cap it if that ever becomes a problem in practice.
+#
+---
+# Phase B - Database Modeling
+`models/` defines the PostgreSQL schema via Drizzle ORM across 14 tables: 3 tenant/auth/review tables flat at `models/` root (`clients.ts`, `users.ts`, `reviews.ts`) and 11 menu tables grouped under `models/menu/` (re-exported through `models/menu/_index.ts`).
+
+The guiding principle for what belongs in the database: **only store data that is operationally managed, frequently edited, or structurally relational.** Static client-facing landing data (social links, working hours, branch addresses) is deliberately kept out of the schema — a `client_info` table was prototyped during review and intentionally cut to avoid over-engineering rarely edited presentation data.
+## B.1 — Schema-wide rules and conventions
+Every file in `models/` follows the same set of rules so the schema is valid and self-enforcing on its own, independent of any application code.
+### 1. What lives in a model file (and what doesn't)
+- **A model describes only what a stored row _is_:** the `pgTable(...)` definition, its field-shape `*_LIMITS` / enum constants, and `export type Row = typeof table.$inferSelect`.
+- **Operations stay outside `models/`:** create/update input shapes (`$inferInsert`-derived) and query/endpoint limits (`search`, `paging`, `bulkDelete`) belong with the layer performing those operations, never in the model file.
+### 2. DB constraints are the last line of defense
+Keep `.notNull()`, `.default(...)`, `.defaultNow()`, and `CHECK` constraints in the schema rather than delegating them solely to request validation — scripts, migrations, and direct writes bypass HTTP routes. Request validation may be stricter than the DB (e.g., URL format checks or multi-row rules), never more permissive.
+### 3. Limits, `CHECK` constraints, and Drizzle/Postgres rules
+- **Required text fields:** State `min` and `max` in `*_LIMITS` and enforce them at the DB level from that const via `sql.raw(...)` — either with a `*_min_length` check (`length(trim(...)) >= min`), a derived `*_pattern` check that already implies the floor (`clients.id`, `clients.path`, `users.username`), or a derived `IN (...)` check (`users.language`).
+- **Optional text fields:**
+  - Empty-string defaults (`reviews.name/contact`, `menu_products.descriptionEn/Ar`) omit `min` and have no min-length check.
+  - Nullable optional fields (`menu_products.image`, `menu_product_prices.nameEn/Ar`, `menu_popups.image/targetUrl`) omit `min` from `*_LIMITS` so the const doesn't read as required, and enforce non-blank-when-non-null via `> 0`.
+- **Numeric invariants:** Domain bounds (`price >= 0`, `0 <= discount <= price`, `sort_order >= 0`, `delay_seconds >= 0`, `quantity >= 1`) live directly in `check(...)` rather than `*_LIMITS`. Pure link tables with no text columns (`product-addons`, `product-related`, `signatures`, `pairing-items`) export no `*_LIMITS`.
+
+**Drizzle / Postgres traps (rules going forward):**
+1. **No bare JS interpolations in `check(...)`:** `` sql`${NUM}` `` compiles to a `$1` bind parameter, which Postgres rejects in DDL (`42P02`). Always inline constants with `${sql.raw(String(...))}` or `${sql.raw(pattern.source)}`.
+2. **POSIX regex caveat:** Postgres `~` uses POSIX regex, not JS regex, and patterns spliced into `'${sql.raw(pattern.source)}'` must not contain `'`.
+3. **No subqueries in `CHECK` constraints:** Postgres forbids subqueries in `CHECK` (`0A000`); multi-row invariants stay outside the DB schema.
+4. **Drizzle `enum` is TypeScript-only:** `varchar(..., { enum: CONST })` narrows TypeScript types but emits a plain `varchar` in SQL. Always pair it with a derived `IN (${sql.raw(CONST.map((v) => `'${v}'`).join(", "))})` `CHECK` constraint (`users.language`, `menu_products.badge`).
+5. **3-valued `NULL` logic in `CHECK`:** Postgres passes a `CHECK` that evaluates to `TRUE` *or* `NULL` (only `FALSE` fails). Nullable pair checks must explicitly assert `IS NOT NULL` before calling functions like `length(trim(...))` (see `ck_menu_product_prices_name`).
+### 4. Primary keys and `(t) => [...]` ordering
+- **Primary keys:** `clients` uses a manually assigned `varchar(50)` `id` PK; `menu_config` uses `clientId` as its 1:1 PK + FK anchor. All other 12 tables — including 1:1 `menu_popups` — use a separate identity surrogate PK (`integer("id").primaryKey().generatedAlwaysAsIdentity()`), following the rule not to reuse an FK as PK on feature tables so cardinality can change later without a PK migration.
+- **Canonical `(t) => [...]` order across all 14 tables:**
+  ```
+  foreignKey  →  check  →  unique  →  uniqueIndex  →  index
+  ```
+  Single-column FKs are inlined via `.references(...)` on the column; multi-column (composite) FKs must live in `(t) => [...]` via `foreignKey(...)` because Drizzle and SQL cannot inline multi-column FKs.
+### 5. Cross-tenant integrity via composite foreign keys
+Every menu child table carries `configId` and references every tenant-scoped parent via a composite FK `(configId, parentId) → parent(configId, id)`, making cross-tenant references impossible at the database level across the entire menu schema.
+- **Rule going forward:** Parent targets of composite FKs must use `unique("uq_...").on(t.configId, t.id)` — **not** `uniqueIndex(...)` — because Drizzle Kit emits `CREATE UNIQUE INDEX` *after* `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY`, which breaks migrations.
+- **Nullable composite FK (`menu_products.categoryId`):** Because `config_id` is `NOT NULL` and Drizzle `0.45.4` does not support Postgres 15+'s column-scoped `ON DELETE SET NULL ("category_id")`, `fk_menu_products_category` uses `onDelete: "no action"`. Deleting a category requires clearing `category_id = NULL` on its products first inside the same transaction.
+### 6. `sortOrder` & bilingual conventions
+- **`sortOrder` (`integer`, `notNull`, `default 0`, `>= 0`):** Present only on standalone ordered sections (`menu_categories`, `menu_products`, `menu_signatures`, `menu_pairings`) and attachment-ordered children (`menu_product_prices`, `menu_product_addons`, `menu_product_related`, `menu_pairing_items`). Omitted on reusable lookup catalogs with no standalone ordered view (`menu_addons`) and 1:1 singletons (`menu_config`, `menu_popups`).
+- **Fixed bilingual columns (`nameEn`/`nameAr`):** Intentionally fixed to English + Arabic across all 5 named menu tables (no third language planned).
+### 7. Deliberately excluded from `models/`
+- `client_info` (working hours, social links, branch addresses) — cut; kept in frontend code.
+- Payment links / payment provider fields — out of scope (high tamper surface).
+- Subcategories (`parentCategoryId`), category/addon images, multi-branch tenant hierarchy, allergens/dietary tags, loyalty, and analytics — deferred until required by an actual client.
+## B.2 — Tenant, auth, and review tables (`models/` root)
+Flat at `models/` root (`clients.ts`, `users.ts`, `reviews.ts`). Deleting a `clients` row cascades through `users`, `reviews`, and `menu_config` (which cascades through all 10 menu child tables).
+### `clients.ts` (`clients`)
+The tenant root.
+- **`id` vs. `path`:** `id` (`varchar(50)` PK) is the immutable FK target referenced by every other domain; `path` (`varchar(50)`, unique via `ix_clients_path`) is the public URL slug, independently renamable without cascading FK updates.
+- **Limits & checks:** `CLIENT_LIMITS` sets `id` and `path` to `{ min: 1, max: 50, pattern: /^[a-z0-9]+(-[a-z0-9]+)*$/ }` (safe URL segments and case-insensitive subdomain labels; `min` simplified from `2` to `1` since the regex already requires at least one alphanumeric character). `ck_clients_id_pattern` and `ck_clients_path_pattern` imply non-empty; free-text `name` (`min: 1, max: 120`) has `ck_clients_name_min_length`. Reserved-slug protection (`api`, `admin`, etc.) lives at the application layer.
+- **Lifecycle:** `isActive` (`default true`) is the soft-suspend flag; hard `DELETE` cascades the entire tenant. Carries `createdAt` and `updatedAt` (`defaultNow()`).
+### `users.ts` (`users`)
+Unified table for tenant staff and the single platform master admin.
+- **Single-master invariant:** `ix_users_single_master` (partial unique index on `(1) WHERE is_master`) enforces at most one master account platform-wide by business rule. `ck_users_master_matches_client` (`is_master = (client_id IS NULL)`) guarantees master accounts never belong to a client and tenant users always do.
+- **Permissions:** Bitmask `USER_PERMISSIONS` (`reviews = 1`, `menu = 2`, `manageUsers = 4`; `ALL_USER_PERMISSIONS = 7`). `ck_users_permissions_shape` enforces `(is_master AND permissions = 0) OR (NOT is_master AND permissions BETWEEN 0 AND 7)`.
+- **Field validation:** `username` (`min: 3, max: 50`, `ck_users_username_pattern` implies length bounds), `passwordHash` (`min: 1, max: 255`, `ck_users_password_hash_min_length` blocks empty hashes), `language` (`LANGUAGES = ["en", "ar"]`, `min: 2, max: 2`, TS enum + `ck_users_language`), and `ix_users_username_per_client` (partial unique on `(client_id, username) WHERE client_id IS NOT NULL`). `USER_LIMITS.password` (`min: 10, max: 72`) documents plaintext input bounds only (not a DB column). Carries `createdAt` and `updatedAt`.
+### `reviews.ts` (`reviews`)
+Private-feedback submissions from customers (`clientId` FK cascade, `createdAt`).
+- **Columns & checks:** Optional `name` (`max: 80`, `default ""`) and `contact` (`max: 120`, `default ""`) intentionally carry no pattern check because anonymous customer contact formats vary freely. Required `message` (`min: 3, max: 1000`) is enforced by `ck_reviews_message_min_length` (`length(trim(message)) >= 3`).
+- **Index:** `ix_reviews_client_created` on `(client_id, created_at DESC, id DESC)` for newest-first listing.
+- **Layering note:** Endpoint/query limits (`search`, `paging`, `bulkDelete`) are deliberately excluded from `REVIEW_LIMITS`.
+## B.3 — Menu tables (`models/menu/`)
+11 tables anchored on `menu_config` and re-exported from `models/menu/_index.ts`. Every menu child table carries `config_id → menu_config(client_id)` (`ON DELETE cascade ON UPDATE cascade`). Only `menu_config` carries `updatedAt`; the 10 child tables omit it.
+### Relationship tree
+
+clients (id) └── menu_config (client_id PK) [1:1, cascade] ├── menu_categories [uq(config_id, id)] ├── menu_addons [uq(config_id, id)] ├── menu_products [uq(config_id, id), nullable composite FK → categories (no action)] │ ├── menu_product_prices [composite FK → products] │ ├── menu_product_addons [composite FKs → products, addons] │ ├── menu_product_related [2x composite FKs → products (self-ref)] │ └── menu_signatures [composite FK → products, unique product_id] ├── menu_popups [unique config_id, own id PK] └── menu_pairings [uq(config_id, id)] └── menu_pairing_items [composite FKs → pairings, products]
+
+*(Every child table also holds a direct `config_id → menu_config(client_id)` cascade FK.)*
+### 1. Anchor — `config.ts` (`menu_config`)
+1:1 anchor for a client's menu (`clientId` PK + FK cascade, `updatedAt`).
+- `currency` (`varchar(3)`) is trusted as the unit for every bare-integer price in the menu. `MENU_CONFIG_LIMITS.currency` (`{ min: 3, max: 3, pattern: /^[A-Z]+$/ }`) stays open to any 3-letter uppercase ISO 4217 code via three distinct, non-overlapping guards: `varchar(3)` (max), `ck_menu_config_currency_min_length` (min 3), and `ck_menu_config_currency_pattern` (uppercase ASCII letters only).
+### 2. Menu-level catalogs — `categories.ts`, `addons.ts`
+- **`menu_categories`:** Bilingual `nameEn`/`nameAr` (`min: 1, max: 120`, combined `ck_menu_categories_name_min_length`), case- and whitespace-insensitive unique per menu (`ix_menu_categories_name_en/ar` on `(config_id, lower(trim(...)))`), `sortOrder >= 0`, `uq_menu_categories_config_id` backing `menu_products`, and `ix_menu_categories_config(config_id, sort_order, id)`. Flat (no subcategories or images).
+- **`menu_addons`:** Reusable per-menu modifier catalog (`nameEn`/`nameAr` unique per menu via `ix_menu_addons_name_en/ar`, `ck_menu_addons_name_min_length`, `price >= 0`, `isAvailable` default `true`), and `uq_menu_addons_config_id` on `(config_id, id)` (which both backs `menu_product_addons` and serves ordered `(config_id, id)` lookups without a duplicate index). Intentionally omits `sortOrder`.
+### 3. Product group — `products.ts`, `product-prices.ts`, `product-addons.ts`, `product-related.ts`
+- **`menu_products`:** Bilingual `nameEn`/`nameAr` (`min: 1, max: 120`, `ck_menu_products_name_min_length`; duplicates allowed across categories), optional `descriptionEn`/`descriptionAr` (`max: 2000`, `default ""`), optional nullable `image` (`max: 500`, `ck_menu_products_image`), `isAvailable` (`default true`), optional `badge` (`BADGES = ["new", "top"]`, `max: 20`, TS enum + derived `ck_menu_products_badge`), nullable `categoryId` with composite FK `fk_menu_products_category` (`onDelete: "no action"`, `onUpdate: "cascade"`), `sortOrder >= 0`, `uq_menu_products_config_id` backing 5 downstream composite FKs, and indexes `ix_menu_products_config` and `ix_menu_products_config_category`. All pricing is delegated to `menu_product_prices`.
+- **`menu_product_prices`:** Supports single-price products (`nameEn = null, nameAr = null`, capped at one unlabeled row per product via partial unique index `ix_menu_product_prices_single_unlabeled`) and labeled size/variant tiers (`max: 60`).
+  - `ck_menu_product_prices_name` enforces both-`NULL` or both-non-null-and-non-blank in one check (explicit `IS NOT NULL` prevents SQL 3-valued `NULL` bypass). `MENU_PRODUCT_PRICE_LIMITS` omits `min` because `name` is optional.
+  - Pricing invariant: `price >= 0`, `discount` (`default 0`, `0 <= discount <= price`), stored generated `final = price - discount`, `sortOrder >= 0`, composite FK `fk_menu_product_prices_product`, indexes `ix_menu_product_prices_config` and `ix_menu_product_prices_product`.
+- **`menu_product_addons`:** Product-to-addon link (`isBaristaWay` default `false`, `sortOrder >= 0`), composite FKs `fk_menu_product_addons_product` and `fk_menu_product_addons_addon`, unique `ix_menu_product_addons_pair(product_id, addon_id)`, and lookup indexes on `config_id`, `(product_id, sort_order, id)`, and `addon_id`.
+- **`menu_product_related`:** Self-referential product recommendations (`ck_menu_product_related_no_self`, `sortOrder >= 0`), composite FKs `fk_menu_product_related_product` and `fk_menu_product_related_target` (both tenant-scoped to `menu_products(config_id, id)`), unique `ix_menu_product_related_pair(product_id, related_product_id)`, and lookup indexes on `config_id`, `(product_id, sort_order, id)`, and `related_product_id`.
+### 4. Marketing group — `popups.ts`, `signatures.ts`, `pairings.ts`, `pairing-items.ts`
+- **`menu_popups`:** 1:1 per menu via `uniqueIndex("ix_menu_popups_config")` with its own identity `id` PK. Optional nullable `image` and `targetUrl` (`max: 500`, non-blank when non-null via `ck_menu_popups_image` / `ck_menu_popups_target_url`; no `min` in `MENU_POPUP_LIMITS`), `enabled` (`default false`), `delaySeconds` (`default 1`, `>= 0`), and `ck_menu_popups_enabled_requires_image` (`NOT enabled OR image IS NOT NULL`).
+- **`menu_signatures`:** Ordered featured-products list (`sortOrder >= 0`), composite FK `fk_menu_signatures_product`, unique `ix_menu_signatures_product(product_id)`, and `ix_menu_signatures_config(config_id, sort_order, id)`.
+- **`menu_pairings`:** Bundle offers with required bilingual `nameEn`/`nameAr` (`min: 1, max: 120`, `ck_menu_pairings_name_min_length`), `price >= 0`, `discount` (`default 0`, `0 <= discount <= price`), stored generated `final = price - discount` (same pricing pattern as `menu_product_prices`), `isAvailable` (`default true`), `sortOrder >= 0`, `uq_menu_pairings_config_id`, and `ix_menu_pairings_config(config_id, sort_order, id)`.
+- **`menu_pairing_items`:** Bundle contents (`quantity` default `1`, `>= 1`; `sortOrder >= 0`), composite FKs `fk_menu_pairing_items_pairing` and `fk_menu_pairing_items_product`, unique `ix_menu_pairing_items_pair(pairing_id, product_id)`, and lookup indexes on `config_id`, `(pairing_id, sort_order, id)`, and `product_id`.
+#
+---
+# Phase C - Repo Engineering 

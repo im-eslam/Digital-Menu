@@ -7,15 +7,13 @@ import {
   hasDefinedValues,
 } from "./_helpers.ts";
 
-export type InsertMenuPairingValues = {
-  configId: string;
-  price: number;
-  discount?: number;
-  sortOrder?: number;
-};
+export type InsertMenuPairingValues = typeof menuPairings.$inferInsert;
 
 export type UpdateMenuPairingPatch = Partial<
-  Pick<MenuPairing, "price" | "discount" | "sortOrder">
+  Pick<
+    MenuPairing,
+    "nameEn" | "nameAr" | "price" | "discount" | "isAvailable" | "sortOrder"
+  >
 >;
 export type UpdateMenuPairingEntry = {
   id: number;
@@ -23,8 +21,8 @@ export type UpdateMenuPairingEntry = {
 };
 
 export class MenuPairingRepository {
-  static async listByConfig(
-    configId: string,
+  static async list(
+    configId: number,
     executor: DbExecutor = db
   ): Promise<MenuPairing[]> {
     return executor
@@ -35,7 +33,7 @@ export class MenuPairingRepository {
   }
 
   static async getById(
-    configId: string,
+    configId: number,
     id: number,
     executor: DbExecutor = db
   ): Promise<MenuPairing | null> {
@@ -71,7 +69,7 @@ export class MenuPairingRepository {
   }
 
   static async update(
-    configId: string,
+    configId: number,
     id: number,
     patch: UpdateMenuPairingPatch,
     executor: DbExecutor = db
@@ -89,7 +87,7 @@ export class MenuPairingRepository {
   }
 
   static async updateMany(
-    configId: string,
+    configId: number,
     entries: readonly UpdateMenuPairingEntry[],
     executor: DbExecutor = db
   ): Promise<MenuPairing[]> {
@@ -109,7 +107,7 @@ export class MenuPairingRepository {
   }
 
   static async delete(
-    configId: string,
+    configId: number,
     id: number,
     executor: DbExecutor = db
   ): Promise<boolean> {
@@ -121,7 +119,7 @@ export class MenuPairingRepository {
   }
 
   static async deleteMany(
-    configId: string,
+    configId: number,
     ids: readonly number[],
     executor: DbExecutor = db
   ): Promise<number> {
@@ -140,7 +138,7 @@ export class MenuPairingRepository {
   }
 
   static async nextSortOrder(
-    configId: string,
+    configId: number,
     executor: DbExecutor = db
   ): Promise<number> {
     const [row] = await executor
@@ -151,7 +149,7 @@ export class MenuPairingRepository {
   }
 
   static async reorder(
-    configId: string,
+    configId: number,
     orderedIds: readonly number[],
     executor: DbExecutor = db
   ): Promise<void> {
