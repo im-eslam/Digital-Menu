@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   pgTable,
@@ -34,10 +35,7 @@ export const menuProducts = pgTable(
         onUpdate: "cascade",
       }),
 
-    categoryId: integer("category_id").references(() => menuCategories.id, {
-      onDelete: "set null",
-      onUpdate: "cascade",
-    }),
+    categoryId: integer("category_id"),
 
     nameEn: varchar("name_en", {
       length: MENU_PRODUCT_LIMITS.name.max,
@@ -57,9 +55,7 @@ export const menuProducts = pgTable(
       .notNull()
       .default(""),
 
-    image: varchar("image", { length: MENU_PRODUCT_LIMITS.image.max })
-      .notNull()
-      .default(""),
+    image: varchar("image", { length: MENU_PRODUCT_LIMITS.image.max }),
 
     isAvailable: boolean("is_available").notNull().default(true),
 
@@ -71,9 +67,22 @@ export const menuProducts = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
+    foreignKey({
+      columns: [t.configId, t.categoryId],
+      foreignColumns: [menuCategories.configId, menuCategories.id],
+      name: "fk_menu_products_category",
+    })
+      .onDelete("no action")
+      .onUpdate("cascade"),
+
     check(
       "ck_menu_products_name_min_length",
       sql`length(trim(${t.nameEn})) >= ${sql.raw(String(MENU_PRODUCT_LIMITS.name.min))} AND length(trim(${t.nameAr})) >= ${sql.raw(String(MENU_PRODUCT_LIMITS.name.min))}`
+    ),
+
+    check(
+      "ck_menu_products_image",
+      sql`${t.image} IS NULL OR length(trim(${t.image})) > 0`
     ),
 
     check(
@@ -93,8 +102,6 @@ export const menuProducts = pgTable(
       t.sortOrder,
       t.id
     ),
-
-    index("ix_menu_products_category").on(t.categoryId),
   ]
 );
 

@@ -2,7 +2,6 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
-  index,
   integer,
   pgTable,
   unique,
@@ -57,8 +56,6 @@ export const menuAddons = pgTable(
       t.configId,
       sql`lower(trim(${t.nameAr}))`
     ),
-
-    index("ix_menu_addons_config").on(t.configId, t.id),
   ]
 );
 
