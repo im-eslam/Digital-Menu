@@ -8,7 +8,7 @@ const TOKEN_TTL_SECONDS = 2 * 60 * 60;
 
 const tokenPayloadSchema = z.object({
   userId: z.number().int().min(1),
-  clientId: z.string().nullable(),
+  clientId: z.string().min(1).nullable(),
 });
 
 function extractBearerToken(
@@ -36,10 +36,11 @@ export async function authenticateToken(
   try {
     rawPayload = await verify(token, env.jwtSecret, "HS256");
   } catch (err) {
-    return Outcome.fail(
-      err instanceof JwtTokenExpired ? "expired" : "invalid",
-      err
-    );
+    if (err instanceof JwtTokenExpired) {
+      return Outcome.fail("expired", "jwt token expired");
+    }
+    const reason = err instanceof Error ? err.name : "unknown";
+    return Outcome.fail("invalid", `jwt verification failed (${reason})`);
   }
 
   const parsed = tokenPayloadSchema.safeParse(rawPayload);
@@ -62,6 +63,7 @@ export async function issueToken(
     {
       userId,
       clientId,
+      iat: now,
       exp: now + TOKEN_TTL_SECONDS,
     },
     env.jwtSecret,
