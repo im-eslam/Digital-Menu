@@ -1,5 +1,12 @@
 import { sql } from "drizzle-orm";
-import { check, pgTable, timestamp, varchar } from "drizzle-orm/pg-core";
+import {
+  check,
+  integer,
+  pgTable,
+  timestamp,
+  uniqueIndex,
+  varchar,
+} from "drizzle-orm/pg-core";
 import { CLIENT_LIMITS, clients } from "./clients.ts";
 
 export const MENU_CONFIG_LIMITS = {
@@ -9,8 +16,10 @@ export const MENU_CONFIG_LIMITS = {
 export const menuConfig = pgTable(
   "menu_config",
   {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+
     clientId: varchar("client_id", { length: CLIENT_LIMITS.id.max })
-      .primaryKey()
+      .notNull()
       .references(() => clients.id, {
         onDelete: "cascade",
         onUpdate: "cascade",
@@ -32,6 +41,8 @@ export const menuConfig = pgTable(
       "ck_menu_config_currency_pattern",
       sql`${t.currency} ~ '${sql.raw(MENU_CONFIG_LIMITS.currency.pattern.source)}'`
     ),
+
+    uniqueIndex("ix_menu_config_client").on(t.clientId),
   ]
 );
 

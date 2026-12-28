@@ -8,8 +8,7 @@ import {
   unique,
   varchar,
 } from "drizzle-orm/pg-core";
-import { CLIENT_LIMITS } from "./clients.ts";
-import { menuConfig } from "./config.ts";
+import { menuConfig } from "./menu-config.ts";
 
 export const MENU_PAIRING_LIMITS = {
   name: { min: 1, max: 120 },
@@ -20,9 +19,9 @@ export const menuPairings = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    configId: varchar("config_id", { length: CLIENT_LIMITS.id.max })
+    configId: integer("config_id")
       .notNull()
-      .references(() => menuConfig.clientId, {
+      .references(() => menuConfig.id, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),

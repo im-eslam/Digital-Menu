@@ -3,8 +3,8 @@ import { db, type DbExecutor } from "../lib/db.ts";
 import {
   menuProductPrices,
   type MenuProductPrice,
-} from "../models/product-prices.ts";
-import { menuProducts } from "../models/products.ts";
+} from "../models/menu-product-prices.ts";
+import { menuProducts } from "../models/menu-products.ts";
 import {
   buildNextSortOrder,
   buildSortOrderCase,

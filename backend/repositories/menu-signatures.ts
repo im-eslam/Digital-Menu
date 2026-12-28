@@ -1,6 +1,9 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, type DbExecutor } from "../lib/db.ts";
-import { menuSignatures, type MenuSignature } from "../models/signatures.ts";
+import {
+  menuSignatures,
+  type MenuSignature,
+} from "../models/menu-signatures.ts";
 import { buildNextSortOrder, buildSortOrderCase } from "./_helpers.ts";
 
 export type InsertMenuSignatureValues = {

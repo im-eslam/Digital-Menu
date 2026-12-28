@@ -3,8 +3,8 @@ import { db, type DbExecutor } from "../lib/db.ts";
 import {
   menuPairingItems,
   type MenuPairingItem,
-} from "../models/pairing-items.ts";
-import { menuPairings } from "../models/pairings.ts";
+} from "../models/menu-pairing-items.ts";
+import { menuPairings } from "../models/menu-pairings.ts";
 import {
   buildNextSortOrder,
   buildSortOrderCase,

@@ -1,19 +1,19 @@
 import { Result } from "../../../common/returns.ts";
 import { db, type DbExecutor } from "../../../lib/db.ts";
-import type { MenuPairingItem } from "../../../models/pairing-items.ts";
-import type { MenuPairing } from "../../../models/pairings.ts";
-import { MenuConfigRepository } from "../../../repositories/config.ts";
+import type { MenuPairingItem } from "../../../models/menu-pairing-items.ts";
+import type { MenuPairing } from "../../../models/menu-pairings.ts";
+import { MenuConfigRepository } from "../../../repositories/menu-config.ts";
 import {
   MenuPairingItemRepository,
   type InsertMenuPairingItemValues,
   type UpdateMenuPairingItemEntry,
   type UpdateMenuPairingItemPatch,
-} from "../../../repositories/pairing-items.ts";
+} from "../../../repositories/menu-pairing-items.ts";
 import {
   MenuPairingRepository,
   type UpdateMenuPairingPatch,
-} from "../../../repositories/pairings.ts";
-import { MenuProductRepository } from "../../../repositories/products.ts";
+} from "../../../repositories/menu-pairings.ts";
+import { MenuProductRepository } from "../../../repositories/menu-products.ts";
 import type { DeletedCountDto } from "../dtos/read/_helpers.ts";
 import {
   toMenuPairing,

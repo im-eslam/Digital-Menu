@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MENU_CONFIG_LIMITS } from "../../../../models/config.ts";
+import { MENU_CONFIG_LIMITS } from "../../../../models/menu-config.ts";
 import { safeString } from "./_helpers.ts";
 
 export const menuCurrencySchema = safeString(MENU_CONFIG_LIMITS.currency);

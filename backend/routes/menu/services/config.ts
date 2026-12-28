@@ -1,5 +1,5 @@
 import { Result } from "../../../common/returns.ts";
-import { MenuConfigRepository } from "../../../repositories/config.ts";
+import { MenuConfigRepository } from "../../../repositories/menu-config.ts";
 import { toMenuConfig, type MenuConfigDto } from "../dtos/read/config.ts";
 import type {
   CreateMenuConfigInput,

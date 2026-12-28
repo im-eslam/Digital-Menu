@@ -1,6 +1,9 @@
 import { z } from "zod";
-import { MENU_PRODUCT_PRICE_LIMITS } from "../../../../models/product-prices.ts";
-import { BADGES, MENU_PRODUCT_LIMITS } from "../../../../models/products.ts";
+import { MENU_PRODUCT_PRICE_LIMITS } from "../../../../models/menu-product-prices.ts";
+import {
+  BADGES,
+  MENU_PRODUCT_LIMITS,
+} from "../../../../models/menu-products.ts";
 import {
   MAX_BULK_ITEMS,
   hasUniqueIds,

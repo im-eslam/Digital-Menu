@@ -1,4 +1,4 @@
-import type { MenuConfig } from "../../../../models/config.ts";
+import type { MenuConfig } from "../../../../models/menu-config.ts";
 
 export interface MenuConfigDto {
   readonly id: string;

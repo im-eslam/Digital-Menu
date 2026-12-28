@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db, type DbExecutor } from "../lib/db.ts";
-import { menuAddons, type MenuAddon } from "../models/addons.ts";
+import { menuAddons, type MenuAddon } from "../models/menu-addons.ts";
 import { hasDefinedValues } from "./_helpers.ts";
 
 export type InsertMenuAddonValues = {

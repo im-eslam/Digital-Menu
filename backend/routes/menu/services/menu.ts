@@ -1,16 +1,16 @@
 import { Result } from "../../../common/returns.ts";
-import { MenuAddonRepository } from "../../../repositories/addons.ts";
-import { MenuCategoryRepository } from "../../../repositories/categories.ts";
+import { MenuAddonRepository } from "../../../repositories/menu-addons.ts";
+import { MenuCategoryRepository } from "../../../repositories/menu-categories.ts";
 import { ClientRepository } from "../../../repositories/clients.ts";
-import { MenuConfigRepository } from "../../../repositories/config.ts";
-import { MenuPairingItemRepository } from "../../../repositories/pairing-items.ts";
-import { MenuPairingRepository } from "../../../repositories/pairings.ts";
-import { MenuPopupRepository } from "../../../repositories/popups.ts";
-import { MenuProductAddonRepository } from "../../../repositories/product-addons.ts";
-import { MenuProductPriceRepository } from "../../../repositories/product-prices.ts";
-import { MenuProductRelatedRepository } from "../../../repositories/product-related.ts";
-import { MenuProductRepository } from "../../../repositories/products.ts";
-import { MenuSignatureRepository } from "../../../repositories/signatures.ts";
+import { MenuConfigRepository } from "../../../repositories/menu-config.ts";
+import { MenuPairingItemRepository } from "../../../repositories/menu-pairing-items.ts";
+import { MenuPairingRepository } from "../../../repositories/menu-pairings.ts";
+import { MenuPopupRepository } from "../../../repositories/menu-popups.ts";
+import { MenuProductAddonRepository } from "../../../repositories/menu-product-addons.ts";
+import { MenuProductPriceRepository } from "../../../repositories/menu-product-prices.ts";
+import { MenuProductRelatedRepository } from "../../../repositories/menu-product-related.ts";
+import { MenuProductRepository } from "../../../repositories/menu-products.ts";
+import { MenuSignatureRepository } from "../../../repositories/menu-signatures.ts";
 import { toMenu, type MenuDto } from "../dtos/read/menu.ts";
 import { MenuErrors } from "../errors/menu.ts";
 

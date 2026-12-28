@@ -7,21 +7,19 @@ import {
   integer,
   pgTable,
   uniqueIndex,
-  varchar,
 } from "drizzle-orm/pg-core";
-import { CLIENT_LIMITS } from "./clients.ts";
-import { menuAddons } from "./addons.ts";
-import { menuConfig } from "./config.ts";
-import { menuProducts } from "./products.ts";
+import { menuAddons } from "./menu-addons.ts";
+import { menuConfig } from "./menu-config.ts";
+import { menuProducts } from "./menu-products.ts";
 
 export const menuProductAddons = pgTable(
   "menu_product_addons",
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    configId: varchar("config_id", { length: CLIENT_LIMITS.id.max })
+    configId: integer("config_id")
       .notNull()
-      .references(() => menuConfig.clientId, {
+      .references(() => menuConfig.id, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),

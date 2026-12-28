@@ -1,8 +1,8 @@
 import { Result } from "../../../common/returns.ts";
 import { db } from "../../../lib/db.ts";
-import { MenuConfigRepository } from "../../../repositories/config.ts";
-import { MenuProductRepository } from "../../../repositories/products.ts";
-import { MenuSignatureRepository } from "../../../repositories/signatures.ts";
+import { MenuConfigRepository } from "../../../repositories/menu-config.ts";
+import { MenuProductRepository } from "../../../repositories/menu-products.ts";
+import { MenuSignatureRepository } from "../../../repositories/menu-signatures.ts";
 import type { DeletedCountDto } from "../dtos/read/_helpers.ts";
 import {
   toMenuSignature,

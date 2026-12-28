@@ -7,11 +7,11 @@ import {
   uploadObject,
   type UploadedObject,
 } from "../../../lib/r2.ts";
-import { MenuConfigRepository } from "../../../repositories/config.ts";
+import { MenuConfigRepository } from "../../../repositories/menu-config.ts";
 import {
   MenuPopupRepository,
   type UpdateMenuPopupPatch,
-} from "../../../repositories/popups.ts";
+} from "../../../repositories/menu-popups.ts";
 import { toMenuPopup, type MenuPopupDto } from "../dtos/read/popup.ts";
 import { IMAGE_MIME_EXTENSIONS } from "../dtos/write/_helpers.ts";
 import type { UpdateMenuPopupInput } from "../dtos/write/popup.ts";

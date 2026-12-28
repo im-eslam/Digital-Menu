@@ -4,7 +4,7 @@ import {
   menuProducts,
   type Badge,
   type MenuProduct,
-} from "../models/products.ts";
+} from "../models/menu-products.ts";
 import {
   buildNextSortOrder,
   buildSortOrderCase,

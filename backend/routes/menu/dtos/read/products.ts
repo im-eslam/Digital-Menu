@@ -1,7 +1,7 @@
-import type { MenuProductAddon } from "../../../../models/product-addons.ts";
-import type { MenuProductPrice } from "../../../../models/product-prices.ts";
-import type { MenuProductRelated } from "../../../../models/product-related.ts";
-import type { Badge, MenuProduct } from "../../../../models/products.ts";
+import type { MenuProductAddon } from "../../../../models/menu-product-addons.ts";
+import type { MenuProductPrice } from "../../../../models/menu-product-prices.ts";
+import type { MenuProductRelated } from "../../../../models/menu-product-related.ts";
+import type { Badge, MenuProduct } from "../../../../models/menu-products.ts";
 import type { LocalizedText } from "./_helpers.ts";
 
 export interface MenuProductPriceDto {

@@ -8,9 +8,8 @@ import {
   uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
-import { CLIENT_LIMITS } from "./clients.ts";
-import { menuConfig } from "./config.ts";
-import { menuProducts } from "./products.ts";
+import { menuConfig } from "./menu-config.ts";
+import { menuProducts } from "./menu-products.ts";
 
 export const MENU_PRODUCT_PRICE_LIMITS = {
   name: { max: 60 },
@@ -21,9 +20,9 @@ export const menuProductPrices = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-    configId: varchar("config_id", { length: CLIENT_LIMITS.id.max })
+    configId: integer("config_id")
       .notNull()
-      .references(() => menuConfig.clientId, {
+      .references(() => menuConfig.id, {
         onDelete: "cascade",
         onUpdate: "cascade",
       }),

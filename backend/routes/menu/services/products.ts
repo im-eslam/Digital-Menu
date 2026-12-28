@@ -8,35 +8,35 @@ import {
   uploadObject,
   type UploadedObject,
 } from "../../../lib/r2.ts";
-import type { MenuProductAddon } from "../../../models/product-addons.ts";
-import type { MenuProductPrice } from "../../../models/product-prices.ts";
-import type { MenuProductRelated } from "../../../models/product-related.ts";
-import type { MenuProduct } from "../../../models/products.ts";
-import { MenuAddonRepository } from "../../../repositories/addons.ts";
-import { MenuCategoryRepository } from "../../../repositories/categories.ts";
-import { MenuConfigRepository } from "../../../repositories/config.ts";
+import type { MenuProductAddon } from "../../../models/menu-product-addons.ts";
+import type { MenuProductPrice } from "../../../models/menu-product-prices.ts";
+import type { MenuProductRelated } from "../../../models/menu-product-related.ts";
+import type { MenuProduct } from "../../../models/menu-products.ts";
+import { MenuAddonRepository } from "../../../repositories/menu-addons.ts";
+import { MenuCategoryRepository } from "../../../repositories/menu-categories.ts";
+import { MenuConfigRepository } from "../../../repositories/menu-config.ts";
 import {
   MenuProductAddonRepository,
   type InsertMenuProductAddonValues,
   type UpdateMenuProductAddonEntry,
   type UpdateMenuProductAddonPatch,
-} from "../../../repositories/product-addons.ts";
+} from "../../../repositories/menu-product-addons.ts";
 import {
   MenuProductPriceRepository,
   type InsertMenuProductPriceValues,
   type UpdateMenuProductPriceEntry,
   type UpdateMenuProductPricePatch,
-} from "../../../repositories/product-prices.ts";
+} from "../../../repositories/menu-product-prices.ts";
 import {
   MenuProductRelatedRepository,
   type InsertMenuProductRelatedValues,
   type UpdateMenuProductRelatedEntry,
-} from "../../../repositories/product-related.ts";
+} from "../../../repositories/menu-product-related.ts";
 import {
   MenuProductRepository,
   type InsertMenuProductValues,
   type UpdateMenuProductPatch,
-} from "../../../repositories/products.ts";
+} from "../../../repositories/menu-products.ts";
 import type { DeletedCountDto } from "../dtos/read/_helpers.ts";
 import {
   toMenuProduct,

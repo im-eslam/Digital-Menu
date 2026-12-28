@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { db, type DbExecutor } from "../lib/db.ts";
-import { menuPopups, type MenuPopup } from "../models/popups.ts";
+import { menuPopups, type MenuPopup } from "../models/menu-popups.ts";
 import { hasDefinedValues } from "./_helpers.ts";
 
 export type InsertMenuPopupValues = {
