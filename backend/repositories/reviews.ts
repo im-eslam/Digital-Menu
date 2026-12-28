@@ -16,17 +16,9 @@ import { reviews, type Review } from "../models/reviews.ts";
 
 export type InsertReviewValues = Omit<typeof reviews.$inferInsert, "createdAt">;
 
-export type ListReviewsOptions = {
-  search?: string;
-  from?: Date;
-  to?: Date;
-  page: number;
-  perPage: number;
-};
-
 function buildFilter(
   clientId: string,
-  options: Pick<ListReviewsOptions, "search" | "from" | "to">
+  options: { search?: string; from?: Date; to?: Date }
 ): SQL | undefined {
   const conditions: SQL[] = [eq(reviews.clientId, clientId)];
 
@@ -64,7 +56,13 @@ export class ReviewRepository {
 
   static async listPage(
     clientId: string,
-    options: ListReviewsOptions,
+    options: {
+      search?: string;
+      from?: Date;
+      to?: Date;
+      page: number;
+      perPage: number;
+    },
     executor: DbExecutor = db
   ): Promise<{ total: number; rows: Review[] }> {
     const where = buildFilter(clientId, options);
