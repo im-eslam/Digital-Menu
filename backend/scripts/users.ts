@@ -346,7 +346,7 @@ async function list(
     }
     rows = await UserRepository.listByClient(clientId);
   } else {
-    rows = await UserRepository.listAll();
+    rows = await UserRepository.list();
   }
 
   if (rows.length === 0) {

@@ -180,7 +180,7 @@ async function requireClient(
 }
 
 async function list(): Promise<void> {
-  const rows = await ClientRepository.listAll();
+  const rows = await ClientRepository.list();
 
   if (rows.length === 0) {
     console.log("No clients yet. Create one with: create <id> <path> <name>");
