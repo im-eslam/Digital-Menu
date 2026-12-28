@@ -3,9 +3,12 @@ import {
   count,
   desc,
   eq,
+  gte,
   ilike,
   inArray,
+  lte,
   or,
+  sql,
   type SQL,
 } from "drizzle-orm";
 import { db, type DbExecutor } from "../lib/db.ts";
@@ -13,19 +16,38 @@ import { reviews, type Review } from "../models/reviews.ts";
 
 export type InsertReviewValues = Omit<typeof reviews.$inferInsert, "createdAt">;
 
-function buildFilter(clientId: string, search?: string): SQL | undefined {
-  const inClient = eq(reviews.clientId, clientId);
-  if (!search) return inClient;
+export type ListReviewsOptions = {
+  search?: string;
+  from?: Date;
+  to?: Date;
+  page: number;
+  perPage: number;
+};
 
-  const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
-  return and(
-    inClient,
-    or(
+function buildFilter(
+  clientId: string,
+  options: Pick<ListReviewsOptions, "search" | "from" | "to">
+): SQL | undefined {
+  const conditions: SQL[] = [eq(reviews.clientId, clientId)];
+
+  if (options.from !== undefined) {
+    conditions.push(gte(reviews.createdAt, options.from));
+  }
+  if (options.to !== undefined) {
+    conditions.push(lte(reviews.createdAt, options.to));
+  }
+  if (options.search) {
+    const pattern = `%${options.search.replace(/[\\%_]/g, "\\$&")}%`;
+    const textMatch = or(
       ilike(reviews.name, pattern),
       ilike(reviews.contact, pattern),
-      ilike(reviews.message, pattern)
-    )
-  );
+      ilike(reviews.message, pattern),
+      sql`to_char(${reviews.createdAt}, 'YYYY-MM-DD') ILIKE ${pattern}`
+    );
+    if (textMatch) conditions.push(textMatch);
+  }
+
+  return and(...conditions);
 }
 
 export class ReviewRepository {
@@ -42,10 +64,10 @@ export class ReviewRepository {
 
   static async listPage(
     clientId: string,
-    options: { search?: string; page: number; perPage: number },
+    options: ListReviewsOptions,
     executor: DbExecutor = db
   ): Promise<{ total: number; rows: Review[] }> {
-    const where = buildFilter(clientId, options.search);
+    const where = buildFilter(clientId, options);
 
     const [[{ total }], rows] = await Promise.all([
       executor.select({ total: count() }).from(reviews).where(where),
@@ -81,18 +103,6 @@ export class ReviewRepository {
   ): Promise<Review> {
     const [row] = await executor.insert(reviews).values(values).returning();
     return row;
-  }
-
-  static async insertMany(
-    values: readonly InsertReviewValues[],
-    executor: DbExecutor = db
-  ): Promise<Review[]> {
-    if (values.length === 0) return [];
-
-    return executor
-      .insert(reviews)
-      .values([...values])
-      .returning();
   }
 
   static async delete(

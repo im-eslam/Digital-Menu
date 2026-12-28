@@ -30,7 +30,6 @@ types/error-category.ts, types/global-errors.ts   (vocabulary)
 ```
 
 `returns.ts` must never import from `http.ts` or `validation.ts`. Not enforced by tooling — holds by convention, which is why it's stated here explicitly.
-
 ## A.2 — `lib/` — shared utilities
 `lib/` holds functionality that doesn't belong to a single feature — used by one feature today but not logically tied to it, and often reused elsewhere (scripts, other features). Grouped by **functionality, not domain/feature** — e.g. if it grows, a grouping like "storage" or "auth-crypto" is correct, a grouping like "users" or "orders" is not, since that would reintroduce the coupling `lib/` exists to avoid.
 
@@ -155,7 +154,7 @@ No forced-timeout fallback today — if `server.close`'s callback never fires (e
 #
 ---
 # Phase B - Database Modeling
-`models/` defines the PostgreSQL schema via Drizzle ORM across 14 tables: 3 tenant/auth/review tables flat at `models/` root (`clients.ts`, `users.ts`, `reviews.ts`) and 11 menu tables grouped under `models/menu/` (re-exported through `models/menu/_index.ts`).
+`models/` defines the PostgreSQL schema via Drizzle ORM across 14 flat files: 3 tenant/auth/review tables (`clients.ts`, `users.ts`, `reviews.ts`) and 11 `menu-*` tables (`menu-config.ts`, `menu-categories.ts`, `menu-addons.ts`, `menu-products.ts`, `menu-product-prices.ts`, `menu-product-addons.ts`, `menu-product-related.ts`, `menu-popups.ts`, `menu-signatures.ts`, `menu-pairings.ts`, `menu-pairing-items.ts`).
 
 The guiding principle for what belongs in the database: **only store data that is operationally managed, frequently edited, or structurally relational.** Static client-facing landing data (social links, working hours, branch addresses) is deliberately kept out of the schema — a `client_info` table was prototyped during review and intentionally cut to avoid over-engineering rarely edited presentation data.
 ## B.1 — Schema-wide rules and conventions
@@ -179,7 +178,7 @@ Keep `.notNull()`, `.default(...)`, `.defaultNow()`, and `CHECK` constraints in 
 4. **Drizzle `enum` is TypeScript-only:** `varchar(..., { enum: CONST })` narrows TypeScript types but emits a plain `varchar` in SQL. Always pair it with a derived `IN (${sql.raw(CONST.map((v) => `'${v}'`).join(", "))})` `CHECK` constraint (`users.language`, `menu_products.badge`).
 5. **3-valued `NULL` logic in `CHECK`:** Postgres passes a `CHECK` that evaluates to `TRUE` *or* `NULL` (only `FALSE` fails). Nullable pair checks must explicitly assert `IS NOT NULL` before calling functions like `length(trim(...))` (see `ck_menu_product_prices_name`).
 ### 4. Primary keys and `(t) => [...]` ordering
-- **Primary keys:** `clients` uses a manually assigned `varchar(50)` `id` PK; `menu_config` uses `clientId` as its 1:1 PK + FK anchor. All other 12 tables — including 1:1 `menu_popups` — use a separate identity surrogate PK (`integer("id").primaryKey().generatedAlwaysAsIdentity()`), following the rule not to reuse an FK as PK on feature tables so cardinality can change later without a PK migration.
+- **Primary keys:** `clients` uses a manually assigned `varchar(50)` `id` PK. All other 13 tables — including both 1:1 tables (`menu_config` and `menu_popups`) — use a separate identity surrogate PK (`integer("id").primaryKey().generatedAlwaysAsIdentity()`), uniformly enforcing the rule never to reuse an FK as PK so cardinality can change later without a PK migration.
 - **Canonical `(t) => [...]` order across all 14 tables:**
   ```
   foreignKey  →  check  →  unique  →  uniqueIndex  →  index
@@ -196,8 +195,8 @@ Every menu child table carries `configId` and references every tenant-scoped par
 - `client_info` (working hours, social links, branch addresses) — cut; kept in frontend code.
 - Payment links / payment provider fields — out of scope (high tamper surface).
 - Subcategories (`parentCategoryId`), category/addon images, multi-branch tenant hierarchy, allergens/dietary tags, loyalty, and analytics — deferred until required by an actual client.
-## B.2 — Tenant, auth, and review tables (`models/` root)
-Flat at `models/` root (`clients.ts`, `users.ts`, `reviews.ts`). Deleting a `clients` row cascades through `users`, `reviews`, and `menu_config` (which cascades through all 10 menu child tables).
+## B.2 — Tenant, auth, and review tables
+`clients.ts`, `users.ts`, and `reviews.ts`. Deleting a `clients` row cascades through `users`, `reviews`, and `menu_config` (which cascades through all 10 menu child tables).
 ### `clients.ts` (`clients`)
 The tenant root.
 - **`id` vs. `path`:** `id` (`varchar(50)` PK) is the immutable FK target referenced by every other domain; `path` (`varchar(50)`, unique via `ix_clients_path`) is the public URL slug, independently renamable without cascading FK updates.
@@ -213,27 +212,39 @@ Private-feedback submissions from customers (`clientId` FK cascade, `createdAt`)
 - **Columns & checks:** Optional `name` (`max: 80`, `default ""`) and `contact` (`max: 120`, `default ""`) intentionally carry no pattern check because anonymous customer contact formats vary freely. Required `message` (`min: 3, max: 1000`) is enforced by `ck_reviews_message_min_length` (`length(trim(message)) >= 3`).
 - **Index:** `ix_reviews_client_created` on `(client_id, created_at DESC, id DESC)` for newest-first listing.
 - **Layering note:** Endpoint/query limits (`search`, `paging`, `bulkDelete`) are deliberately excluded from `REVIEW_LIMITS`.
-## B.3 — Menu tables (`models/menu/`)
-11 tables anchored on `menu_config` and re-exported from `models/menu/_index.ts`. Every menu child table carries `config_id → menu_config(client_id)` (`ON DELETE cascade ON UPDATE cascade`). Only `menu_config` carries `updatedAt`; the 10 child tables omit it.
+## B.3 — Menu tables (`menu-*.ts`)
+11 flat `menu-*.ts` files anchored on `menu_config`. Every menu child table carries `config_id` (`integer`) referencing `menu_config(id)` (`ON DELETE cascade ON UPDATE cascade`). Only `menu_config` carries `updatedAt`; the 10 child tables omit it.
 ### Relationship tree
+```
+clients (id)
+└── menu_config (id PK, unique client_id) [1:1, cascade]
+    ├── menu_categories [uq(config_id, id)]
+    ├── menu_addons [uq(config_id, id)]
+    ├── menu_products [uq(config_id, id), nullable composite FK → categories (no action)]
+    │   ├── menu_product_prices [composite FK → products]
+    │   ├── menu_product_addons [composite FKs → products, addons]
+    │   ├── menu_product_related [2x composite FKs → products (self-ref)]
+    │   └── menu_signatures [composite FK → products, unique product_id]
+    ├── menu_popups [id PK, unique config_id]
+    └── menu_pairings [uq(config_id, id)]
+        └── menu_pairing_items [composite FKs → pairings, products]
+```
 
-clients (id) └── menu_config (client_id PK) [1:1, cascade] ├── menu_categories [uq(config_id, id)] ├── menu_addons [uq(config_id, id)] ├── menu_products [uq(config_id, id), nullable composite FK → categories (no action)] │ ├── menu_product_prices [composite FK → products] │ ├── menu_product_addons [composite FKs → products, addons] │ ├── menu_product_related [2x composite FKs → products (self-ref)] │ └── menu_signatures [composite FK → products, unique product_id] ├── menu_popups [unique config_id, own id PK] └── menu_pairings [uq(config_id, id)] └── menu_pairing_items [composite FKs → pairings, products]
-
-*(Every child table also holds a direct `config_id → menu_config(client_id)` cascade FK.)*
-### 1. Anchor — `config.ts` (`menu_config`)
-1:1 anchor for a client's menu (`clientId` PK + FK cascade, `updatedAt`).
+*(Every child table also holds a direct `integer config_id → menu_config(id)` cascade FK.)*
+### 1. Anchor — `menu-config.ts` (`menu_config`)
+1:1 anchor for a client's menu (`id` identity PK, `clientId` `.notNull()` FK → `clients(id)` cascade, `uniqueIndex("ix_menu_config_client")`, `updatedAt`).
 - `currency` (`varchar(3)`) is trusted as the unit for every bare-integer price in the menu. `MENU_CONFIG_LIMITS.currency` (`{ min: 3, max: 3, pattern: /^[A-Z]+$/ }`) stays open to any 3-letter uppercase ISO 4217 code via three distinct, non-overlapping guards: `varchar(3)` (max), `ck_menu_config_currency_min_length` (min 3), and `ck_menu_config_currency_pattern` (uppercase ASCII letters only).
-### 2. Menu-level catalogs — `categories.ts`, `addons.ts`
+### 2. Menu-level catalogs — `menu-categories.ts`, `menu-addons.ts`
 - **`menu_categories`:** Bilingual `nameEn`/`nameAr` (`min: 1, max: 120`, combined `ck_menu_categories_name_min_length`), case- and whitespace-insensitive unique per menu (`ix_menu_categories_name_en/ar` on `(config_id, lower(trim(...)))`), `sortOrder >= 0`, `uq_menu_categories_config_id` backing `menu_products`, and `ix_menu_categories_config(config_id, sort_order, id)`. Flat (no subcategories or images).
 - **`menu_addons`:** Reusable per-menu modifier catalog (`nameEn`/`nameAr` unique per menu via `ix_menu_addons_name_en/ar`, `ck_menu_addons_name_min_length`, `price >= 0`, `isAvailable` default `true`), and `uq_menu_addons_config_id` on `(config_id, id)` (which both backs `menu_product_addons` and serves ordered `(config_id, id)` lookups without a duplicate index). Intentionally omits `sortOrder`.
-### 3. Product group — `products.ts`, `product-prices.ts`, `product-addons.ts`, `product-related.ts`
+### 3. Product group — `menu-products.ts`, `menu-product-prices.ts`, `menu-product-addons.ts`, `menu-product-related.ts`
 - **`menu_products`:** Bilingual `nameEn`/`nameAr` (`min: 1, max: 120`, `ck_menu_products_name_min_length`; duplicates allowed across categories), optional `descriptionEn`/`descriptionAr` (`max: 2000`, `default ""`), optional nullable `image` (`max: 500`, `ck_menu_products_image`), `isAvailable` (`default true`), optional `badge` (`BADGES = ["new", "top"]`, `max: 20`, TS enum + derived `ck_menu_products_badge`), nullable `categoryId` with composite FK `fk_menu_products_category` (`onDelete: "no action"`, `onUpdate: "cascade"`), `sortOrder >= 0`, `uq_menu_products_config_id` backing 5 downstream composite FKs, and indexes `ix_menu_products_config` and `ix_menu_products_config_category`. All pricing is delegated to `menu_product_prices`.
 - **`menu_product_prices`:** Supports single-price products (`nameEn = null, nameAr = null`, capped at one unlabeled row per product via partial unique index `ix_menu_product_prices_single_unlabeled`) and labeled size/variant tiers (`max: 60`).
   - `ck_menu_product_prices_name` enforces both-`NULL` or both-non-null-and-non-blank in one check (explicit `IS NOT NULL` prevents SQL 3-valued `NULL` bypass). `MENU_PRODUCT_PRICE_LIMITS` omits `min` because `name` is optional.
   - Pricing invariant: `price >= 0`, `discount` (`default 0`, `0 <= discount <= price`), stored generated `final = price - discount`, `sortOrder >= 0`, composite FK `fk_menu_product_prices_product`, indexes `ix_menu_product_prices_config` and `ix_menu_product_prices_product`.
 - **`menu_product_addons`:** Product-to-addon link (`isBaristaWay` default `false`, `sortOrder >= 0`), composite FKs `fk_menu_product_addons_product` and `fk_menu_product_addons_addon`, unique `ix_menu_product_addons_pair(product_id, addon_id)`, and lookup indexes on `config_id`, `(product_id, sort_order, id)`, and `addon_id`.
 - **`menu_product_related`:** Self-referential product recommendations (`ck_menu_product_related_no_self`, `sortOrder >= 0`), composite FKs `fk_menu_product_related_product` and `fk_menu_product_related_target` (both tenant-scoped to `menu_products(config_id, id)`), unique `ix_menu_product_related_pair(product_id, related_product_id)`, and lookup indexes on `config_id`, `(product_id, sort_order, id)`, and `related_product_id`.
-### 4. Marketing group — `popups.ts`, `signatures.ts`, `pairings.ts`, `pairing-items.ts`
+### 4. Marketing group — `menu-popups.ts`, `menu-signatures.ts`, `menu-pairings.ts`, `menu-pairing-items.ts`
 - **`menu_popups`:** 1:1 per menu via `uniqueIndex("ix_menu_popups_config")` with its own identity `id` PK. Optional nullable `image` and `targetUrl` (`max: 500`, non-blank when non-null via `ck_menu_popups_image` / `ck_menu_popups_target_url`; no `min` in `MENU_POPUP_LIMITS`), `enabled` (`default false`), `delaySeconds` (`default 1`, `>= 0`), and `ck_menu_popups_enabled_requires_image` (`NOT enabled OR image IS NOT NULL`).
 - **`menu_signatures`:** Ordered featured-products list (`sortOrder >= 0`), composite FK `fk_menu_signatures_product`, unique `ix_menu_signatures_product(product_id)`, and `ix_menu_signatures_config(config_id, sort_order, id)`.
 - **`menu_pairings`:** Bundle offers with required bilingual `nameEn`/`nameAr` (`min: 1, max: 120`, `ck_menu_pairings_name_min_length`), `price >= 0`, `discount` (`default 0`, `0 <= discount <= price`), stored generated `final = price - discount` (same pricing pattern as `menu_product_prices`), `isAvailable` (`default true`), `sortOrder >= 0`, `uq_menu_pairings_config_id`, and `ix_menu_pairings_config(config_id, sort_order, id)`.

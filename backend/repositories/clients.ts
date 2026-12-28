@@ -1,4 +1,4 @@
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { db, type DbExecutor } from "../lib/db.ts";
 import { clients, type Client } from "../models/clients.ts";
 import { hasDefinedValues } from "./_helpers.ts";
@@ -11,10 +11,6 @@ export type InsertClientValues = Omit<
 export type UpdateClientPatch = Partial<
   Pick<Client, "id" | "name" | "path" | "isActive">
 >;
-export type UpdateClientEntry = {
-  id: string;
-  patch: UpdateClientPatch;
-};
 
 export class ClientRepository {
   static async list(executor: DbExecutor = db): Promise<Client[]> {
@@ -53,18 +49,6 @@ export class ClientRepository {
     return row;
   }
 
-  static async insertMany(
-    values: readonly InsertClientValues[],
-    executor: DbExecutor = db
-  ): Promise<Client[]> {
-    if (values.length === 0) return [];
-
-    return executor
-      .insert(clients)
-      .values([...values])
-      .returning();
-  }
-
   static async update(
     id: string,
     patch: UpdateClientPatch,
@@ -82,55 +66,11 @@ export class ClientRepository {
     return row ?? null;
   }
 
-  static async updateMany(
-    entries: readonly UpdateClientEntry[],
-    executor: DbExecutor = db
-  ): Promise<Client[]> {
-    if (entries.length === 0) return [];
-
-    const updated: Client[] = [];
-    for (const entry of entries) {
-      const row = await ClientRepository.update(
-        entry.id,
-        entry.patch,
-        executor
-      );
-      if (row !== null) updated.push(row);
-    }
-    return updated;
-  }
-
-  static async setActive(
-    id: string,
-    isActive: boolean,
-    executor: DbExecutor = db
-  ): Promise<Client | null> {
-    return ClientRepository.update(id, { isActive }, executor);
-  }
-
   static async delete(id: string, executor: DbExecutor = db): Promise<boolean> {
     const rows = await executor
       .delete(clients)
       .where(eq(clients.id, id))
       .returning({ id: clients.id });
     return rows.length > 0;
-  }
-
-  static async deleteMany(
-    ids: readonly string[],
-    executor: DbExecutor = db
-  ): Promise<number> {
-    if (ids.length === 0) return 0;
-
-    const rows = await executor
-      .delete(clients)
-      .where(inArray(clients.id, [...ids]))
-      .returning({ id: clients.id });
-    return rows.length;
-  }
-
-  static async deleteAll(executor: DbExecutor = db): Promise<number> {
-    const rows = await executor.delete(clients).returning({ id: clients.id });
-    return rows.length;
   }
 }
