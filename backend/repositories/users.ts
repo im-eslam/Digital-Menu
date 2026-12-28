@@ -17,7 +17,7 @@ export type UpdateUserEntry = {
 };
 
 export class UserRepository {
-  static async listAll(executor: DbExecutor = db): Promise<User[]> {
+  static async list(executor: DbExecutor = db): Promise<User[]> {
     return executor
       .select()
       .from(users)

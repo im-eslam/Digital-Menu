@@ -17,7 +17,7 @@ export type UpdateClientEntry = {
 };
 
 export class ClientRepository {
-  static async listAll(executor: DbExecutor = db): Promise<Client[]> {
+  static async list(executor: DbExecutor = db): Promise<Client[]> {
     return executor.select().from(clients).orderBy(asc(clients.id));
   }
 
