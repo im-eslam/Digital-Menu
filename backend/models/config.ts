@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, pgTable, timestamp, varchar } from "drizzle-orm/pg-core";
-import { CLIENT_LIMITS, clients } from "../clients.ts";
+import { CLIENT_LIMITS, clients } from "./clients.ts";
 
 export const MENU_CONFIG_LIMITS = {
   currency: { min: 3, max: 3, pattern: /^[A-Z]+$/ },

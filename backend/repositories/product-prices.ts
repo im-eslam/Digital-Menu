@@ -1,16 +1,16 @@
 import { and, asc, eq, getTableColumns, inArray } from "drizzle-orm";
-import { db, type DbExecutor } from "../../lib/db.ts";
+import { db, type DbExecutor } from "../lib/db.ts";
 import {
   menuProductPrices,
   type MenuProductPrice,
-} from "../../models/menu/product-prices.ts";
-import { menuProducts } from "../../models/menu/products.ts";
+} from "../models/product-prices.ts";
+import { menuProducts } from "../models/products.ts";
 import {
   buildNextSortOrder,
   buildSortOrderCase,
   eqOrNull,
   hasDefinedValues,
-} from "../_helpers.ts";
+} from "./_helpers.ts";
 
 export type InsertMenuProductPriceValues = {
   productId: number;

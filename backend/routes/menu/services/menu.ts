@@ -1,18 +1,16 @@
 import { Result } from "../../../common/returns.ts";
+import { MenuAddonRepository } from "../../../repositories/addons.ts";
+import { MenuCategoryRepository } from "../../../repositories/categories.ts";
 import { ClientRepository } from "../../../repositories/clients.ts";
-import {
-  MenuAddonRepository,
-  MenuCategoryRepository,
-  MenuConfigRepository,
-  MenuPairingItemRepository,
-  MenuPairingRepository,
-  MenuPopupRepository,
-  MenuProductAddonRepository,
-  MenuProductPriceRepository,
-  MenuProductRelatedRepository,
-  MenuProductRepository,
-  MenuSignatureRepository,
-} from "../../../repositories/menu/_index.ts";
+import { MenuConfigRepository } from "../../../repositories/config.ts";
+import { MenuPairingItemRepository } from "../../../repositories/pairing-items.ts";
+import { MenuPairingRepository } from "../../../repositories/pairings.ts";
+import { MenuPopupRepository } from "../../../repositories/popups.ts";
+import { MenuProductAddonRepository } from "../../../repositories/product-addons.ts";
+import { MenuProductPriceRepository } from "../../../repositories/product-prices.ts";
+import { MenuProductRelatedRepository } from "../../../repositories/product-related.ts";
+import { MenuProductRepository } from "../../../repositories/products.ts";
+import { MenuSignatureRepository } from "../../../repositories/signatures.ts";
 import { toMenu, type MenuDto } from "../dtos/read/menu.ts";
 import { MenuErrors } from "../errors/menu.ts";
 

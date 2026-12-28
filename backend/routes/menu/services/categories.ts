@@ -5,8 +5,8 @@ import {
   MenuCategoryRepository,
   type UpdateMenuCategoryEntry,
   type UpdateMenuCategoryPatch,
-} from "../../../repositories/menu/categories.ts";
-import { MenuConfigRepository } from "../../../repositories/menu/config.ts";
+} from "../../../repositories/categories.ts";
+import { MenuConfigRepository } from "../../../repositories/config.ts";
 import {
   toMenuCategory,
   type MenuCategoryDto,

@@ -5,8 +5,8 @@ import {
   MenuAddonRepository,
   type UpdateMenuAddonEntry,
   type UpdateMenuAddonPatch,
-} from "../../../repositories/menu/addons.ts";
-import { MenuConfigRepository } from "../../../repositories/menu/config.ts";
+} from "../../../repositories/addons.ts";
+import { MenuConfigRepository } from "../../../repositories/config.ts";
 import { toMenuAddon, type MenuAddonDto } from "../dtos/read/addons.ts";
 import type { DeletedCountDto } from "../dtos/read/_helpers.ts";
 import type {

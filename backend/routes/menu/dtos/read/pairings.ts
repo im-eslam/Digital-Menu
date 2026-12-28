@@ -1,5 +1,5 @@
-import type { MenuPairingItem } from "../../../../models/menu/pairing-items.ts";
-import type { MenuPairing } from "../../../../models/menu/pairings.ts";
+import type { MenuPairingItem } from "../../../../models/pairing-items.ts";
+import type { MenuPairing } from "../../../../models/pairings.ts";
 
 export interface MenuPairingItemDto {
   readonly id: number;

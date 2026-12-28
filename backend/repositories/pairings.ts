@@ -1,11 +1,11 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { db, type DbExecutor } from "../../lib/db.ts";
-import { menuPairings, type MenuPairing } from "../../models/menu/pairings.ts";
+import { db, type DbExecutor } from "../lib/db.ts";
+import { menuPairings, type MenuPairing } from "../models/pairings.ts";
 import {
   buildNextSortOrder,
   buildSortOrderCase,
   hasDefinedValues,
-} from "../_helpers.ts";
+} from "./_helpers.ts";
 
 export type InsertMenuPairingValues = {
   configId: string;

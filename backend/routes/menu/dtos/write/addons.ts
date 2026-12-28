@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MENU_ADDON_LIMITS } from "../../../../models/menu/addons.ts";
+import { MENU_ADDON_LIMITS } from "../../../../models/addons.ts";
 import {
   MAX_BULK_ITEMS,
   hasUniqueIds,

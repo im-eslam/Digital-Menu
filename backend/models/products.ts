@@ -9,7 +9,7 @@ import {
   unique,
   varchar,
 } from "drizzle-orm/pg-core";
-import { CLIENT_LIMITS } from "../clients.ts";
+import { CLIENT_LIMITS } from "./clients.ts";
 import { menuCategories } from "./categories.ts";
 import { menuConfig } from "./config.ts";
 

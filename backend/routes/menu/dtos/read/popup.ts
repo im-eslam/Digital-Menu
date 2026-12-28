@@ -1,4 +1,4 @@
-import type { MenuPopup } from "../../../../models/menu/popups.ts";
+import type { MenuPopup } from "../../../../models/popups.ts";
 
 export interface MenuPopupDto {
   readonly enabled: boolean;

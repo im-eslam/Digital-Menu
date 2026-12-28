@@ -1,16 +1,16 @@
 import { and, asc, count, eq, inArray } from "drizzle-orm";
-import { db, type DbExecutor } from "../../lib/db.ts";
+import { db, type DbExecutor } from "../lib/db.ts";
 import {
   menuProducts,
   type Badge,
   type MenuProduct,
-} from "../../models/menu/products.ts";
+} from "../models/products.ts";
 import {
   buildNextSortOrder,
   buildSortOrderCase,
   eqOrNull,
   hasDefinedValues,
-} from "../_helpers.ts";
+} from "./_helpers.ts";
 
 export type InsertMenuProductValues = {
   configId: string;

@@ -1,16 +1,14 @@
-import type {
-  MenuAddon,
-  MenuCategory,
-  MenuConfig,
-  MenuPairing,
-  MenuPairingItem,
-  MenuPopup,
-  MenuProduct,
-  MenuProductAddon,
-  MenuProductPrice,
-  MenuProductRelated,
-  MenuSignature,
-} from "../../../../models/menu/_index.ts";
+import type { MenuAddon } from "../../../../models/addons.ts";
+import type { MenuCategory } from "../../../../models/categories.ts";
+import type { MenuConfig } from "../../../../models/config.ts";
+import type { MenuPairingItem } from "../../../../models/pairing-items.ts";
+import type { MenuPairing } from "../../../../models/pairings.ts";
+import type { MenuPopup } from "../../../../models/popups.ts";
+import type { MenuProductAddon } from "../../../../models/product-addons.ts";
+import type { MenuProductPrice } from "../../../../models/product-prices.ts";
+import type { MenuProductRelated } from "../../../../models/product-related.ts";
+import type { MenuProduct } from "../../../../models/products.ts";
+import type { MenuSignature } from "../../../../models/signatures.ts";
 import { toMenuAddon, type MenuAddonDto } from "./addons.ts";
 import { toMenuCategory, type MenuCategoryDto } from "./categories.ts";
 import { toMenuConfig, type MenuConfigDto } from "./config.ts";

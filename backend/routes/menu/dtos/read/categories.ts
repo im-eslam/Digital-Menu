@@ -1,4 +1,4 @@
-import type { MenuCategory } from "../../../../models/menu/categories.ts";
+import type { MenuCategory } from "../../../../models/categories.ts";
 import type { LocalizedText } from "./_helpers.ts";
 
 export interface MenuCategoryDto {

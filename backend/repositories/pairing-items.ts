@@ -1,15 +1,15 @@
 import { and, asc, eq, getTableColumns, inArray } from "drizzle-orm";
-import { db, type DbExecutor } from "../../lib/db.ts";
+import { db, type DbExecutor } from "../lib/db.ts";
 import {
   menuPairingItems,
   type MenuPairingItem,
-} from "../../models/menu/pairing-items.ts";
-import { menuPairings } from "../../models/menu/pairings.ts";
+} from "../models/pairing-items.ts";
+import { menuPairings } from "../models/pairings.ts";
 import {
   buildNextSortOrder,
   buildSortOrderCase,
   hasDefinedValues,
-} from "../_helpers.ts";
+} from "./_helpers.ts";
 
 export type InsertMenuPairingItemValues = {
   pairingId: number;

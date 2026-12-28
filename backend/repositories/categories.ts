@@ -1,14 +1,11 @@
 import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
-import { db, type DbExecutor } from "../../lib/db.ts";
-import {
-  menuCategories,
-  type MenuCategory,
-} from "../../models/menu/categories.ts";
+import { db, type DbExecutor } from "../lib/db.ts";
+import { menuCategories, type MenuCategory } from "../models/categories.ts";
 import {
   buildNextSortOrder,
   buildSortOrderCase,
   hasDefinedValues,
-} from "../_helpers.ts";
+} from "./_helpers.ts";
 
 export type InsertMenuCategoryValues = {
   configId: string;

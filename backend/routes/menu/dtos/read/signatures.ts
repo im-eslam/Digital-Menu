@@ -1,4 +1,4 @@
-import type { MenuSignature } from "../../../../models/menu/signatures.ts";
+import type { MenuSignature } from "../../../../models/signatures.ts";
 
 export interface MenuSignatureDto {
   readonly id: number;

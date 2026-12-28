@@ -8,7 +8,7 @@ import {
   uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
-import { CLIENT_LIMITS } from "../clients.ts";
+import { CLIENT_LIMITS } from "./clients.ts";
 import { menuConfig } from "./config.ts";
 import { menuProducts } from "./products.ts";
 

@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
-import { db, type DbExecutor } from "../../lib/db.ts";
-import { menuConfig, type MenuConfig } from "../../models/menu/config.ts";
+import { db, type DbExecutor } from "../lib/db.ts";
+import { menuConfig, type MenuConfig } from "../models/config.ts";
 
 export type InsertMenuConfigValues = {
   clientId: string;
