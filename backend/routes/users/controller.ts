@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { handleResult, readJsonBody } from "../../common/http.ts";
+import { Result } from "../../common/returns.ts";
 import { parseInput } from "../../common/validation.ts";
 import { USER_PERMISSIONS } from "../../models/users.ts";
 import {
@@ -7,6 +8,7 @@ import {
   type AuthContextEnv,
   type AuthUserContextEnv,
 } from "../auth/controller.ts";
+import { toUser } from "./dtos/user-read-dto.ts";
 import {
   createUserInputSchema,
   updateProfileInputSchema,
@@ -16,8 +18,8 @@ import {
 import { USER_FIELD_ERROR_MAP, UserFieldErrors } from "./errors.ts";
 import { UsersService } from "./service.ts";
 
-type ProfileContext = Context<AuthUserContextEnv, "/:clientPath/*">;
-type UserContext = Context<AuthContextEnv, "/:clientPath/*">;
+type ProfileContext = Context<AuthUserContextEnv>;
+type UserContext = Context<AuthContextEnv>;
 type UserItemContext = Context<AuthContextEnv, "/:clientPath/admin/users/:id">;
 
 export class UsersController {
@@ -130,8 +132,7 @@ export class UsersController {
   }
 
   static getProfile(c: ProfileContext): Response {
-    const result = UsersService.getProfile(c.get("user"));
-    return handleResult(c, result);
+    return handleResult(c, Result.ok(toUser(c.get("user"))));
   }
 
   static async updateProfile(c: ProfileContext): Promise<Response> {

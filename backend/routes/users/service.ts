@@ -1,4 +1,4 @@
-import { Result } from "../../common/returns.ts";
+import { Result, type AppError } from "../../common/returns.ts";
 import { hashPassword, verifyPassword } from "../../lib/password.ts";
 import type { User } from "../../models/users.ts";
 import {
@@ -14,26 +14,6 @@ import type {
   UpdateUserInput,
 } from "./dtos/user-write-dto.ts";
 import { UserErrors, UserFieldErrors } from "./errors.ts";
-
-function diffUserFields(
-  current: User,
-  next: Pick<UpdateUserPatch, "username" | "language" | "permissions">
-): UpdateUserPatch {
-  const patch: UpdateUserPatch = {};
-  if (next.username !== undefined && next.username !== current.username) {
-    patch.username = next.username;
-  }
-  if (next.language !== undefined && next.language !== current.language) {
-    patch.language = next.language;
-  }
-  if (
-    next.permissions !== undefined &&
-    next.permissions !== current.permissions
-  ) {
-    patch.permissions = next.permissions;
-  }
-  return patch;
-}
 
 async function getClientUser(
   clientId: string,
@@ -67,24 +47,50 @@ async function assertUsernameAvailable(
   return Result.ok();
 }
 
-export class UsersService {
-  static getProfile(user: User): Result<UserProfile> {
-    return Result.ok(toUser(user));
+async function applyUserUpdate(
+  current: User,
+  input: UpdateUserInput,
+  onMissing: AppError
+): Promise<Result<UserProfile>> {
+  const patch: UpdateUserPatch = {};
+
+  if (input.username !== undefined && input.username !== current.username) {
+    const available = await assertUsernameAvailable(
+      current.clientId,
+      input.username,
+      current.id
+    );
+    if (!available.isSuccess) {
+      return available;
+    }
+    patch.username = input.username;
+  }
+  if (input.language !== undefined) patch.language = input.language;
+  if (input.permissions !== undefined) patch.permissions = input.permissions;
+  if (input.password !== undefined) {
+    patch.passwordHash = await hashPassword(input.password);
   }
 
+  if (Object.keys(patch).length === 0) {
+    return Result.ok(toUser(current));
+  }
+
+  const updated = await UserRepository.update(current.id, patch);
+  if (!updated) {
+    return Result.fail(
+      onMissing,
+      `user ${current.id} (clientId=${current.clientId ?? "null"}) vanished before update`
+    );
+  }
+
+  return Result.ok(toUser(updated));
+}
+
+export class UsersService {
   static async updateProfile(
     current: User,
     input: UpdateProfileInput
   ): Promise<Result<UserProfile>> {
-    const patch = diffUserFields(current, {
-      username: input.username,
-      language: input.language,
-      permissions: undefined,
-    });
-    if (Object.keys(patch).length === 0 && input.password === undefined) {
-      return Result.ok(toUser(current));
-    }
-
     if (input.password !== undefined) {
       if (input.currentPassword === undefined) {
         return Result.fail(
@@ -104,30 +110,20 @@ export class UsersService {
       }
     }
 
-    if (patch.username !== undefined) {
-      const available = await assertUsernameAvailable(
-        current.clientId,
-        patch.username,
-        current.id
-      );
-      if (!available.isSuccess) {
-        return available;
-      }
-    }
+    return applyUserUpdate(
+      current,
+      {
+        username: input.username,
+        password: input.password,
+        language: input.language,
+      },
+      AuthErrors.Unauthorized
+    );
+  }
 
-    if (input.password !== undefined) {
-      patch.passwordHash = await hashPassword(input.password);
-    }
-
-    const updated = await UserRepository.update(current.id, patch);
-    if (!updated) {
-      return Result.fail(
-        AuthErrors.Unauthorized,
-        `user ${current.id} (clientId=${current.clientId ?? "null"}) vanished before update`
-      );
-    }
-
-    return Result.ok(toUser(updated));
+  static async list(clientId: string): Promise<Result<UserProfile[]>> {
+    const rows = await UserRepository.listByClient(clientId);
+    return Result.ok(rows.map(toUser));
   }
 
   static async getById(
@@ -139,11 +135,6 @@ export class UsersService {
       return target;
     }
     return Result.ok(toUser(target.value));
-  }
-
-  static async list(clientId: string): Promise<Result<UserProfile[]>> {
-    const rows = await UserRepository.listByClient(clientId);
-    return Result.ok(rows.map(toUser));
   }
 
   static async create(
@@ -214,39 +205,7 @@ export class UsersService {
       }
     }
 
-    const patch = diffUserFields(current, {
-      username: input.username,
-      language: input.language,
-      permissions: input.permissions,
-    });
-    if (Object.keys(patch).length === 0 && input.password === undefined) {
-      return Result.ok(toUser(current));
-    }
-
-    if (patch.username !== undefined) {
-      const available = await assertUsernameAvailable(
-        current.clientId,
-        patch.username,
-        current.id
-      );
-      if (!available.isSuccess) {
-        return available;
-      }
-    }
-
-    if (input.password !== undefined) {
-      patch.passwordHash = await hashPassword(input.password);
-    }
-
-    const updated = await UserRepository.update(current.id, patch);
-    if (!updated) {
-      return Result.fail(
-        UserErrors.UserNotFound,
-        `user ${current.id} vanished before update for clientId=${current.clientId}`
-      );
-    }
-
-    return Result.ok(toUser(updated));
+    return applyUserUpdate(current, input, UserErrors.UserNotFound);
   }
 
   static async delete(
