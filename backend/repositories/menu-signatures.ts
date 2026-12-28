@@ -4,7 +4,7 @@ import {
   menuSignatures,
   type MenuSignature,
 } from "../models/menu-signatures.ts";
-import { buildNextSortOrder, buildSortOrderCase } from "./_helpers.ts";
+import { buildNextSortOrder, buildSortOrderCase } from "./_lib.ts";
 
 export type InsertMenuSignatureValues = typeof menuSignatures.$inferInsert;
 

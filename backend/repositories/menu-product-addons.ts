@@ -10,7 +10,7 @@ import {
   buildSortOrderCase,
   eqOrNull,
   hasDefinedValues,
-} from "./_helpers.ts";
+} from "./_lib.ts";
 
 export type InsertMenuProductAddonValues =
   typeof menuProductAddons.$inferInsert;

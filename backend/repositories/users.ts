@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, ne, or, sql } from "drizzle-orm";
 import { db, type DbExecutor } from "../lib/db.ts";
 import { users, type User } from "../models/users.ts";
-import { hasDefinedValues } from "./_helpers.ts";
+import { hasDefinedValues } from "./_lib.ts";
 
 export type InsertUserValues = Omit<
   typeof users.$inferInsert,
