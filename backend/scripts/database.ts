@@ -1,5 +1,4 @@
 import { spawnSync } from "node:child_process";
-import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import path from "node:path";
 import { Outcome } from "../common/returns.ts";
 import { db } from "../lib/db.ts";
@@ -10,8 +9,6 @@ import {
   type CliFailureReason,
   type CommandSpec,
 } from "./lib/cli-args.ts";
-
-setDefaultAutoSelectFamilyAttemptTimeout(2_000);
 
 const USAGE = `npm run script:database -- <command>
 
@@ -33,12 +30,12 @@ const COMMANDS = {
   reset: { args: 0, options: { yes: { type: "boolean" } } },
 } satisfies Record<string, CommandSpec>;
 
-type DatabaseFailureReason =
+type FailureReason =
   CliFailureReason | "reset_without_confirmation" | "drizzle_kit_failed";
 
 const SUCCESS = 0;
 const UNEXPECTED_ERROR = 255;
-const EXIT_CODE: Record<DatabaseFailureReason, number> = {
+const EXIT_CODE: Record<FailureReason, number> = {
   no_command: 101,
   invalid_options: 102,
   unknown_command: 103,
@@ -49,7 +46,7 @@ const EXIT_CODE: Record<DatabaseFailureReason, number> = {
 
 function runDrizzleKit(
   command: "generate" | "migrate" | "studio"
-): Outcome<void, "drizzle_kit_failed"> {
+): Outcome<void, FailureReason> {
   const drizzleKitBin = path.resolve("node_modules/drizzle-kit/bin.cjs");
   const timeoutFlag = "--network-family-autoselection-attempt-timeout=2000";
   const nodeOptions = process.env.NODE_OPTIONS?.split(/\s+/).includes(
@@ -62,6 +59,10 @@ function runDrizzleKit(
     stdio: "inherit",
     env: { ...process.env, NODE_OPTIONS: nodeOptions },
   });
+
+  if (result.error) {
+    return Outcome.fail("drizzle_kit_failed", result.error.message);
+  }
 
   if (result.signal === "SIGINT") {
     return Outcome.ok();
@@ -90,7 +91,7 @@ async function reset(): Promise<void> {
 async function main(): Promise<number> {
   const parsedCommand = parseCliCommand(COMMANDS);
   if (!parsedCommand.isSuccess) {
-    console.error(`${parsedCommand.cause}\n\n${USAGE}`);
+    console.error(`${parsedCommand.cause}`);
     return EXIT_CODE[parsedCommand.error];
   }
 
@@ -102,28 +103,12 @@ async function main(): Promise<number> {
       return SUCCESS;
     }
 
-    case "generate": {
-      const result = runDrizzleKit("generate");
-      if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
-        return EXIT_CODE[result.error];
-      }
-      return SUCCESS;
-    }
-
-    case "migrate": {
-      const result = runDrizzleKit("migrate");
-      if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
-        return EXIT_CODE[result.error];
-      }
-      return SUCCESS;
-    }
-
+    case "generate":
+    case "migrate":
     case "studio": {
-      const result = runDrizzleKit("studio");
+      const result = runDrizzleKit(command);
       if (!result.isSuccess) {
-        console.error(`${result.cause}\n\n${USAGE}`);
+        console.error(`${result.cause}`);
         return EXIT_CODE[result.error];
       }
       return SUCCESS;
@@ -131,16 +116,13 @@ async function main(): Promise<number> {
 
     case "reset": {
       if (!values.yes) {
-        console.error(`reset is permanent. Add --yes to confirm.\n\n${USAGE}`);
+        console.error("reset is permanent. Add --yes to confirm.");
         return EXIT_CODE.reset_without_confirmation;
       }
 
       await reset();
       return SUCCESS;
     }
-
-    default:
-      return UNEXPECTED_ERROR;
   }
 }
 

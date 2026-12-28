@@ -6,18 +6,18 @@ export interface CommandSpec {
   readonly options: ParseArgsOptionsConfig;
 }
 
-export type CliFailureReason =
-  "no_command" | "invalid_options" | "unknown_command" | "wrong_arguments";
-
-export interface ParsedCommand {
-  readonly command: string;
+export interface ParsedCommand<Command extends string = string> {
+  readonly command: Command;
   readonly positionals: string[];
   readonly values: Record<string, string | boolean | undefined>;
 }
 
-export function parseCliCommand(
-  commands: Record<string, CommandSpec>
-): Outcome<ParsedCommand, CliFailureReason> {
+export type CliFailureReason =
+  "no_command" | "invalid_options" | "unknown_command" | "wrong_arguments";
+
+export function parseCliCommand<T extends Record<string, CommandSpec>>(
+  commands: T
+): Outcome<ParsedCommand<Extract<keyof T, string>>, CliFailureReason> {
   const [commandName, ...rest] = process.argv.slice(2);
 
   if (!commandName) {
@@ -43,7 +43,10 @@ export function parseCliCommand(
       options: command.options,
     });
   } catch (error) {
-    return Outcome.fail("invalid_options", error);
+    return Outcome.fail(
+      "invalid_options",
+      error instanceof Error ? error.message : error
+    );
   }
 
   if (parsed.positionals.length !== command.args) {
@@ -54,7 +57,7 @@ export function parseCliCommand(
   }
 
   return Outcome.ok({
-    command: commandName,
+    command: commandName as Extract<keyof T, string>,
     positionals: parsed.positionals,
     values: parsed.values as ParsedCommand["values"],
   });

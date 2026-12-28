@@ -326,3 +326,52 @@ Every menu child repository scopes tenant-level queries by `configId: number` (r
 - **`MenuSignatureRepository`:** `list`, `getById`, `getByProduct`, `exists(configId, productId)`, `insert`, `insertMany`, `delete(configId, productId)`, `deleteMany(configId, productIds)`, `nextSortOrder`, `reorder(configId, orderedProductIds)` (no `update*` — only `sortOrder` is mutable, handled by `reorder`).
 - **`MenuPairingRepository`:** `list`, `getById`, `insert`, `insertMany`, `update`, `updateMany` (patching `nameEn`, `nameAr`, `price`, `discount`, `isAvailable`, `sortOrder`), `delete`, `deleteMany`, `nextSortOrder`, `reorder`.
 - **`MenuPairingItemRepository`:** direct zero-join `list(configId)`, `listByPairing(pairingId)`, `listByProduct(productId)` (uses `ix_menu_pairing_items_product`), `getById(pairingId, id)`, `getByPairingAndProduct(pairingId, productId)`, `insert`, `insertMany`, `update`/`updateMany` (keyed by `productId`, patching `quantity`/`sortOrder`), `delete`/`deleteMany`, `nextSortOrder`, `reorder`.
+#
+---
+# Phase D - Features & Operational Scripts
+## D.1 — Operational CLI scripts architecture (`scripts/`)
+Operator and developer workflows that should never be exposed over HTTP (database migrations/resets, client provisioning, master/tenant user bootstrapping) live in `backend/scripts/` and are invoked through `package.json`:
+
+```
+npm run script:<name> -- <command> [args] [options]
+```
+
+Every `script:*` entry runs directly on Node (`>=22.18.0`) via `node --env-file-if-exists=.env --experimental-strip-types backend/scripts/<name>.ts` — zero compile step, full TypeScript type safety, and automatic `.env` loading.
+
+### 1. Shared parser — `scripts/lib/cli-args.ts`
+A small, unopinionated argument parser wrapping Node's built-in `node:util` `parseArgs` with zero external CLI dependencies — scripts keep full control of their own `main()` flow instead of coupling to a framework runner:
+- **`CommandSpec`** (`{ args: number; options: ParseArgsOptionsConfig }`) — each script declares its CLI surface as a single `COMMANDS` map verified with `satisfies Record<string, CommandSpec>`.
+- **`parseCliCommand<T>(commands)`** — generic over `T`, preserving literal command keys (`ParsedCommand<Extract<keyof T, string>>`) so `switch (command)` is exhaustively type-checked. Returns `Outcome<ParsedCommand<...>, CliFailureReason>` (`"no_command" | "invalid_options" | "unknown_command" | "wrong_arguments"`).
+- **Guards:** rejects missing commands (`no_command`), leading-flag invocations like `--help` (`invalid_options`), non-own prototype keys via `Object.hasOwn(commands, commandName)` (`unknown_command`), unknown/malformed flags from `parseArgs` (normalizing `Error.message` into `cause`), and positional count mismatches (`wrong_arguments`).
+
+### 2. `Outcome` (never `Result`) and deterministic exit codes
+- **Why `Outcome`, not `Result`:** `Result` is HTTP-facing (`AppError` → status code). Scripts have no HTTP layer, so fallible helpers (`parseCliCommand`, `runDrizzleKit`, validators, DB assertions) return `Outcome<Value, FailureReason>` with script-local failure unions extending `CliFailureReason`.
+- **Exit code bands** (typed exhaustively in each script via `EXIT_CODE: Record<FailureReason, number>` so adding a failure reason without assigning an exit code fails to compile):
+  - `0` — `SUCCESS`
+  - `101–104` — shared `CliFailureReason` errors (`101` `no_command`, `102` `invalid_options`, `103` `unknown_command`, `104` `wrong_arguments`)
+  - `201+` — script-specific domain failures (e.g., missing `--yes`, duplicate key, missing entity, external tool failure)
+  - `255` — `UNEXPECTED_ERROR` (uncaught runtime/DB exceptions)
+
+### 3. Standard script lifecycle & safety rules
+1. **Destructive commands require `--yes`:** Checked in `main()` before invoking the command function so handlers only receive ready-to-execute inputs; missing `--yes` prints a concise error and returns its `201+` exit code.
+2. **Concise error output:** Known failures print `${cause}` directly to `stderr` (reserving `USAGE` for `help`) and return `EXIT_CODE[error]`; unexpected thrown errors are caught once at the top level and return `255`.
+3. **Clean process exit:** `main()` returns `Promise<number>` and assigns `process.exitCode = code` (never calling `process.exit(...)` abruptly), with `.finally(() => db.$client.end())` closing the PostgreSQL pool cleanly before Node exits.
+4. **No HTTP/service duplication:** Scripts call repositories and `lib/` utilities directly (`DatabaseRepository`, `ClientRepository`, `UserRepository`, `hashPassword`) and validate inputs with Zod against model `*_LIMITS` where applicable.
+
+## D.2 — Database feature (`routes/database/` + `scripts/database.ts`)
+Owns database liveness over HTTP and centralizes all schema/migration lifecycle operations in one CLI.
+
+### 1. HTTP Health Check — `routes/database/`
+Exposes a single public endpoint mounted at `/api` (first in `app.ts`):
+- **`GET /api/health`** (`DatabaseController.routes()` → `DatabaseController.health` → `DatabaseService.health()` → `DatabaseRepository.checkConnection()`):
+  - Runs `SELECT 1` through the shared connection pool.
+  - **Healthy:** returns `Result.ok()` → `handleResult` responds **`204 No Content`** with an empty body (plus `x-request-id` and `secureHeaders()`).
+  - **Unhealthy:** any thrown DB error bubbles out of `DatabaseService` to `app.onError`, which logs at `error` level with full `err` stack + `requestId` and responds **`500`** `{ errorCode: "GLOBAL_SERVER_ERROR" }` without leaking database internals.
+  - **Intentionally minimal:** no authentication, no rate-limit, no compression (empty body), and no other routes (`POST /api/health` falls through to `404 GLOBAL_NOT_FOUND`).
+
+### 2. Centralized DB CLI — `scripts/database.ts` (`npm run script:database -- <command>`)
+Centralizes every Drizzle Kit and schema-reset task so developers never invoke raw `drizzle-kit` commands directly:
+- **`help`** — prints usage and exits `0`.
+- **`generate` / `migrate` / `studio`** — spawns the local `node_modules/drizzle-kit/bin.cjs` via `runDrizzleKit(command)` (returning `Outcome<void, FailureReason>`) with `stdio: "inherit"`. Injects `--network-family-autoselection-attempt-timeout=2000` into the child process's `NODE_OPTIONS` (deduplicated if already set) so Drizzle Kit's own connection avoids IPv6/IPv4 happy-eyeballs timeouts against Neon PostgreSQL. Handles spawn `result.error`, treats `SIGINT` (Ctrl+C in `studio`) as `Outcome.ok()`, and maps non-zero status to `drizzle_kit_failed`.
+- **`reset --yes`** — `main()` enforces `--yes` (exiting `201` if omitted); `reset()` logs the target host/DB parsed from `env.databaseUrl` and runs `DatabaseRepository.resetSchema()` (`DROP SCHEMA IF EXISTS drizzle CASCADE; DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public`).
+- **Exit codes:** `0` (ok), `101–104` (CLI parse errors), `201` (`reset_without_confirmation`), `202` (`drizzle_kit_failed`), `255` (unexpected error).
