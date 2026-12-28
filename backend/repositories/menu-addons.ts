@@ -3,13 +3,7 @@ import { db, type DbExecutor } from "../lib/db.ts";
 import { menuAddons, type MenuAddon } from "../models/menu-addons.ts";
 import { hasDefinedValues } from "./_helpers.ts";
 
-export type InsertMenuAddonValues = {
-  configId: string;
-  nameEn: string;
-  nameAr: string;
-  price: number;
-  isAvailable?: boolean;
-};
+export type InsertMenuAddonValues = typeof menuAddons.$inferInsert;
 
 export type UpdateMenuAddonPatch = Partial<
   Pick<MenuAddon, "nameEn" | "nameAr" | "price" | "isAvailable">
@@ -20,8 +14,8 @@ export type UpdateMenuAddonEntry = {
 };
 
 export class MenuAddonRepository {
-  static async listByConfig(
-    configId: string,
+  static async list(
+    configId: number,
     executor: DbExecutor = db
   ): Promise<MenuAddon[]> {
     return executor
@@ -32,7 +26,7 @@ export class MenuAddonRepository {
   }
 
   static async getById(
-    configId: string,
+    configId: number,
     id: number,
     executor: DbExecutor = db
   ): Promise<MenuAddon | null> {
@@ -44,8 +38,50 @@ export class MenuAddonRepository {
     return row ?? null;
   }
 
+  static async getByNameEn(
+    configId: number,
+    nameEn: string,
+    executor: DbExecutor = db
+  ): Promise<MenuAddon | null> {
+    const [row] = await executor
+      .select()
+      .from(menuAddons)
+      .where(
+        and(
+          eq(menuAddons.configId, configId),
+          eq(
+            sql`lower(trim(${menuAddons.nameEn}))`,
+            nameEn.trim().toLowerCase()
+          )
+        )
+      )
+      .limit(1);
+    return row ?? null;
+  }
+
+  static async getByNameAr(
+    configId: number,
+    nameAr: string,
+    executor: DbExecutor = db
+  ): Promise<MenuAddon | null> {
+    const [row] = await executor
+      .select()
+      .from(menuAddons)
+      .where(
+        and(
+          eq(menuAddons.configId, configId),
+          eq(
+            sql`lower(trim(${menuAddons.nameAr}))`,
+            nameAr.trim().toLowerCase()
+          )
+        )
+      )
+      .limit(1);
+    return row ?? null;
+  }
+
   static async isNameTaken(
-    configId: string,
+    configId: number,
     options: { nameEn?: string; nameAr?: string; excludeId?: number },
     executor: DbExecutor = db
   ): Promise<boolean> {
@@ -102,7 +138,7 @@ export class MenuAddonRepository {
   }
 
   static async update(
-    configId: string,
+    configId: number,
     id: number,
     patch: UpdateMenuAddonPatch,
     executor: DbExecutor = db
@@ -120,7 +156,7 @@ export class MenuAddonRepository {
   }
 
   static async updateMany(
-    configId: string,
+    configId: number,
     entries: readonly UpdateMenuAddonEntry[],
     executor: DbExecutor = db
   ): Promise<MenuAddon[]> {
@@ -139,8 +175,17 @@ export class MenuAddonRepository {
     return updated;
   }
 
+  static async setAvailable(
+    configId: number,
+    id: number,
+    isAvailable: boolean,
+    executor: DbExecutor = db
+  ): Promise<MenuAddon | null> {
+    return MenuAddonRepository.update(configId, id, { isAvailable }, executor);
+  }
+
   static async delete(
-    configId: string,
+    configId: number,
     id: number,
     executor: DbExecutor = db
   ): Promise<boolean> {
@@ -152,7 +197,7 @@ export class MenuAddonRepository {
   }
 
   static async deleteMany(
-    configId: string,
+    configId: number,
     ids: readonly number[],
     executor: DbExecutor = db
   ): Promise<number> {
@@ -163,6 +208,17 @@ export class MenuAddonRepository {
       .where(
         and(eq(menuAddons.configId, configId), inArray(menuAddons.id, [...ids]))
       )
+      .returning({ id: menuAddons.id });
+    return rows.length;
+  }
+
+  static async deleteAll(
+    configId: number,
+    executor: DbExecutor = db
+  ): Promise<number> {
+    const rows = await executor
+      .delete(menuAddons)
+      .where(eq(menuAddons.configId, configId))
       .returning({ id: menuAddons.id });
     return rows.length;
   }

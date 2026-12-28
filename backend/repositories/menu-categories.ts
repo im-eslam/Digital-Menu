@@ -10,12 +10,7 @@ import {
   hasDefinedValues,
 } from "./_helpers.ts";
 
-export type InsertMenuCategoryValues = {
-  configId: string;
-  nameEn: string;
-  nameAr: string;
-  sortOrder?: number;
-};
+export type InsertMenuCategoryValues = typeof menuCategories.$inferInsert;
 
 export type UpdateMenuCategoryPatch = Partial<
   Pick<MenuCategory, "nameEn" | "nameAr" | "sortOrder">
@@ -26,8 +21,8 @@ export type UpdateMenuCategoryEntry = {
 };
 
 export class MenuCategoryRepository {
-  static async listByConfig(
-    configId: string,
+  static async list(
+    configId: number,
     executor: DbExecutor = db
   ): Promise<MenuCategory[]> {
     return executor
@@ -38,7 +33,7 @@ export class MenuCategoryRepository {
   }
 
   static async getById(
-    configId: string,
+    configId: number,
     id: number,
     executor: DbExecutor = db
   ): Promise<MenuCategory | null> {
@@ -52,8 +47,50 @@ export class MenuCategoryRepository {
     return row ?? null;
   }
 
+  static async getByNameEn(
+    configId: number,
+    nameEn: string,
+    executor: DbExecutor = db
+  ): Promise<MenuCategory | null> {
+    const [row] = await executor
+      .select()
+      .from(menuCategories)
+      .where(
+        and(
+          eq(menuCategories.configId, configId),
+          eq(
+            sql`lower(trim(${menuCategories.nameEn}))`,
+            nameEn.trim().toLowerCase()
+          )
+        )
+      )
+      .limit(1);
+    return row ?? null;
+  }
+
+  static async getByNameAr(
+    configId: number,
+    nameAr: string,
+    executor: DbExecutor = db
+  ): Promise<MenuCategory | null> {
+    const [row] = await executor
+      .select()
+      .from(menuCategories)
+      .where(
+        and(
+          eq(menuCategories.configId, configId),
+          eq(
+            sql`lower(trim(${menuCategories.nameAr}))`,
+            nameAr.trim().toLowerCase()
+          )
+        )
+      )
+      .limit(1);
+    return row ?? null;
+  }
+
   static async isNameTaken(
-    configId: string,
+    configId: number,
     options: { nameEn?: string; nameAr?: string; excludeId?: number },
     executor: DbExecutor = db
   ): Promise<boolean> {
@@ -116,7 +153,7 @@ export class MenuCategoryRepository {
   }
 
   static async update(
-    configId: string,
+    configId: number,
     id: number,
     patch: UpdateMenuCategoryPatch,
     executor: DbExecutor = db
@@ -136,7 +173,7 @@ export class MenuCategoryRepository {
   }
 
   static async updateMany(
-    configId: string,
+    configId: number,
     entries: readonly UpdateMenuCategoryEntry[],
     executor: DbExecutor = db
   ): Promise<MenuCategory[]> {
@@ -156,7 +193,7 @@ export class MenuCategoryRepository {
   }
 
   static async delete(
-    configId: string,
+    configId: number,
     id: number,
     executor: DbExecutor = db
   ): Promise<boolean> {
@@ -170,7 +207,7 @@ export class MenuCategoryRepository {
   }
 
   static async deleteMany(
-    configId: string,
+    configId: number,
     ids: readonly number[],
     executor: DbExecutor = db
   ): Promise<number> {
@@ -188,8 +225,19 @@ export class MenuCategoryRepository {
     return rows.length;
   }
 
+  static async deleteAll(
+    configId: number,
+    executor: DbExecutor = db
+  ): Promise<number> {
+    const rows = await executor
+      .delete(menuCategories)
+      .where(eq(menuCategories.configId, configId))
+      .returning({ id: menuCategories.id });
+    return rows.length;
+  }
+
   static async nextSortOrder(
-    configId: string,
+    configId: number,
     executor: DbExecutor = db
   ): Promise<number> {
     const [row] = await executor
@@ -200,7 +248,7 @@ export class MenuCategoryRepository {
   }
 
   static async reorder(
-    configId: string,
+    configId: number,
     orderedIds: readonly number[],
     executor: DbExecutor = db
   ): Promise<void> {
