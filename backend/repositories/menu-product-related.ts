@@ -16,7 +16,7 @@ export type InsertMenuProductRelatedValues =
   typeof menuProductRelated.$inferInsert;
 
 export type UpdateMenuProductRelatedPatch = Partial<
-  Pick<MenuProductRelated, "relatedProductId" | "sortOrder">
+  Pick<MenuProductRelated, "sortOrder">
 >;
 export type UpdateMenuProductRelatedEntry = {
   relatedProductId: number;
@@ -73,6 +73,17 @@ export class MenuProductRelatedRepository {
       .from(menuProductRelated)
       .where(eq(menuProductRelated.productId, productId))
       .orderBy(asc(menuProductRelated.sortOrder), asc(menuProductRelated.id));
+  }
+
+  static async listByRelated(
+    relatedProductId: number,
+    executor: DbExecutor = db
+  ): Promise<MenuProductRelated[]> {
+    return executor
+      .select()
+      .from(menuProductRelated)
+      .where(eq(menuProductRelated.relatedProductId, relatedProductId))
+      .orderBy(asc(menuProductRelated.productId), asc(menuProductRelated.id));
   }
 
   static async getById(

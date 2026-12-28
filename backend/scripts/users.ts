@@ -282,7 +282,7 @@ async function requireTenantUser(
   clientId: string,
   username: string
 ): Promise<Outcome<User, UsersFailureReason>> {
-  const user = await UserRepository.getByUsername(username, clientId);
+  const user = await UserRepository.getByUsername(clientId, username);
   if (user === null) {
     return Outcome.fail(
       "user_not_found",

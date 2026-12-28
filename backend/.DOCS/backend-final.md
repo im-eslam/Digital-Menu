@@ -251,4 +251,78 @@ clients (id)
 - **`menu_pairing_items`:** Bundle contents (`quantity` default `1`, `>= 1`; `sortOrder >= 0`), composite FKs `fk_menu_pairing_items_pairing` and `fk_menu_pairing_items_product`, unique `ix_menu_pairing_items_pair(pairing_id, product_id)`, and lookup indexes on `config_id`, `(pairing_id, sort_order, id)`, and `product_id`.
 #
 ---
-# Phase C - Repo Engineering 
+# Phase C - Repo Engineering
+`repositories/` is the data-access layer sitting directly on top of `models/` and `lib/db.ts`. It mirrors `models/` with a flat layout: `_helpers.ts` plus 15 static repository classes (4 root/core repos — `database.ts`, `clients.ts`, `users.ts`, `reviews.ts` — and 11 `menu-*.ts` repos, one per table, with no subfolders or barrel `_index.ts`).
+
+## C.1 — Repository-wide rules and conventions
+### 1. Layer boundaries
+- **Pure Drizzle data access.** Every method takes an optional trailing `executor: DbExecutor = db`, so any operation composes seamlessly inside a caller's `db.transaction(async (tx) => ...)` without duplicating logic.
+- **No logging, no `Result`/`Outcome`, no HTTP/route knowledge.** Repositories never import `logger`, `common/returns.ts`, or anything under `routes/`. Unexpected database errors bubble up to the caller; expected absence is represented directly (`null`, `false`, `0`, `[]`).
+### 2. Shared vs. file-local helpers
+- **`_helpers.ts`** holds only small, cross-repository SQL/object primitives (`hasDefinedValues`, `eqOrNull`, `buildNextSortOrder`, `buildSortOrderCase`).
+- **No `private static` methods inside repo classes.** Repository classes are static-only namespaces representing the public data-access contract; any single-file helper lives outside the class as an unexported module-level function (e.g., `buildFilter` in `reviews.ts`).
+### 3. Derived input & patch types
+- **`Insert*Values`** is always derived from `typeof table.$inferInsert` (omitting `createdAt` / `updatedAt` via `Omit<...>` on timestamped tables; Drizzle automatically omits `generatedAlwaysAsIdentity` `id` and `generatedAlwaysAs` `final`). Never hand-copy column shapes.
+- **`Update*Patch`** is always `Partial<Pick<Row, ...>>` — an explicit allow-list of mutable columns. Lookup keys on join tables (`addonId`, `relatedProductId`, `productId`) are never patchable.
+- **`Update*Entry`** (`{ <key>: number; patch: Update*Patch }`) is exported only on repositories that expose `updateMany`.
+- **Inlined `options` vs. exported types:** `Insert*Values`, `Update*Patch`, and `Update*Entry` stay exported because services construct typed objects and arrays with them; single-method `options` objects (`listPage`, `isUsernameTaken`, `isNameTaken`) are inlined directly in the method signature.
+### 4. Naming, parameter order, return contract & class layout
+- **Canonical method order inside every class:**
+  ```
+  list*  →  get*  →  exists* / is*  →  insert*  →  update*  →  delete*  →  nextSortOrder / reorder
+  ```
+- **Relation-lookup naming:** Top-level collection read is always `list(...)` (no scope arg for global tables, `clientId` for `reviews`, `configId` for `menu-*`). Narrower relation filters drop the `Id` suffix (`listByClient`, `listByCategory`, `listByProduct`, `listByAddon`, `listByRelated`, `listByPairing`, `getByClient`, `getByConfig`, `getByProduct`, `existsByClient`, `deleteAllByClient`).
+- **Scope-first arguments:** Every scoped getter, mutation, and delete takes `(scope, key, ..., executor = db)` (e.g., `UserRepository.getByUsername(clientId, username)`, `MenuCategoryRepository.getById(configId, id)`). The one structural exception is `UserRepository.delete(id, clientId?)`, where `clientId` is optional (omitted when deleting the master account).
+- **Uniform return types:**
+  - `list*` → `Row[]` | `get*` → `Row | null` | `exists*` / `is*` → `boolean`
+  - `insert` → `Row` | `insertMany` → `Row[]`
+  - `update` → `Row | null` | `updateMany` → `Row[]`
+  - `delete` → `boolean` | `deleteMany` / `deleteAll*` / `setUncategorized` → `number`
+  - `nextSortOrder` → `number` | `reorder` → `void`
+### 5. Guards, timestamps & overloading
+- **Empty-patch no-op guard:** Every `update(...)` checks `hasDefinedValues(patch)` first; an empty or all-`undefined` patch reads back the existing row without issuing an `UPDATE` or bumping `updatedAt`.
+- **Wall-clock `updatedAt`:** All three timestamped mutable tables (`clients`, `users`, `menu_config`) set `updatedAt: sql\`clock_timestamp()\`` on update (and `MenuConfigRepository.touch`), so timestamps advance even across statements inside a single transaction.
+- **Empty-array short-circuits:** Every `insertMany`, `updateMany`, `deleteMany`, `setUncategorized`, and `reorder` returns early (`[]`, `0`, or `void`) on empty input, avoiding invalid `IN ()` or empty `CASE` SQL.
+- **Overloading rule:** TypeScript method overloads are used strictly for single-or-batch utility operations with identical return types (`MenuProductRepository.exists` → `boolean`, `MenuProductRepository.setUncategorized` → `number`). CRUD writes always remain separate (`insert`/`insertMany`, `update`/`updateMany`, `delete`/`deleteMany`) because their return types differ.
+### 6. Bulk & deletion policy
+- **No `*Many` bulk writes** on root/1:1 tables (`clients`, `users`, `menu-config`, `menu-popups`).
+- **Full single + bulk writes** on the 9 multi-row `menu-*` tables (supports bulk admin endpoints and automated menu seeding).
+- **`reviews` is immutable** — no `update*`, no `insertMany`; keeps `deleteMany` and `deleteAll` because both back live admin endpoints.
+- **`deleteAll*` exists only where a full-collection wipe is an actual operation:** `ReviewRepository.deleteAll(clientId)` and `UserRepository.deleteAllByClient(clientId)`. Menu tables deliberately omit `deleteAll` because `MenuConfigRepository.delete(id)` cascades and wipes an entire menu atomically.
+
+## C.2 — Shared helpers & root repositories
+### `_helpers.ts`
+- `hasDefinedValues(patch)` — guards `update(...)` against empty or all-`undefined` patches.
+- `eqOrNull(column, value)` — emits `IS NULL` when `value === null` and `=` otherwise (used for nullable `menu_products.category_id`).
+- `buildNextSortOrder(column)` — `coalesce(max(column) + 1, 0)` mapped to `number`.
+- `buildSortOrderCase(column, orderedIds)` — builds a single `CASE column WHEN $1::integer THEN $2::integer ... END` expression for atomic single-query `reorder`.
+### `database.ts` (`DatabaseRepository`)
+- `checkConnection()` (`SELECT 1` health probe) and `resetSchema()` (drops `drizzle` and `public` schemas and recreates `public` for dev/test resets).
+### `clients.ts` (`ClientRepository`)
+- Single-only tenant repo covering both unique keys (`id`, `path`): `list`, `getById`, `getByPath`, `insert`, `update` (bumps `updatedAt`, allows renaming `id` with cascade), `delete`.
+### `users.ts` (`UserRepository`)
+- **Reads:** `list` (all users, master first then by `clientId`, `username`), `listByClient` (strictly `isMaster = false`), `getById`, `getByUsername(clientId, username)` (hits the partial unique index, never returns master), `getMaster`, `isUsernameTaken(username, { clientId?, excludeId? })` (always checks master collision; checks across all tenants when `clientId` is `null` or omitted).
+- **Writes:** `insert`, `update`, `delete(id, clientId?)` (when `clientId` is supplied, enforces `clientId` match and `isMaster = false`), `deleteAllByClient(clientId)` (wipes a client's tenant users while never touching master).
+### `reviews.ts` (`ReviewRepository`)
+- Uses module-level `buildFilter(clientId, { search?, from?, to? })` with LIKE metacharacter escaping (`%`, `_`, `\`).
+- **Reads:** `list(clientId)`, `listPage(clientId, { search?, from?, to?, page, perPage })` (returns `{ total, rows }` in parallel; `search` matches `name`, `contact`, `message`, and `to_char(created_at, 'YYYY-MM-DD')`; `from`/`to` apply index-friendly bounds on `ix_reviews_client_created`), `getById(clientId, id)`.
+- **Writes:** `insert`, `delete`, `deleteMany`, `deleteAll`.
+
+## C.3 — Menu repositories (`menu-*.ts`)
+Every menu child repository scopes tenant-level queries by `configId: number` (referencing `menu_config.id`), matching the Phase B schema.
+### 1. Anchor — `menu-config.ts` (`MenuConfigRepository`)
+- Single-only 1:1 repo covering both unique keys (`id` PK and `clientId` unique index): `list`, `getById(id)`, `getByClient(clientId)`, `exists(id)`, `existsByClient(clientId)`, `insert`, `update(id, patch)`, `touch(id)` (explicit `updatedAt` bump invoked by menu services on child edits), `delete(id)` (cascades entire menu).
+### 2. Menu-level catalogs — `menu-categories.ts`, `menu-addons.ts`
+- **`MenuCategoryRepository`:** `list`, `getById`, `getByNameEn`, `getByNameAr` (matching `lower(trim(...))` unique indexes), `isNameTaken`, `insert`, `insertMany`, `update`, `updateMany`, `delete`, `deleteMany`, `nextSortOrder`, `reorder`.
+- **`MenuAddonRepository`:** identical shape without ordering (`list`, `getById`, `getByNameEn`, `getByNameAr`, `isNameTaken`, `insert`, `insertMany`, `update`, `updateMany`, `delete`, `deleteMany`).
+### 3. Product group — `menu-products.ts`, `menu-product-prices.ts`, `menu-product-addons.ts`, `menu-product-related.ts`
+- **`MenuProductRepository`:** `list`, `listByCategory(configId, categoryId | null)`, `getById`, overloaded `exists(configId, id | ids)`, `insert`, `insertMany`, `update`, `updateMany`, overloaded `setUncategorized(configId, categoryId | categoryIds)` (clears `category_id = NULL` in one SQL statement prior to category deletion, required by `fk_menu_products_category`'s `ON DELETE NO ACTION`), `delete`, `deleteMany`, `nextSortOrder(configId, categoryId | null)`, `reorder(configId, categoryId | null, orderedIds)`.
+- **Product-relation trio (`menu-product-prices`, `menu-product-addons`, `menu-product-related`):** all three follow one symmetric structure — direct zero-join `list(configId)` via each table's `config_id` index, `listByCategory(configId, categoryId | null)` via `menu_products` join, `listByProduct(productId)`, `getById(productId, id)`, `insert`/`insertMany`, `update`/`updateMany`, `delete`/`deleteMany`, `nextSortOrder(productId)`, `reorder(productId, ordered*)` — plus each table's specific index/unique lookups:
+  - `MenuProductPriceRepository`: `getSingleByProduct(productId)` (covers `ix_menu_product_prices_single_unlabeled`). Writes key by row `id`.
+  - `MenuProductAddonRepository`: `listByAddon(addonId)` (uses `ix_menu_product_addons_addon`), `getByProductAndAddon(productId, addonId)`. Writes key by `addonId`.
+  - `MenuProductRelatedRepository`: `listByRelated(relatedProductId)` (uses `ix_menu_product_related_target`), `getByProductAndRelated(productId, relatedProductId)`. Writes key by `relatedProductId`; `UpdateMenuProductRelatedPatch` allows only `"sortOrder"`.
+### 4. Marketing group — `menu-popups.ts`, `menu-signatures.ts`, `menu-pairings.ts`, `menu-pairing-items.ts`
+- **`MenuPopupRepository`:** single-only 1:1 repo: `getById(id)`, `getByConfig(configId)`, `insert`, `update(configId, patch)`, `delete(configId)` (mutations scope by `configId` for caller ergonomics since every menu route operates in a `configId` context).
+- **`MenuSignatureRepository`:** `list`, `getById`, `getByProduct`, `exists(configId, productId)`, `insert`, `insertMany`, `delete(configId, productId)`, `deleteMany(configId, productIds)`, `nextSortOrder`, `reorder(configId, orderedProductIds)` (no `update*` — only `sortOrder` is mutable, handled by `reorder`).
+- **`MenuPairingRepository`:** `list`, `getById`, `insert`, `insertMany`, `update`, `updateMany` (patching `nameEn`, `nameAr`, `price`, `discount`, `isAvailable`, `sortOrder`), `delete`, `deleteMany`, `nextSortOrder`, `reorder`.
+- **`MenuPairingItemRepository`:** direct zero-join `list(configId)`, `listByPairing(pairingId)`, `listByProduct(productId)` (uses `ix_menu_pairing_items_product`), `getById(pairingId, id)`, `getByPairingAndProduct(pairingId, productId)`, `insert`, `insertMany`, `update`/`updateMany` (keyed by `productId`, patching `quantity`/`sortOrder`), `delete`/`deleteMany`, `nextSortOrder`, `reorder`.

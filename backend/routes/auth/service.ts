@@ -137,7 +137,7 @@ export class AuthService {
 
     const tenantCandidate =
       client !== null
-        ? await UserRepository.getByUsername(input.username, client.id)
+        ? await UserRepository.getByUsername(client.id, input.username)
         : null;
     const masterCandidate =
       master !== null && master.username === input.username ? master : null;

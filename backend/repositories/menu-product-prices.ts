@@ -93,7 +93,7 @@ export class MenuProductPriceRepository {
     return row ?? null;
   }
 
-  static async getUnlabeledByProduct(
+  static async getSingleByProduct(
     productId: number,
     executor: DbExecutor = db
   ): Promise<MenuProductPrice | null> {

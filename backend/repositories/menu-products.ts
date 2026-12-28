@@ -71,12 +71,33 @@ export class MenuProductRepository {
     return row ?? null;
   }
 
-  static async existByIds(
+  static async exists(
+    configId: number,
+    id: number,
+    executor?: DbExecutor
+  ): Promise<boolean>;
+  static async exists(
     configId: number,
     ids: readonly number[],
+    executor?: DbExecutor
+  ): Promise<boolean>;
+  static async exists(
+    configId: number,
+    idOrIds: number | readonly number[],
     executor: DbExecutor = db
   ): Promise<boolean> {
-    const uniqueIds = [...new Set(ids)];
+    if (typeof idOrIds === "number") {
+      const [row] = await executor
+        .select({ id: menuProducts.id })
+        .from(menuProducts)
+        .where(
+          and(eq(menuProducts.configId, configId), eq(menuProducts.id, idOrIds))
+        )
+        .limit(1);
+      return row !== undefined;
+    }
+
+    const uniqueIds = [...new Set(idOrIds)];
     if (uniqueIds.length === 0) return true;
 
     const [row] = await executor
@@ -152,30 +173,36 @@ export class MenuProductRepository {
     return updated;
   }
 
-  static async clearCategory(
+  static async setUncategorized(
     configId: number,
     categoryId: number,
-    executor: DbExecutor = db
-  ): Promise<number> {
-    const rows = await executor
-      .update(menuProducts)
-      .set({ categoryId: null })
-      .where(
-        and(
-          eq(menuProducts.configId, configId),
-          eq(menuProducts.categoryId, categoryId)
-        )
-      )
-      .returning({ id: menuProducts.id });
-    return rows.length;
-  }
-
-  static async clearCategories(
+    executor?: DbExecutor
+  ): Promise<number>;
+  static async setUncategorized(
     configId: number,
     categoryIds: readonly number[],
+    executor?: DbExecutor
+  ): Promise<number>;
+  static async setUncategorized(
+    configId: number,
+    categoryIdOrIds: number | readonly number[],
     executor: DbExecutor = db
   ): Promise<number> {
-    if (categoryIds.length === 0) return 0;
+    if (typeof categoryIdOrIds === "number") {
+      const rows = await executor
+        .update(menuProducts)
+        .set({ categoryId: null })
+        .where(
+          and(
+            eq(menuProducts.configId, configId),
+            eq(menuProducts.categoryId, categoryIdOrIds)
+          )
+        )
+        .returning({ id: menuProducts.id });
+      return rows.length;
+    }
+
+    if (categoryIdOrIds.length === 0) return 0;
 
     const rows = await executor
       .update(menuProducts)
@@ -183,7 +210,7 @@ export class MenuProductRepository {
       .where(
         and(
           eq(menuProducts.configId, configId),
-          inArray(menuProducts.categoryId, [...categoryIds])
+          inArray(menuProducts.categoryId, [...categoryIdOrIds])
         )
       )
       .returning({ id: menuProducts.id });
@@ -238,7 +265,7 @@ export class MenuProductRepository {
     return row?.next ?? 0;
   }
 
-  static async reorderByCategory(
+  static async reorder(
     configId: number,
     categoryId: number | null,
     orderedIds: readonly number[],

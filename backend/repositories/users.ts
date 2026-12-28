@@ -44,8 +44,8 @@ export class UserRepository {
   }
 
   static async getByUsername(
-    username: string,
     clientId: string,
+    username: string,
     executor: DbExecutor = db
   ): Promise<User | null> {
     const [row] = await executor

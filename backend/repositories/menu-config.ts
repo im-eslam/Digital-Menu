@@ -27,7 +27,7 @@ export class MenuConfigRepository {
     return row ?? null;
   }
 
-  static async getByClientId(
+  static async getByClient(
     clientId: string,
     executor: DbExecutor = db
   ): Promise<MenuConfig | null> {
@@ -48,7 +48,7 @@ export class MenuConfigRepository {
     return row !== undefined;
   }
 
-  static async existsByClientId(
+  static async existsByClient(
     clientId: string,
     executor: DbExecutor = db
   ): Promise<boolean> {
