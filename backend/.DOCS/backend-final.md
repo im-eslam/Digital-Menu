@@ -252,14 +252,14 @@ clients (id)
 #
 ---
 # Phase C - Repo Engineering
-`repositories/` is the data-access layer sitting directly on top of `models/` and `lib/db.ts`. It mirrors `models/` with a flat layout: `_helpers.ts` plus 15 static repository classes (4 root/core repos — `database.ts`, `clients.ts`, `users.ts`, `reviews.ts` — and 11 `menu-*.ts` repos, one per table, with no subfolders or barrel `_index.ts`).
+`repositories/` is the data-access layer sitting directly on top of `models/` and `lib/db.ts`. It mirrors `models/` with a flat layout: `_lib.ts` plus 15 static repository classes (4 root/core repos — `database.ts`, `clients.ts`, `users.ts`, `reviews.ts` — and 11 `menu-*.ts` repos, one per table, with no subfolders or barrel `_index.ts`).
 
 ## C.1 — Repository-wide rules and conventions
 ### 1. Layer boundaries
 - **Pure Drizzle data access.** Every method takes an optional trailing `executor: DbExecutor = db`, so any operation composes seamlessly inside a caller's `db.transaction(async (tx) => ...)` without duplicating logic.
 - **No logging, no `Result`/`Outcome`, no HTTP/route knowledge.** Repositories never import `logger`, `common/returns.ts`, or anything under `routes/`. Unexpected database errors bubble up to the caller; expected absence is represented directly (`null`, `false`, `0`, `[]`).
 ### 2. Shared vs. file-local helpers
-- **`_helpers.ts`** holds only small, cross-repository SQL/object primitives (`hasDefinedValues`, `eqOrNull`, `buildNextSortOrder`, `buildSortOrderCase`).
+- **`_lib.ts`** holds only small, cross-repository SQL/object primitives (`hasDefinedValues`, `eqOrNull`, `buildNextSortOrder`, `buildSortOrderCase`).
 - **No `private static` methods inside repo classes.** Repository classes are static-only namespaces representing the public data-access contract; any single-file helper lives outside the class as an unexported module-level function (e.g., `buildFilter` in `reviews.ts`).
 ### 3. Derived input & patch types
 - **`Insert*Values`** is always derived from `typeof table.$inferInsert` (omitting `createdAt` / `updatedAt` via `Omit<...>` on timestamped tables; Drizzle automatically omits `generatedAlwaysAsIdentity` `id` and `generatedAlwaysAs` `final`). Never hand-copy column shapes.
@@ -291,7 +291,7 @@ clients (id)
 - **`deleteAll*` exists only where a full-collection wipe is an actual operation:** `ReviewRepository.deleteAll(clientId)` and `UserRepository.deleteAllByClient(clientId)`. Menu tables deliberately omit `deleteAll` because `MenuConfigRepository.delete(id)` cascades and wipes an entire menu atomically.
 
 ## C.2 — Shared helpers & root repositories
-### `_helpers.ts`
+### `_lib.ts`
 - `hasDefinedValues(patch)` — guards `update(...)` against empty or all-`undefined` patches.
 - `eqOrNull(column, value)` — emits `IS NULL` when `value === null` and `=` otherwise (used for nullable `menu_products.category_id`).
 - `buildNextSortOrder(column)` — `coalesce(max(column) + 1, 0)` mapped to `number`.
@@ -299,7 +299,7 @@ clients (id)
 ### `database.ts` (`DatabaseRepository`)
 - `checkConnection()` (`SELECT 1` health probe) and `resetSchema()` (drops `drizzle` and `public` schemas and recreates `public` for dev/test resets).
 ### `clients.ts` (`ClientRepository`)
-- Single-only tenant repo covering both unique keys (`id`, `path`): `list`, `getById`, `getByPath`, `insert`, `update` (bumps `updatedAt`, allows renaming `id` with cascade), `delete`.
+- Single-only tenant repo covering both unique keys (`id`, `path`): `list`, `getById`, `getByPath` (short-circuits paths containing `\0` to `null` so untrusted URL params never crash Postgres with `22021`), `insert`, `update` (bumps `updatedAt`, allows renaming `id` with cascade), `delete`.
 ### `users.ts` (`UserRepository`)
 - **Reads:** `list` (all users, master first then by `clientId`, `username`), `listByClient` (strictly `isMaster = false`), `getById`, `getByUsername(clientId, username)` (hits the partial unique index, never returns master), `getMaster`, `isUsernameTaken(username, { clientId?, excludeId? })` (always checks master collision; checks across all tenants when `clientId` is `null` or omitted).
 - **Writes:** `insert`, `update`, `delete(id, clientId?)` (when `clientId` is supplied, enforces `clientId` match and `isMaster = false`), `deleteAllByClient(clientId)` (wipes a client's tenant users while never touching master).
@@ -438,11 +438,11 @@ Manages self-service profile updates, tenant admin user CRUD (guarded by `manage
 - **Self-profile routes** (protected by `AuthController.requireUser` — works for master even without a valid `:clientPath`, and consumes `c.get("user")` directly without a redundant `getById` query):
   - **`GET /api/:clientPath/admin/me`** → `UsersController.getProfile` maps `c.get("user")` directly via `toUser` → `200 UserProfile` (no service method needed).
   - **`PATCH /api/:clientPath/admin/me`** → `UsersService.updateProfile(user, input)` → `200 UserProfile`. Changing `password` requires `currentPassword` (`400 CURRENT_PASSWORD_REQUIRED`) verified via `verifyPassword` (`401 INVALID_CURRENT_PASSWORD`), then delegates persistence to the shared `applyUserUpdate` helper (checking `assertUsernameAvailable` only when `username` changes, hashing `password`, and skipping empty patches).
-- **Tenant user management routes** (protected by `AuthController.requireAuth` + `AuthController.requirePermission(USER_PERMISSIONS.manageUsers)` — `manageUsers` acts as full tenant admin):
-  - **`GET /api/:clientPath/admin/users`** (`list`) & **`GET /api/:clientPath/admin/users/:id`** (`getById`) — tenant-scoped only (`target.clientId === clientId && !target.isMaster`, else `404 USER_NOT_FOUND`, keeping master and cross-tenant users invisible).
-  - **`POST /api/:clientPath/admin/users`** (`create`) — checks `assertUsernameAvailable` (`409`), hashes password, and inserts a non-master tenant user (`200 UserProfile`).
-  - **`PATCH /api/:clientPath/admin/users/:id`** (`update`) — resolves tenant user (`404`), blocks self-update (`403 CANNOT_UPDATE_SELF`), and delegates to `applyUserUpdate`.
-  - **`DELETE /api/:clientPath/admin/users/:id`** (`delete`) — resolves tenant user (`404`), blocks self-delete (`403 CANNOT_DELETE_SELF`), and deletes tenant-scoped via `UserRepository.delete(target.id, clientId)` (`204`).
+- **Tenant user management routes** (protected by `AuthController.requireAuth` + `AuthController.requirePermission(USER_PERMISSIONS.manageUsers)` — `manageUsers` acts as full tenant admin; every service method is scope-first `(clientId, ...)`, with `actorId` trailing only on self-guarded `update`/`delete`):
+  - **`GET /api/:clientPath/admin/users`** (`list(clientId)`) & **`GET /api/:clientPath/admin/users/:id`** (`getById(clientId, id)`) — tenant-scoped only (`target.clientId === clientId && !target.isMaster`, else `404 USER_NOT_FOUND`, keeping master and cross-tenant users invisible).
+  - **`POST /api/:clientPath/admin/users`** (`create(clientId, input)`) — checks `assertUsernameAvailable` (`409`), hashes password, and inserts a non-master tenant user (`200 UserProfile`).
+  - **`PATCH /api/:clientPath/admin/users/:id`** (`update(clientId, id, input, actorId)`) — resolves tenant user (`404`), blocks self-update (`403 CANNOT_UPDATE_SELF`), and delegates to `applyUserUpdate`.
+  - **`DELETE /api/:clientPath/admin/users/:id`** (`delete(clientId, id, actorId)`) — resolves tenant user (`404`), blocks self-delete (`403 CANNOT_DELETE_SELF`), and deletes tenant-scoped via `UserRepository.delete(target.id, clientId)` (`204`).
 
 ### 3. Operational CLI (`scripts/users.ts` — `npm run script:users -- <command>`)
 Follows the D.1 CLI standard (`FailureReason`, direct `Outcome` passthroughs, concise `stderr`, exhaustive `switch`, `--yes` confirmation in `main()`), validating passwords with `!isPasswordTruncated` and usernames/languages/permissions against `models/users.ts`:
