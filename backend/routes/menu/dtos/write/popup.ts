@@ -11,7 +11,7 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
-export const menuPopupTargetUrlSchema = nullableSafeString(
+const menuPopupTargetUrlSchema = nullableSafeString(
   MENU_POPUP_LIMITS.targetUrl.max
 ).refine((value) => value === null || isHttpUrl(value));
 

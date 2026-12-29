@@ -4,7 +4,7 @@ import { Result } from "../../../common/returns.ts";
 import { parseInput } from "../../../common/validation.ts";
 import { limitBody } from "../../../middleware/body-limit.ts";
 import { USER_PERMISSIONS } from "../../../models/users.ts";
-import { AuthController, type AuthContextEnv } from "../../auth/controller.ts";
+import { AuthController } from "../../auth/controller.ts";
 import {
   MAX_IMAGE_UPLOAD_BYTES,
   imageUploadInputSchema,
@@ -15,14 +15,15 @@ import {
   MenuPopupFieldErrors,
 } from "../errors/popup.ts";
 import { MenuPopupService } from "../services/popup.ts";
+import { MenuConfigController, type MenuConfigContextEnv } from "./config.ts";
 
-type AdminMenuPopupContext = Context<AuthContextEnv, "/:clientPath/*">;
+type AdminMenuPopupContext = Context<MenuConfigContextEnv>;
 
 const IMAGE_UPLOAD_BODY_LIMIT = MAX_IMAGE_UPLOAD_BYTES + 64 * 1024;
 
 export class MenuPopupController {
-  static routes(): Hono<AuthContextEnv> {
-    const router = new Hono<AuthContextEnv>();
+  static routes(): Hono<MenuConfigContextEnv> {
+    const router = new Hono<MenuConfigContextEnv>();
 
     /**
      * @name GET /api/:clientPath/admin/menu/popup
@@ -35,6 +36,7 @@ export class MenuPopupController {
       "/:clientPath/admin/menu/popup",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuPopupController.get
     );
 
@@ -50,6 +52,7 @@ export class MenuPopupController {
       "/:clientPath/admin/menu/popup",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuPopupController.update
     );
 
@@ -64,6 +67,7 @@ export class MenuPopupController {
       "/:clientPath/admin/menu/popup",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuPopupController.delete
     );
 
@@ -81,6 +85,7 @@ export class MenuPopupController {
       limitBody(IMAGE_UPLOAD_BODY_LIMIT),
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuPopupController.uploadImage
     );
 
@@ -95,33 +100,15 @@ export class MenuPopupController {
       "/:clientPath/admin/menu/popup/image",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuPopupController.deleteImage
     );
 
     return router;
   }
 
-  private static async readImageField(c: Context): Promise<Result<unknown>> {
-    try {
-      const form = await c.req.parseBody();
-      const keys = Object.keys(form);
-      if (
-        keys.some((key) => key !== "file" && key !== "image") ||
-        (keys.includes("file") && keys.includes("image"))
-      ) {
-        return Result.fail(
-          MenuPopupFieldErrors.InvalidInput,
-          "unexpected multipart fields"
-        );
-      }
-      return Result.ok(form["file"] ?? form["image"]);
-    } catch (error) {
-      return Result.fail(MenuPopupFieldErrors.InvalidInput, error);
-    }
-  }
-
   static async get(c: AdminMenuPopupContext): Promise<Response> {
-    const result = await MenuPopupService.get(c.get("clientId"));
+    const result = await MenuPopupService.get(c.get("menuConfig").id);
     return handleResult(c, result);
   }
 
@@ -142,14 +129,14 @@ export class MenuPopupController {
     }
 
     const result = await MenuPopupService.update(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
   }
 
   static async delete(c: AdminMenuPopupContext): Promise<Response> {
-    const result = await MenuPopupService.delete(c.get("clientId"));
+    const result = await MenuPopupService.delete(c.get("menuConfig").id);
     return handleResult(c, result);
   }
 
@@ -170,6 +157,7 @@ export class MenuPopupController {
     }
 
     const result = await MenuPopupService.uploadImage(
+      c.get("menuConfig").id,
       c.get("clientId"),
       parsedFile.value.file
     );
@@ -177,7 +165,26 @@ export class MenuPopupController {
   }
 
   static async deleteImage(c: AdminMenuPopupContext): Promise<Response> {
-    const result = await MenuPopupService.deleteImage(c.get("clientId"));
+    const result = await MenuPopupService.deleteImage(c.get("menuConfig").id);
     return handleResult(c, result);
+  }
+
+  private static async readImageField(c: Context): Promise<Result<unknown>> {
+    try {
+      const form = await c.req.parseBody();
+      const keys = Object.keys(form);
+      if (
+        keys.some((key) => key !== "file" && key !== "image") ||
+        (keys.includes("file") && keys.includes("image"))
+      ) {
+        return Result.fail(
+          MenuPopupFieldErrors.InvalidInput,
+          "unexpected multipart fields"
+        );
+      }
+      return Result.ok(form["file"] ?? form["image"]);
+    } catch (error) {
+      return Result.fail(MenuPopupFieldErrors.InvalidInput, error);
+    }
   }
 }

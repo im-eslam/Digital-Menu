@@ -3,8 +3,6 @@ import { GLOBAL_ERRORS } from "../../../common/types/global-errors.ts";
 import type { FieldErrorMap } from "../../../common/validation.ts";
 
 export const MenuPopupErrors = {
-  MenuNotFound: { type: "NotFound", code: "MENU_NOT_FOUND" },
-
   PopupImageRequired: { type: "Validation", code: "POPUP_IMAGE_REQUIRED" },
 } as const satisfies Record<string, AppError>;
 

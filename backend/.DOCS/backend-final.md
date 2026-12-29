@@ -768,3 +768,26 @@ Manages ordered featured/signature product highlights (`menu_signatures`), keyed
     - `DELETE /api/:clientPath/admin/menu/signatures/:productId` → `204`
     - `POST /api/:clientPath/admin/menu/signatures/delete` → `200 { deleted: number }`
     - `POST /api/:clientPath/admin/menu/signatures/reorder` → `204`.
+
+### D.7.7 — Menu Popup (`dtos/write/popup.ts`, `errors/popup.ts`, `services/popup.ts`, `controllers/popup.ts`)
+
+Manages each menu's optional 1:1 promotional popup (`menu_popups`) and its Cloudflare R2 banner image. Enforces Postgres invariant `ck_menu_popups_enabled_requires_image` (`NOT enabled OR image IS NOT NULL`).
+
+- **DTOs & Errors (`dtos/read/popup.ts`, `dtos/write/popup.ts`, `errors/popup.ts`):**
+  - Read: `MenuPopupDto` (`{ enabled, image: string | null, targetUrl: string | null, delaySeconds }`), or `null` when no popup row exists yet.
+  - Write (`dtos/write/popup.ts` — `.strict()`, internal `menuPopupTargetUrlSchema` unexported): `updateMenuPopupInputSchema` (at least one of `enabled`, `targetUrl` trimmed `<= 500` with `http:`/`https:` validation and blank-to-`null` normalization, or `delaySeconds` `nonNegativeInt()`), plus shared `imageUploadInputSchema`.
+  - `MenuPopupErrors`: `POPUP_IMAGE_REQUIRED` (400). (`MENU_NOT_FOUND` is owned by `MenuConfigController.requireMenuConfig`.)
+  - `MenuPopupFieldErrors` + `MENU_POPUP_FIELD_ERROR_MAP`: `ENABLED_INVALID`, `TARGET_URL_TOO_LONG`, `TARGET_URL_INVALID`, `DELAY_SECONDS_INVALID`, `IMAGE_REQUIRED`, `IMAGE_INVALID_TYPE`, `INVALID_INPUT` (plus `413 GLOBAL_PAYLOAD_TOO_LARGE` on oversized uploads).
+- **Service (`services/popup.ts` — `MenuPopupService` + pure `PopupImages`):**
+  - **`PopupImages`** (`upload`, `deleteKey`, `deleteByUrl`): pure R2 helper matching `ProductImages` (`${clientId}/popup-${shortUuid}.${ext}` immutable keys, `logger.warn` on cleanup failures, no DB coupling).
+  - **`MenuPopupService`** (`get`, `update`, `delete`, `uploadImage`, `deleteImage`, `private buildPatch`):
+    - `update` upserts on first write (defaulting `enabled: false`, `image: null`, `targetUrl: null`, `delaySeconds: 1`), rejects `enabled: true` when `image === null` (`400 POPUP_IMAGE_REQUIRED`), and skips `MenuConfigRepository.touch` on no-op patches.
+    - `uploadImage` runs the straight-line R2 flow (upload → upsert/update in Postgres transaction with `MenuConfigRepository.exists` check and `PopupImages.deleteKey` rollback on error → delete replaced R2 key after commit).
+    - `deleteImage` atomically clears `{ image: null, enabled: false }` to preserve `ck_menu_popups_enabled_requires_image`, skips writes/R2 when already absent/null; `delete` idempotently removes the popup row + cleans up its R2 image after commit.
+- **Controller (`controllers/popup.ts` — `MenuPopupController`):**
+  - All 5 endpoints run `AuthController.requireAuth`, `AuthController.requirePermission(USER_PERMISSIONS.menu)`, and `MenuConfigController.requireMenuConfig` (`POST /popup/image` exempted from the 1 MB global limit in `app.ts` and guarded by `limitBody(5 MB + 64 KB)`):
+    - `GET /api/:clientPath/admin/menu/popup` → `200 MenuPopupDto | null`
+    - `PATCH /api/:clientPath/admin/menu/popup` → `200 MenuPopupDto`
+    - `DELETE /api/:clientPath/admin/menu/popup` → `204`
+    - `POST /api/:clientPath/admin/menu/popup/image` → `200 MenuPopupDto`
+    - `DELETE /api/:clientPath/admin/menu/popup/image` → `204`.
