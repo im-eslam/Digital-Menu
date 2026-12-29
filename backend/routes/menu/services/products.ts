@@ -63,12 +63,21 @@ import { MenuProductErrors } from "../errors/products.ts";
 class ProductAssembler {
   static groupByProduct<TRow extends { productId: number }>(
     rows: readonly TRow[]
-  ): Map<number, TRow[]> {
-    const grouped = new Map<number, TRow[]>();
+  ): Map<number, TRow[]>;
+  static groupByProduct<TRow extends { productId: number }, TDto>(
+    rows: readonly TRow[],
+    mapRow: (row: TRow) => TDto
+  ): Map<number, TDto[]>;
+  static groupByProduct<TRow extends { productId: number }, TDto = TRow>(
+    rows: readonly TRow[],
+    mapRow?: (row: TRow) => TDto
+  ): Map<number, (TRow | TDto)[]> {
+    const grouped = new Map<number, (TRow | TDto)[]>();
     for (const row of rows) {
+      const item = mapRow ? mapRow(row) : row;
       const list = grouped.get(row.productId);
-      if (list) list.push(row);
-      else grouped.set(row.productId, [row]);
+      if (list) list.push(item);
+      else grouped.set(row.productId, [item]);
     }
     return grouped;
   }
@@ -79,15 +88,15 @@ class ProductAssembler {
     addons: readonly MenuProductAddon[],
     related: readonly MenuProductRelated[]
   ): MenuProductDto[] {
-    const pricesByProduct = ProductAssembler.groupDtosByProduct(
+    const pricesByProduct = ProductAssembler.groupByProduct(
       prices,
       toMenuProductPrice
     );
-    const addonsByProduct = ProductAssembler.groupDtosByProduct(
+    const addonsByProduct = ProductAssembler.groupByProduct(
       addons,
       toMenuProductAddon
     );
-    const relatedByProduct = ProductAssembler.groupDtosByProduct(
+    const relatedByProduct = ProductAssembler.groupByProduct(
       related,
       toMenuProductRelated
     );
@@ -99,20 +108,6 @@ class ProductAssembler {
         related: relatedByProduct.get(row.id) ?? [],
       })
     );
-  }
-
-  private static groupDtosByProduct<TRow extends { productId: number }, TDto>(
-    rows: readonly TRow[],
-    mapRow: (row: TRow) => TDto
-  ): Map<number, TDto[]> {
-    const grouped = new Map<number, TDto[]>();
-    for (const row of rows) {
-      const dto = mapRow(row);
-      const list = grouped.get(row.productId);
-      if (list) list.push(dto);
-      else grouped.set(row.productId, [dto]);
-    }
-    return grouped;
   }
 }
 
@@ -132,7 +127,11 @@ class ProductPrices {
             tx
           )
         : await MenuProductPriceRepository.list(configId, tx);
-    const ownerByPriceId = new Map(rows.map((row) => [row.id, row.productId]));
+    const ownerByPriceId = new Map(
+      rows
+        .filter((row) => row.configId === configId)
+        .map((row) => [row.id, row.productId])
+    );
 
     for (const { productId, priceIds } of nonEmpty) {
       for (const priceId of priceIds) {
