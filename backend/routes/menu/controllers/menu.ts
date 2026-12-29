@@ -33,7 +33,10 @@ export class MenuReadController {
   }
 
   static async get(c: PublicMenuContext): Promise<Response> {
-    const result = await MenuService.getByClientPath(c.req.param("clientPath"));
+    const result = await MenuService.get(c.req.param("clientPath"));
+    if (result.isSuccess) {
+      c.header("Cache-Control", "no-cache");
+    }
     return handleResult(c, result);
   }
 }

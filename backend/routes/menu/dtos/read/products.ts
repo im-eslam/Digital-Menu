@@ -31,7 +31,7 @@ export interface MenuProductDto {
   readonly categoryId: number | null;
   readonly name: LocalizedText;
   readonly description: LocalizedText;
-  readonly image: string;
+  readonly image: string | null;
   readonly isAvailable: boolean;
   readonly badge: Badge | null;
   readonly sortOrder: number;

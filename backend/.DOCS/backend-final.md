@@ -476,3 +476,18 @@ Handles public customer feedback submission (with rate limiting and spam honeypo
   - **`DELETE /api/:clientPath/admin/reviews/:id`** → `ReviewsService.delete(clientId, id)` → `204` or `404 REVIEW_NOT_FOUND`.
   - **`POST /api/:clientPath/admin/reviews/delete`** → `ReviewsService.deleteMany(clientId, ids)` → `200 { deleted: number }` (bulk delete, `1–100` IDs, tenant-safe).
   - **`POST /api/:clientPath/admin/reviews/delete-all`** → `ReviewsService.deleteAll(clientId)` → `200 { deleted: number }`.
+
+## D.7 — Menu feature (`routes/menu/`)
+Unlike the smaller single-table features (`auth`, `users`, `reviews`), `menu` spans 11 tables and 8 sub-domains (`menu` public read, `config`, `categories`, `addons`, `products`, `popup`, `signatures`, `pairings`). It therefore groups files by layer subfolder (`dtos/read/`, `dtos/write/`, `errors/`, `services/`, `controllers/`), assembled at `controller.ts` (`MenuController.routes()`).
+
+### D.7.1 — Read DTOs & Public Menu Read (`dtos/read/*`, `errors/menu.ts`, `services/menu.ts`, `controllers/menu.ts`)
+- **Read DTOs (`dtos/read/`):** cover all 11 menu tables while stripping internal `clientId` / `configId` foreign keys and pairing bilingual columns into `LocalizedText` (`{ en, ar }`):
+  - `config.ts` (`MenuConfigDto` / `toMenuConfig`): `{ id: number, currency, updatedAt }` (uses surrogate `menu_config.id`, never `clientId`).
+  - `categories.ts` (`MenuCategoryDto`), `addons.ts` (`MenuAddonDto`), `popup.ts` (`MenuPopupDto`), `signatures.ts` (`MenuSignatureDto`).
+  - `products.ts` (`MenuProductDto` with nullable `image: string | null`, nullable `categoryId`, nullable `badge`, plus nested `MenuProductPriceDto` with nullable `name` & generated `final`, `MenuProductAddonDto` with `isBaristaWay`, and `MenuProductRelatedDto`).
+  - `pairings.ts` (`MenuPairingDto` with `name: LocalizedText`, `isAvailable`, `price`, `discount`, generated `final`, `sortOrder`, and nested `MenuPairingItemDto[]`).
+  - `menu.ts` (`MenuDto` / `toMenu`): assembles all 11 tables via a shared `groupBy` helper preserving each repository's sort order; hides unpublished popups on the public menu (`popup: rows.popup?.enabled ? toMenuPopup(rows.popup) : null`).
+- **Errors (`errors/menu.ts`):** `MenuErrors` — `CLIENT_INACTIVE` (403), `CLIENT_NOT_FOUND` (404), `MENU_NOT_FOUND` (404).
+- **Service (`services/menu.ts` — `MenuService.get(clientPath)`):** resolves active client (`404` / `403`), resolves `MenuConfigRepository.getByClient(client.id)` first (`404 MENU_NOT_FOUND` before issuing child queries), then fetches all 10 child tables in one parallel `Promise.all` keyed by integer `config.id` and returns `toMenu(...)`.
+- **Controller (`controllers/menu.ts` — `MenuReadController`):**
+  - **`GET /api/:clientPath/menu`** (compressed in `app.ts`) — wraps `MenuReadController.get` in Hono `etag({ weak: true, retainedHeaders })` retaining `RETAINED_304_HEADERS` plus CORS headers (`access-control-allow-origin`, `access-control-allow-credentials`, `access-control-expose-headers`) and sets `Cache-Control: no-cache` on `200` responses so browsers revalidate conditional `If-None-Match` requests cleanly (`200`, `304`, `403`, `404`).
