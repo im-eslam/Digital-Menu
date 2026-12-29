@@ -22,64 +22,6 @@ import type {
 } from "../dtos/write/categories.ts";
 import { MenuCategoryErrors } from "../errors/categories.ts";
 
-function normalizeName(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function buildCategoryPatch(
-  current: MenuCategory,
-  input: UpdateMenuCategoryInput
-): UpdateMenuCategoryPatch {
-  const patch: UpdateMenuCategoryPatch = {};
-  if (input.nameEn !== undefined && input.nameEn !== current.nameEn) {
-    patch.nameEn = input.nameEn;
-  }
-  if (input.nameAr !== undefined && input.nameAr !== current.nameAr) {
-    patch.nameAr = input.nameAr;
-  }
-  return patch;
-}
-
-async function stageConflictingNames(
-  configId: number,
-  existing: readonly MenuCategory[],
-  entries: readonly UpdateMenuCategoryEntry[],
-  tx: DbExecutor
-): Promise<void> {
-  const currentEn = new Map(
-    existing.map((row) => [normalizeName(row.nameEn), row.id])
-  );
-  const currentAr = new Map(
-    existing.map((row) => [normalizeName(row.nameAr), row.id])
-  );
-
-  const needsStaging = entries.some(
-    ({ id, patch }) =>
-      (patch.nameEn !== undefined &&
-        (currentEn.get(normalizeName(patch.nameEn)) ?? id) !== id) ||
-      (patch.nameAr !== undefined &&
-        (currentAr.get(normalizeName(patch.nameAr)) ?? id) !== id)
-  );
-  if (!needsStaging) return;
-
-  const token = randomUUID();
-  await MenuCategoryRepository.updateMany(
-    configId,
-    entries.map(({ id, patch }) => ({
-      id,
-      patch: {
-        ...(patch.nameEn !== undefined
-          ? { nameEn: `__tmp_${token}_${id}` }
-          : {}),
-        ...(patch.nameAr !== undefined
-          ? { nameAr: `__tmp_${token}_${id}` }
-          : {}),
-      },
-    })),
-    tx
-  );
-}
-
 export class MenuCategoryService {
   static async list(configId: number): Promise<Result<MenuCategoryDto[]>> {
     const rows = await MenuCategoryRepository.list(configId);
@@ -143,12 +85,16 @@ export class MenuCategoryService {
   ): Promise<Result<MenuCategoryDto[]>> {
     return db.transaction(async (tx) => {
       const existing = await MenuCategoryRepository.list(configId, tx);
-      const takenEn = new Set(existing.map((row) => normalizeName(row.nameEn)));
-      const takenAr = new Set(existing.map((row) => normalizeName(row.nameAr)));
+      const takenEn = new Set(
+        existing.map((row) => MenuCategoryService.normalizeName(row.nameEn))
+      );
+      const takenAr = new Set(
+        existing.map((row) => MenuCategoryService.normalizeName(row.nameAr))
+      );
 
       for (const item of input.items) {
-        const keyEn = normalizeName(item.nameEn);
-        const keyAr = normalizeName(item.nameAr);
+        const keyEn = MenuCategoryService.normalizeName(item.nameEn);
+        const keyAr = MenuCategoryService.normalizeName(item.nameAr);
         if (takenEn.has(keyEn) || takenAr.has(keyAr)) {
           return Result.fail(
             MenuCategoryErrors.CategoryNameTaken,
@@ -192,7 +138,7 @@ export class MenuCategoryService {
         );
       }
 
-      const patch = buildCategoryPatch(current, input);
+      const patch = MenuCategoryService.buildCategoryPatch(current, input);
       if (Object.keys(patch).length === 0) {
         return Result.ok(toMenuCategory(current));
       }
@@ -249,8 +195,12 @@ export class MenuCategoryService {
       const takenAr = new Set<string>();
       for (const row of existing) {
         const next = itemById.get(row.id);
-        const keyEn = normalizeName(next?.nameEn ?? row.nameEn);
-        const keyAr = normalizeName(next?.nameAr ?? row.nameAr);
+        const keyEn = MenuCategoryService.normalizeName(
+          next?.nameEn ?? row.nameEn
+        );
+        const keyAr = MenuCategoryService.normalizeName(
+          next?.nameAr ?? row.nameAr
+        );
         if (takenEn.has(keyEn) || takenAr.has(keyAr)) {
           return Result.fail(
             MenuCategoryErrors.CategoryNameTaken,
@@ -263,7 +213,10 @@ export class MenuCategoryService {
 
       const entries: UpdateMenuCategoryEntry[] = [];
       for (const item of input.items) {
-        const patch = buildCategoryPatch(existingById.get(item.id)!, item);
+        const patch = MenuCategoryService.buildCategoryPatch(
+          existingById.get(item.id)!,
+          item
+        );
         if (Object.keys(patch).length > 0) {
           entries.push({ id: item.id, patch });
         }
@@ -275,7 +228,12 @@ export class MenuCategoryService {
         );
       }
 
-      await stageConflictingNames(configId, existing, entries, tx);
+      await MenuCategoryService.stageConflictingNames(
+        configId,
+        existing,
+        entries,
+        tx
+      );
       const updatedRows = await MenuCategoryRepository.updateMany(
         configId,
         entries,
@@ -358,5 +316,71 @@ export class MenuCategoryService {
 
       return Result.ok();
     });
+  }
+
+  private static normalizeName(value: string): string {
+    return value.trim().toLowerCase();
+  }
+
+  private static buildCategoryPatch(
+    current: MenuCategory,
+    input: UpdateMenuCategoryInput
+  ): UpdateMenuCategoryPatch {
+    const patch: UpdateMenuCategoryPatch = {};
+    if (input.nameEn !== undefined && input.nameEn !== current.nameEn) {
+      patch.nameEn = input.nameEn;
+    }
+    if (input.nameAr !== undefined && input.nameAr !== current.nameAr) {
+      patch.nameAr = input.nameAr;
+    }
+    return patch;
+  }
+
+  private static async stageConflictingNames(
+    configId: number,
+    existing: readonly MenuCategory[],
+    entries: readonly UpdateMenuCategoryEntry[],
+    tx: DbExecutor
+  ): Promise<void> {
+    const currentEn = new Map(
+      existing.map((row) => [
+        MenuCategoryService.normalizeName(row.nameEn),
+        row.id,
+      ])
+    );
+    const currentAr = new Map(
+      existing.map((row) => [
+        MenuCategoryService.normalizeName(row.nameAr),
+        row.id,
+      ])
+    );
+
+    const needsStaging = entries.some(
+      ({ id, patch }) =>
+        (patch.nameEn !== undefined &&
+          (currentEn.get(MenuCategoryService.normalizeName(patch.nameEn)) ??
+            id) !== id) ||
+        (patch.nameAr !== undefined &&
+          (currentAr.get(MenuCategoryService.normalizeName(patch.nameAr)) ??
+            id) !== id)
+    );
+    if (!needsStaging) return;
+
+    const token = randomUUID();
+    await MenuCategoryRepository.updateMany(
+      configId,
+      entries.map(({ id, patch }) => ({
+        id,
+        patch: {
+          ...(patch.nameEn !== undefined
+            ? { nameEn: `__tmp_${token}_${id}` }
+            : {}),
+          ...(patch.nameAr !== undefined
+            ? { nameAr: `__tmp_${token}_${id}` }
+            : {}),
+        },
+      })),
+      tx
+    );
   }
 }

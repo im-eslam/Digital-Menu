@@ -17,74 +17,6 @@ import type {
 } from "../dtos/write/addons.ts";
 import { MenuAddonErrors } from "../errors/addons.ts";
 
-function normalizeName(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function buildAddonPatch(
-  current: MenuAddon,
-  input: UpdateMenuAddonInput
-): UpdateMenuAddonPatch {
-  const patch: UpdateMenuAddonPatch = {};
-  if (input.nameEn !== undefined && input.nameEn !== current.nameEn) {
-    patch.nameEn = input.nameEn;
-  }
-  if (input.nameAr !== undefined && input.nameAr !== current.nameAr) {
-    patch.nameAr = input.nameAr;
-  }
-  if (input.price !== undefined && input.price !== current.price) {
-    patch.price = input.price;
-  }
-  if (
-    input.isAvailable !== undefined &&
-    input.isAvailable !== current.isAvailable
-  ) {
-    patch.isAvailable = input.isAvailable;
-  }
-  return patch;
-}
-
-async function stageConflictingNames(
-  configId: number,
-  existing: readonly MenuAddon[],
-  entries: readonly UpdateMenuAddonEntry[],
-  tx: DbExecutor
-): Promise<void> {
-  const currentEn = new Map(
-    existing.map((row) => [normalizeName(row.nameEn), row.id])
-  );
-  const currentAr = new Map(
-    existing.map((row) => [normalizeName(row.nameAr), row.id])
-  );
-
-  const needsStaging = entries.some(
-    ({ id, patch }) =>
-      (patch.nameEn !== undefined &&
-        (currentEn.get(normalizeName(patch.nameEn)) ?? id) !== id) ||
-      (patch.nameAr !== undefined &&
-        (currentAr.get(normalizeName(patch.nameAr)) ?? id) !== id)
-  );
-  if (!needsStaging) return;
-
-  const token = randomUUID();
-  const staged = entries
-    .filter(
-      ({ patch }) => patch.nameEn !== undefined || patch.nameAr !== undefined
-    )
-    .map(({ id, patch }) => ({
-      id,
-      patch: {
-        ...(patch.nameEn !== undefined
-          ? { nameEn: `__tmp_${token}_${id}` }
-          : {}),
-        ...(patch.nameAr !== undefined
-          ? { nameAr: `__tmp_${token}_${id}` }
-          : {}),
-      },
-    }));
-  await MenuAddonRepository.updateMany(configId, staged, tx);
-}
-
 export class MenuAddonService {
   static async list(configId: number): Promise<Result<MenuAddonDto[]>> {
     const rows = await MenuAddonRepository.list(configId);
@@ -145,12 +77,16 @@ export class MenuAddonService {
   ): Promise<Result<MenuAddonDto[]>> {
     return db.transaction(async (tx) => {
       const existing = await MenuAddonRepository.list(configId, tx);
-      const takenEn = new Set(existing.map((row) => normalizeName(row.nameEn)));
-      const takenAr = new Set(existing.map((row) => normalizeName(row.nameAr)));
+      const takenEn = new Set(
+        existing.map((row) => MenuAddonService.normalizeName(row.nameEn))
+      );
+      const takenAr = new Set(
+        existing.map((row) => MenuAddonService.normalizeName(row.nameAr))
+      );
 
       for (const item of input.items) {
-        const keyEn = normalizeName(item.nameEn);
-        const keyAr = normalizeName(item.nameAr);
+        const keyEn = MenuAddonService.normalizeName(item.nameEn);
+        const keyAr = MenuAddonService.normalizeName(item.nameAr);
         if (takenEn.has(keyEn) || takenAr.has(keyAr)) {
           return Result.fail(
             MenuAddonErrors.AddonNameTaken,
@@ -191,7 +127,7 @@ export class MenuAddonService {
         );
       }
 
-      const patch = buildAddonPatch(current, input);
+      const patch = MenuAddonService.buildAddonPatch(current, input);
       if (Object.keys(patch).length === 0) {
         return Result.ok(toMenuAddon(current));
       }
@@ -245,8 +181,12 @@ export class MenuAddonService {
       const takenAr = new Set<string>();
       for (const row of existing) {
         const next = itemById.get(row.id);
-        const keyEn = normalizeName(next?.nameEn ?? row.nameEn);
-        const keyAr = normalizeName(next?.nameAr ?? row.nameAr);
+        const keyEn = MenuAddonService.normalizeName(
+          next?.nameEn ?? row.nameEn
+        );
+        const keyAr = MenuAddonService.normalizeName(
+          next?.nameAr ?? row.nameAr
+        );
         if (takenEn.has(keyEn) || takenAr.has(keyAr)) {
           return Result.fail(
             MenuAddonErrors.AddonNameTaken,
@@ -259,7 +199,10 @@ export class MenuAddonService {
 
       const entries: UpdateMenuAddonEntry[] = [];
       for (const item of input.items) {
-        const patch = buildAddonPatch(existingById.get(item.id)!, item);
+        const patch = MenuAddonService.buildAddonPatch(
+          existingById.get(item.id)!,
+          item
+        );
         if (Object.keys(patch).length > 0) {
           entries.push({ id: item.id, patch });
         }
@@ -271,7 +214,12 @@ export class MenuAddonService {
         );
       }
 
-      await stageConflictingNames(configId, existing, entries, tx);
+      await MenuAddonService.stageConflictingNames(
+        configId,
+        existing,
+        entries,
+        tx
+      );
       const updatedRows = await MenuAddonRepository.updateMany(
         configId,
         entries,
@@ -315,5 +263,81 @@ export class MenuAddonService {
 
       return Result.ok({ deleted });
     });
+  }
+
+  private static normalizeName(value: string): string {
+    return value.trim().toLowerCase();
+  }
+
+  private static buildAddonPatch(
+    current: MenuAddon,
+    input: UpdateMenuAddonInput
+  ): UpdateMenuAddonPatch {
+    const patch: UpdateMenuAddonPatch = {};
+    if (input.nameEn !== undefined && input.nameEn !== current.nameEn) {
+      patch.nameEn = input.nameEn;
+    }
+    if (input.nameAr !== undefined && input.nameAr !== current.nameAr) {
+      patch.nameAr = input.nameAr;
+    }
+    if (input.price !== undefined && input.price !== current.price) {
+      patch.price = input.price;
+    }
+    if (
+      input.isAvailable !== undefined &&
+      input.isAvailable !== current.isAvailable
+    ) {
+      patch.isAvailable = input.isAvailable;
+    }
+    return patch;
+  }
+
+  private static async stageConflictingNames(
+    configId: number,
+    existing: readonly MenuAddon[],
+    entries: readonly UpdateMenuAddonEntry[],
+    tx: DbExecutor
+  ): Promise<void> {
+    const currentEn = new Map(
+      existing.map((row) => [
+        MenuAddonService.normalizeName(row.nameEn),
+        row.id,
+      ])
+    );
+    const currentAr = new Map(
+      existing.map((row) => [
+        MenuAddonService.normalizeName(row.nameAr),
+        row.id,
+      ])
+    );
+
+    const needsStaging = entries.some(
+      ({ id, patch }) =>
+        (patch.nameEn !== undefined &&
+          (currentEn.get(MenuAddonService.normalizeName(patch.nameEn)) ??
+            id) !== id) ||
+        (patch.nameAr !== undefined &&
+          (currentAr.get(MenuAddonService.normalizeName(patch.nameAr)) ??
+            id) !== id)
+    );
+    if (!needsStaging) return;
+
+    const token = randomUUID();
+    const staged = entries
+      .filter(
+        ({ patch }) => patch.nameEn !== undefined || patch.nameAr !== undefined
+      )
+      .map(({ id, patch }) => ({
+        id,
+        patch: {
+          ...(patch.nameEn !== undefined
+            ? { nameEn: `__tmp_${token}_${id}` }
+            : {}),
+          ...(patch.nameAr !== undefined
+            ? { nameAr: `__tmp_${token}_${id}` }
+            : {}),
+        },
+      }));
+    await MenuAddonRepository.updateMany(configId, staged, tx);
   }
 }

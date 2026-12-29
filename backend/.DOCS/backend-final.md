@@ -413,7 +413,7 @@ _(Every child table also holds a direct `integer config_id → menu_config(id)` 
 
 ### `reviews.ts` (`ReviewRepository`)
 
-- Uses module-level `buildFilter(clientId, { search?, from?, to? })` with LIKE metacharacter escaping (`%`, `_`, `\`).
+- Uses `private static buildFilter(clientId, { search?, from?, to? })` with LIKE metacharacter escaping (`%`, `_`, `\`).
 - **Reads:** `list(clientId)`, `listPage(clientId, { search?, from?, to?, page, perPage })` (returns `{ total, rows }` in parallel; `search` matches `name`, `contact`, `message`, and `to_char(created_at, 'YYYY-MM-DD')`; `from`/`to` apply index-friendly bounds on `ix_reviews_client_created`), `getById(clientId, id)`.
 - **Writes:** `insert`, `delete`, `deleteMany`, `deleteAll`.
 

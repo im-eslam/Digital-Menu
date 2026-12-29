@@ -15,82 +15,6 @@ type LoginCandidate =
   | { kind: "tenant"; user: User; client: Client }
   | { kind: "none" };
 
-function hasPermissions(user: User, required: number): boolean {
-  return user.isMaster || (user.permissions & required) === required;
-}
-
-async function resolveLoginCandidate(
-  client: Client | null,
-  master: User | null,
-  username: string
-): Promise<LoginCandidate> {
-  if (master !== null && master.username === username) {
-    return { kind: "master", user: master };
-  }
-
-  if (client !== null) {
-    const tenantUser = await UserRepository.getByUsername(client.id, username);
-    if (tenantUser !== null) {
-      return { kind: "tenant", user: tenantUser, client };
-    }
-  }
-
-  return { kind: "none" };
-}
-
-async function loadAuthenticatedUser(
-  authorizationHeader: string | undefined
-): Promise<Result<User>> {
-  const token = await authenticateToken(authorizationHeader);
-  if (!token.isSuccess) {
-    return Result.fail(
-      token.error === "expired"
-        ? AuthErrors.TokenExpired
-        : AuthErrors.Unauthorized,
-      token.cause
-    );
-  }
-
-  const user = await UserRepository.getById(token.value.userId);
-  if (!user) {
-    return Result.fail(
-      AuthErrors.Unauthorized,
-      `user ${token.value.userId} not found or deleted`
-    );
-  }
-
-  if (user.clientId !== token.value.clientId) {
-    return Result.fail(
-      AuthErrors.Unauthorized,
-      `scope mismatch: user ${user.id} clientId=${user.clientId ?? "null"} token clientId=${token.value.clientId ?? "null"}`
-    );
-  }
-
-  return Result.ok(user);
-}
-
-function verifyTenantAccess(
-  user: User,
-  client: Client | null,
-  clientPath: string
-): Result<Client> {
-  if (!client || client.id !== user.clientId) {
-    return Result.fail(
-      AuthErrors.Unauthorized,
-      `scope mismatch: user ${user.id} clientId=${user.clientId ?? "null"} path=${clientPath} (resolved=${client?.id ?? "null"})`
-    );
-  }
-
-  if (!client.isActive) {
-    return Result.fail(
-      AuthErrors.ClientInactive,
-      `client ${client.id} inactive`
-    );
-  }
-
-  return Result.ok(client);
-}
-
 export class AuthService {
   static async login(
     clientPath: string,
@@ -100,7 +24,7 @@ export class AuthService {
       ClientRepository.getByPath(clientPath),
       UserRepository.getMaster(),
     ]);
-    const candidate = await resolveLoginCandidate(
+    const candidate = await AuthService.resolveLoginCandidate(
       client,
       master,
       input.username
@@ -135,7 +59,7 @@ export class AuthService {
     clientPath: string
   ): Promise<Result<{ user: User; clientId: string }>> {
     const [userResult, client] = await Promise.all([
-      loadAuthenticatedUser(authorizationHeader),
+      AuthService.loadAuthenticatedUser(authorizationHeader),
       ClientRepository.getByPath(clientPath),
     ]);
     if (!userResult.isSuccess) return userResult;
@@ -151,7 +75,11 @@ export class AuthService {
       return Result.ok({ user, clientId: client.id });
     }
 
-    const clientResult = verifyTenantAccess(user, client, clientPath);
+    const clientResult = AuthService.verifyTenantAccess(
+      user,
+      client,
+      clientPath
+    );
     if (!clientResult.isSuccess) return clientResult;
 
     return Result.ok({ user, clientId: clientResult.value.id });
@@ -162,7 +90,7 @@ export class AuthService {
     clientPath: string
   ): Promise<Result<User>> {
     const [userResult, client] = await Promise.all([
-      loadAuthenticatedUser(authorizationHeader),
+      AuthService.loadAuthenticatedUser(authorizationHeader),
       ClientRepository.getByPath(clientPath),
     ]);
     if (!userResult.isSuccess) return userResult;
@@ -172,14 +100,18 @@ export class AuthService {
       return Result.ok(user);
     }
 
-    const clientResult = verifyTenantAccess(user, client, clientPath);
+    const clientResult = AuthService.verifyTenantAccess(
+      user,
+      client,
+      clientPath
+    );
     if (!clientResult.isSuccess) return clientResult;
 
     return Result.ok(user);
   }
 
   static authorizePermission(user: User, required: number): Result<void> {
-    if (!hasPermissions(user, required)) {
+    if (!AuthService.hasPermissions(user, required)) {
       return Result.fail(
         AuthErrors.InsufficientPermissions,
         `user ${user.id} (clientId=${user.clientId}, permissions=${user.permissions}) lacks permissions ${required}`
@@ -187,5 +119,84 @@ export class AuthService {
     }
 
     return Result.ok();
+  }
+
+  private static hasPermissions(user: User, required: number): boolean {
+    return user.isMaster || (user.permissions & required) === required;
+  }
+
+  private static async resolveLoginCandidate(
+    client: Client | null,
+    master: User | null,
+    username: string
+  ): Promise<LoginCandidate> {
+    if (master !== null && master.username === username) {
+      return { kind: "master", user: master };
+    }
+
+    if (client !== null) {
+      const tenantUser = await UserRepository.getByUsername(
+        client.id,
+        username
+      );
+      if (tenantUser !== null) {
+        return { kind: "tenant", user: tenantUser, client };
+      }
+    }
+
+    return { kind: "none" };
+  }
+
+  private static async loadAuthenticatedUser(
+    authorizationHeader: string | undefined
+  ): Promise<Result<User>> {
+    const token = await authenticateToken(authorizationHeader);
+    if (!token.isSuccess) {
+      return Result.fail(
+        token.error === "expired"
+          ? AuthErrors.TokenExpired
+          : AuthErrors.Unauthorized,
+        token.cause
+      );
+    }
+
+    const user = await UserRepository.getById(token.value.userId);
+    if (!user) {
+      return Result.fail(
+        AuthErrors.Unauthorized,
+        `user ${token.value.userId} not found or deleted`
+      );
+    }
+
+    if (user.clientId !== token.value.clientId) {
+      return Result.fail(
+        AuthErrors.Unauthorized,
+        `scope mismatch: user ${user.id} clientId=${user.clientId ?? "null"} token clientId=${token.value.clientId ?? "null"}`
+      );
+    }
+
+    return Result.ok(user);
+  }
+
+  private static verifyTenantAccess(
+    user: User,
+    client: Client | null,
+    clientPath: string
+  ): Result<Client> {
+    if (!client || client.id !== user.clientId) {
+      return Result.fail(
+        AuthErrors.Unauthorized,
+        `scope mismatch: user ${user.id} clientId=${user.clientId ?? "null"} path=${clientPath} (resolved=${client?.id ?? "null"})`
+      );
+    }
+
+    if (!client.isActive) {
+      return Result.fail(
+        AuthErrors.ClientInactive,
+        `client ${client.id} inactive`
+      );
+    }
+
+    return Result.ok(client);
   }
 }

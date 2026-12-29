@@ -14,78 +14,6 @@ import type {
 } from "./dtos/user-write-dto.ts";
 import { UserErrors, UserFieldErrors } from "./errors.ts";
 
-async function getClientUser(
-  clientId: string,
-  id: number
-): Promise<Result<User>> {
-  const target = await UserRepository.getById(id);
-  if (!target || target.clientId !== clientId || target.isMaster) {
-    return Result.fail(
-      UserErrors.UserNotFound,
-      `user ${id} not found for clientId=${clientId}`
-    );
-  }
-  return Result.ok(target);
-}
-
-async function assertUsernameAvailable(
-  clientId: string | null,
-  username: string,
-  excludeId?: number
-): Promise<Result<void>> {
-  const taken = await UserRepository.isUsernameTaken(username, {
-    clientId,
-    excludeId,
-  });
-  if (taken) {
-    return Result.fail(
-      UserErrors.UsernameTaken,
-      `username=${username} is unavailable for clientId=${clientId ?? "null"}`
-    );
-  }
-  return Result.ok();
-}
-
-async function applyUserUpdate(
-  current: User,
-  input: UpdateUserInput,
-  onMissing: AppError
-): Promise<Result<UserProfile>> {
-  const patch: UpdateUserPatch = {};
-
-  if (input.username !== undefined && input.username !== current.username) {
-    const available = await assertUsernameAvailable(
-      current.clientId,
-      input.username,
-      current.id
-    );
-    if (!available.isSuccess) {
-      return available;
-    }
-    patch.username = input.username;
-  }
-
-  if (input.language !== undefined) patch.language = input.language;
-  if (input.permissions !== undefined) patch.permissions = input.permissions;
-  if (input.password !== undefined) {
-    patch.passwordHash = await hashPassword(input.password);
-  }
-
-  if (Object.keys(patch).length === 0) {
-    return Result.ok(toUser(current));
-  }
-
-  const updated = await UserRepository.update(current.id, patch);
-  if (!updated) {
-    return Result.fail(
-      onMissing,
-      `user ${current.id} (clientId=${current.clientId ?? "null"}) vanished before update`
-    );
-  }
-
-  return Result.ok(toUser(updated));
-}
-
 export class UsersService {
   static async list(clientId: string): Promise<Result<UserProfile[]>> {
     const rows = await UserRepository.listByClient(clientId);
@@ -96,7 +24,7 @@ export class UsersService {
     clientId: string,
     id: number
   ): Promise<Result<UserProfile>> {
-    const user = await getClientUser(clientId, id);
+    const user = await UsersService.getClientUser(clientId, id);
     if (!user.isSuccess) {
       return user;
     }
@@ -107,7 +35,10 @@ export class UsersService {
     clientId: string,
     input: CreateUserInput
   ): Promise<Result<UserProfile>> {
-    const available = await assertUsernameAvailable(clientId, input.username);
+    const available = await UsersService.assertUsernameAvailable(
+      clientId,
+      input.username
+    );
     if (!available.isSuccess) {
       return available;
     }
@@ -148,7 +79,7 @@ export class UsersService {
       }
     }
 
-    return applyUserUpdate(
+    return UsersService.applyUserUpdate(
       current,
       {
         username: input.username,
@@ -165,7 +96,7 @@ export class UsersService {
     input: UpdateUserInput,
     actorId: number
   ): Promise<Result<UserProfile>> {
-    const resolved = await getClientUser(clientId, id);
+    const resolved = await UsersService.getClientUser(clientId, id);
     if (!resolved.isSuccess) {
       return resolved;
     }
@@ -178,7 +109,11 @@ export class UsersService {
       );
     }
 
-    return applyUserUpdate(current, input, UserErrors.UserNotFound);
+    return UsersService.applyUserUpdate(
+      current,
+      input,
+      UserErrors.UserNotFound
+    );
   }
 
   static async delete(
@@ -186,7 +121,7 @@ export class UsersService {
     id: number,
     actorId: number
   ): Promise<Result<void>> {
-    const resolved = await getClientUser(clientId, id);
+    const resolved = await UsersService.getClientUser(clientId, id);
     if (!resolved.isSuccess) {
       return resolved;
     }
@@ -208,5 +143,77 @@ export class UsersService {
     }
 
     return Result.ok();
+  }
+
+  private static async getClientUser(
+    clientId: string,
+    id: number
+  ): Promise<Result<User>> {
+    const target = await UserRepository.getById(id);
+    if (!target || target.clientId !== clientId || target.isMaster) {
+      return Result.fail(
+        UserErrors.UserNotFound,
+        `user ${id} not found for clientId=${clientId}`
+      );
+    }
+    return Result.ok(target);
+  }
+
+  private static async assertUsernameAvailable(
+    clientId: string | null,
+    username: string,
+    excludeId?: number
+  ): Promise<Result<void>> {
+    const taken = await UserRepository.isUsernameTaken(username, {
+      clientId,
+      excludeId,
+    });
+    if (taken) {
+      return Result.fail(
+        UserErrors.UsernameTaken,
+        `username=${username} is unavailable for clientId=${clientId ?? "null"}`
+      );
+    }
+    return Result.ok();
+  }
+
+  private static async applyUserUpdate(
+    current: User,
+    input: UpdateUserInput,
+    onMissing: AppError
+  ): Promise<Result<UserProfile>> {
+    const patch: UpdateUserPatch = {};
+
+    if (input.username !== undefined && input.username !== current.username) {
+      const available = await UsersService.assertUsernameAvailable(
+        current.clientId,
+        input.username,
+        current.id
+      );
+      if (!available.isSuccess) {
+        return available;
+      }
+      patch.username = input.username;
+    }
+
+    if (input.language !== undefined) patch.language = input.language;
+    if (input.permissions !== undefined) patch.permissions = input.permissions;
+    if (input.password !== undefined) {
+      patch.passwordHash = await hashPassword(input.password);
+    }
+
+    if (Object.keys(patch).length === 0) {
+      return Result.ok(toUser(current));
+    }
+
+    const updated = await UserRepository.update(current.id, patch);
+    if (!updated) {
+      return Result.fail(
+        onMissing,
+        `user ${current.id} (clientId=${current.clientId ?? "null"}) vanished before update`
+      );
+    }
+
+    return Result.ok(toUser(updated));
   }
 }

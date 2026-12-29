@@ -16,32 +16,6 @@ import { reviews, type Review } from "../models/reviews.ts";
 
 export type InsertReviewValues = Omit<typeof reviews.$inferInsert, "createdAt">;
 
-function buildFilter(
-  clientId: string,
-  options: { search?: string; from?: Date; to?: Date }
-): SQL | undefined {
-  const conditions: SQL[] = [eq(reviews.clientId, clientId)];
-
-  if (options.from !== undefined) {
-    conditions.push(gte(reviews.createdAt, options.from));
-  }
-  if (options.to !== undefined) {
-    conditions.push(lte(reviews.createdAt, options.to));
-  }
-  if (options.search) {
-    const pattern = `%${options.search.replace(/[\\%_]/g, "\\$&")}%`;
-    const textMatch = or(
-      ilike(reviews.name, pattern),
-      ilike(reviews.contact, pattern),
-      ilike(reviews.message, pattern),
-      sql`to_char(${reviews.createdAt}, 'YYYY-MM-DD') ILIKE ${pattern}`
-    );
-    if (textMatch) conditions.push(textMatch);
-  }
-
-  return and(...conditions);
-}
-
 export class ReviewRepository {
   static async list(
     clientId: string,
@@ -65,7 +39,7 @@ export class ReviewRepository {
     },
     executor: DbExecutor = db
   ): Promise<{ total: number; rows: Review[] }> {
-    const where = buildFilter(clientId, options);
+    const where = ReviewRepository.buildFilter(clientId, options);
 
     const [[{ total }], rows] = await Promise.all([
       executor.select({ total: count() }).from(reviews).where(where),
@@ -141,5 +115,31 @@ export class ReviewRepository {
       .returning({ id: reviews.id });
 
     return deleted.length;
+  }
+
+  private static buildFilter(
+    clientId: string,
+    options: { search?: string; from?: Date; to?: Date }
+  ): SQL | undefined {
+    const conditions: SQL[] = [eq(reviews.clientId, clientId)];
+
+    if (options.from !== undefined) {
+      conditions.push(gte(reviews.createdAt, options.from));
+    }
+    if (options.to !== undefined) {
+      conditions.push(lte(reviews.createdAt, options.to));
+    }
+    if (options.search) {
+      const pattern = `%${options.search.replace(/[\\%_]/g, "\\$&")}%`;
+      const textMatch = or(
+        ilike(reviews.name, pattern),
+        ilike(reviews.contact, pattern),
+        ilike(reviews.message, pattern),
+        sql`to_char(${reviews.createdAt}, 'YYYY-MM-DD') ILIKE ${pattern}`
+      );
+      if (textMatch) conditions.push(textMatch);
+    }
+
+    return and(...conditions);
   }
 }
