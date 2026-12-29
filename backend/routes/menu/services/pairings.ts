@@ -21,7 +21,7 @@ import {
   type MenuPairingDto,
   type MenuPairingItemDto,
 } from "../dtos/read/pairings.ts";
-import type { DeleteIdsInput } from "../dtos/write/_helpers.ts";
+import type { DeleteIdsInput } from "../dtos/write/_lib.ts";
 import type {
   CreateManyMenuPairingsInput,
   CreateMenuPairingInput,

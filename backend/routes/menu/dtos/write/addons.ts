@@ -6,9 +6,27 @@ import {
   nonNegativeInt,
   positiveInt,
   safeString,
-} from "./_helpers.ts";
+} from "./_lib.ts";
 
-export const menuAddonNameSchema = safeString(MENU_ADDON_LIMITS.name);
+const menuAddonNameSchema = safeString(MENU_ADDON_LIMITS.name);
+
+const updateMenuAddonFields = {
+  nameEn: menuAddonNameSchema.optional(),
+  nameAr: menuAddonNameSchema.optional(),
+  price: nonNegativeInt().optional(),
+  isAvailable: z.boolean().optional(),
+};
+
+const hasAddonUpdateFields = (input: {
+  nameEn?: string;
+  nameAr?: string;
+  price?: number;
+  isAvailable?: boolean;
+}): boolean =>
+  input.nameEn !== undefined ||
+  input.nameAr !== undefined ||
+  input.price !== undefined ||
+  input.isAvailable !== undefined;
 
 export const createMenuAddonInputSchema = z
   .object({
@@ -26,37 +44,17 @@ export const createManyMenuAddonsInputSchema = z
   .strict();
 
 export const updateMenuAddonInputSchema = z
-  .object({
-    nameEn: menuAddonNameSchema.optional(),
-    nameAr: menuAddonNameSchema.optional(),
-    price: nonNegativeInt().optional(),
-    isAvailable: z.boolean().optional(),
-  })
+  .object(updateMenuAddonFields)
   .strict()
-  .refine(
-    (input) =>
-      input.nameEn !== undefined ||
-      input.nameAr !== undefined ||
-      input.price !== undefined ||
-      input.isAvailable !== undefined
-  );
+  .refine(hasAddonUpdateFields);
 
 const updateMenuAddonItemSchema = z
   .object({
     id: positiveInt(),
-    nameEn: menuAddonNameSchema.optional(),
-    nameAr: menuAddonNameSchema.optional(),
-    price: nonNegativeInt().optional(),
-    isAvailable: z.boolean().optional(),
+    ...updateMenuAddonFields,
   })
   .strict()
-  .refine(
-    (input) =>
-      input.nameEn !== undefined ||
-      input.nameAr !== undefined ||
-      input.price !== undefined ||
-      input.isAvailable !== undefined
-  );
+  .refine(hasAddonUpdateFields);
 
 export const updateManyMenuAddonsInputSchema = z
   .object({

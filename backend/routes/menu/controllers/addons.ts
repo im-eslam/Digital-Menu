@@ -2,29 +2,30 @@ import { Hono, type Context } from "hono";
 import { handleResult, readJsonBody } from "../../../common/http.ts";
 import { parseInput } from "../../../common/validation.ts";
 import { USER_PERMISSIONS } from "../../../models/users.ts";
-import { AuthController, type AuthContextEnv } from "../../auth/controller.ts";
+import { AuthController } from "../../auth/controller.ts";
 import {
   createManyMenuAddonsInputSchema,
   createMenuAddonInputSchema,
   updateManyMenuAddonsInputSchema,
   updateMenuAddonInputSchema,
 } from "../dtos/write/addons.ts";
-import { deleteIdsInputSchema, idParamSchema } from "../dtos/write/_helpers.ts";
+import { deleteIdsInputSchema, idParamSchema } from "../dtos/write/_lib.ts";
 import {
   MENU_ADDON_FIELD_ERROR_MAP,
   MenuAddonFieldErrors,
 } from "../errors/addons.ts";
 import { MenuAddonService } from "../services/addons.ts";
+import { MenuConfigController, type MenuConfigContextEnv } from "./config.ts";
 
-type AdminMenuAddonContext = Context<AuthContextEnv, "/:clientPath/*">;
+type AdminMenuAddonContext = Context<MenuConfigContextEnv>;
 type AdminMenuAddonItemContext = Context<
-  AuthContextEnv,
+  MenuConfigContextEnv,
   "/:clientPath/admin/menu/addons/:id"
 >;
 
 export class MenuAddonController {
-  static routes(): Hono<AuthContextEnv> {
-    const router = new Hono<AuthContextEnv>();
+  static routes(): Hono<MenuConfigContextEnv> {
+    const router = new Hono<MenuConfigContextEnv>();
 
     /**
      * @name GET /api/:clientPath/admin/menu/addons
@@ -37,6 +38,7 @@ export class MenuAddonController {
       "/:clientPath/admin/menu/addons",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuAddonController.list
     );
 
@@ -46,12 +48,13 @@ export class MenuAddonController {
      * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "ADDON_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "ADDON_NOT_FOUND" }
      */
     router.get(
       "/:clientPath/admin/menu/addons/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuAddonController.getById
     );
 
@@ -68,6 +71,7 @@ export class MenuAddonController {
       "/:clientPath/admin/menu/addons",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuAddonController.create
     );
 
@@ -84,6 +88,7 @@ export class MenuAddonController {
       "/:clientPath/admin/menu/addons/bulk",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuAddonController.createMany
     );
 
@@ -93,19 +98,20 @@ export class MenuAddonController {
      * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "ADDON_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "ADDON_NOT_FOUND" }
      * @returns {Response} 409 - { errorCode: "ADDON_NAME_TAKEN" }
      */
     router.patch(
       "/:clientPath/admin/menu/addons/bulk",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuAddonController.updateMany
     );
 
     /**
      * @name POST /api/:clientPath/admin/menu/addons/delete
-     * @returns {Response} 200 - DeletedCountDto
+     * @returns {Response} 200 - { deleted: number }
      * @returns {Response} 400 - { errorCode: "NO_IDS_PROVIDED" | "TOO_MANY_IDS" | "INVALID_IDS" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
@@ -115,6 +121,7 @@ export class MenuAddonController {
       "/:clientPath/admin/menu/addons/delete",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuAddonController.deleteMany
     );
 
@@ -124,13 +131,14 @@ export class MenuAddonController {
      * @returns {Response} 400 - { errorCode: "NAME_EN_REQUIRED" | "NAME_EN_TOO_SHORT" | "NAME_EN_TOO_LONG" | "NAME_AR_REQUIRED" | "NAME_AR_TOO_SHORT" | "NAME_AR_TOO_LONG" | "PRICE_REQUIRED" | "PRICE_INVALID" | "IS_AVAILABLE_INVALID" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "ADDON_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "ADDON_NOT_FOUND" }
      * @returns {Response} 409 - { errorCode: "ADDON_NAME_TAKEN" }
      */
     router.patch(
       "/:clientPath/admin/menu/addons/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuAddonController.update
     );
 
@@ -140,12 +148,13 @@ export class MenuAddonController {
      * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "ADDON_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "ADDON_NOT_FOUND" }
      */
     router.delete(
       "/:clientPath/admin/menu/addons/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuAddonController.delete
     );
 
@@ -153,7 +162,7 @@ export class MenuAddonController {
   }
 
   static async list(c: AdminMenuAddonContext): Promise<Response> {
-    const result = await MenuAddonService.list(c.get("clientId"));
+    const result = await MenuAddonService.list(c.get("menuConfig").id);
     return handleResult(c, result);
   }
 
@@ -169,7 +178,7 @@ export class MenuAddonController {
     }
 
     const result = await MenuAddonService.getById(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedId.value.id
     );
     return handleResult(c, result);
@@ -192,7 +201,7 @@ export class MenuAddonController {
     }
 
     const result = await MenuAddonService.create(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -215,7 +224,7 @@ export class MenuAddonController {
     }
 
     const result = await MenuAddonService.createMany(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -248,7 +257,7 @@ export class MenuAddonController {
     }
 
     const result = await MenuAddonService.update(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedId.value.id,
       parsedBody.value
     );
@@ -272,7 +281,7 @@ export class MenuAddonController {
     }
 
     const result = await MenuAddonService.updateMany(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -290,7 +299,7 @@ export class MenuAddonController {
     }
 
     const result = await MenuAddonService.delete(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedId.value.id
     );
     return handleResult(c, result);
@@ -313,7 +322,7 @@ export class MenuAddonController {
     }
 
     const result = await MenuAddonService.deleteMany(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);

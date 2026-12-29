@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MENU_POPUP_LIMITS } from "../../../../models/menu-popups.ts";
-import { nonNegativeInt, nullableSafeString } from "./_helpers.ts";
+import { nonNegativeInt, nullableSafeString } from "./_lib.ts";
 
 function isHttpUrl(value: string): boolean {
   try {

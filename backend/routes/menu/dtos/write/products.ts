@@ -13,7 +13,7 @@ import {
   positiveInt,
   safeString,
   uniquePositiveIds,
-} from "./_helpers.ts";
+} from "./_lib.ts";
 
 export const menuProductNameSchema = safeString(MENU_PRODUCT_LIMITS.name);
 export const menuProductDescriptionSchema = safeString(

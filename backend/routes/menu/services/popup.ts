@@ -13,7 +13,7 @@ import {
   type UpdateMenuPopupPatch,
 } from "../../../repositories/menu-popups.ts";
 import { toMenuPopup, type MenuPopupDto } from "../dtos/read/popup.ts";
-import { IMAGE_MIME_EXTENSIONS } from "../dtos/write/_helpers.ts";
+import { IMAGE_MIME_EXTENSIONS } from "../dtos/write/_lib.ts";
 import type { UpdateMenuPopupInput } from "../dtos/write/popup.ts";
 import { MenuPopupErrors } from "../errors/popup.ts";
 

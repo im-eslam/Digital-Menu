@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Result } from "../../../common/returns.ts";
-import { db } from "../../../lib/db.ts";
+import { db, type DbExecutor } from "../../../lib/db.ts";
+import type { MenuAddon } from "../../../models/menu-addons.ts";
 import {
   MenuAddonRepository,
   type UpdateMenuAddonEntry,
@@ -8,45 +9,98 @@ import {
 } from "../../../repositories/menu-addons.ts";
 import { MenuConfigRepository } from "../../../repositories/menu-config.ts";
 import { toMenuAddon, type MenuAddonDto } from "../dtos/read/addons.ts";
-import type { DeletedCountDto } from "../dtos/read/_helpers.ts";
 import type {
   CreateManyMenuAddonsInput,
   CreateMenuAddonInput,
   UpdateManyMenuAddonsInput,
   UpdateMenuAddonInput,
 } from "../dtos/write/addons.ts";
-import type { DeleteIdsInput } from "../dtos/write/_helpers.ts";
+import type { DeleteIdsInput } from "../dtos/write/_lib.ts";
 import { MenuAddonErrors } from "../errors/addons.ts";
 
 function normalizeName(value: string): string {
   return value.trim().toLowerCase();
 }
 
-export class MenuAddonService {
-  static async list(clientId: string): Promise<Result<MenuAddonDto[]>> {
-    const [hasConfig, rows] = await Promise.all([
-      MenuConfigRepository.exists(clientId),
-      MenuAddonRepository.listByConfig(clientId),
-    ]);
-    if (!hasConfig) {
-      return Result.fail(
-        MenuAddonErrors.MenuNotFound,
-        `menu config not found for clientId=${clientId}`
-      );
-    }
+function buildAddonPatch(
+  current: MenuAddon,
+  input: UpdateMenuAddonInput
+): UpdateMenuAddonPatch {
+  const patch: UpdateMenuAddonPatch = {};
+  if (input.nameEn !== undefined && input.nameEn !== current.nameEn) {
+    patch.nameEn = input.nameEn;
+  }
+  if (input.nameAr !== undefined && input.nameAr !== current.nameAr) {
+    patch.nameAr = input.nameAr;
+  }
+  if (input.price !== undefined && input.price !== current.price) {
+    patch.price = input.price;
+  }
+  if (
+    input.isAvailable !== undefined &&
+    input.isAvailable !== current.isAvailable
+  ) {
+    patch.isAvailable = input.isAvailable;
+  }
+  return patch;
+}
 
+async function stageConflictingNames(
+  configId: number,
+  existing: readonly MenuAddon[],
+  entries: readonly UpdateMenuAddonEntry[],
+  tx: DbExecutor
+): Promise<void> {
+  const currentEn = new Map(
+    existing.map((row) => [normalizeName(row.nameEn), row.id])
+  );
+  const currentAr = new Map(
+    existing.map((row) => [normalizeName(row.nameAr), row.id])
+  );
+
+  const needsStaging = entries.some(
+    ({ id, patch }) =>
+      (patch.nameEn !== undefined &&
+        (currentEn.get(normalizeName(patch.nameEn)) ?? id) !== id) ||
+      (patch.nameAr !== undefined &&
+        (currentAr.get(normalizeName(patch.nameAr)) ?? id) !== id)
+  );
+  if (!needsStaging) return;
+
+  const token = randomUUID();
+  const staged = entries
+    .filter(
+      ({ patch }) => patch.nameEn !== undefined || patch.nameAr !== undefined
+    )
+    .map(({ id, patch }) => ({
+      id,
+      patch: {
+        ...(patch.nameEn !== undefined
+          ? { nameEn: `__tmp_${token}_${id}` }
+          : {}),
+        ...(patch.nameAr !== undefined
+          ? { nameAr: `__tmp_${token}_${id}` }
+          : {}),
+      },
+    }));
+  await MenuAddonRepository.updateMany(configId, staged, tx);
+}
+
+export class MenuAddonService {
+  static async list(configId: number): Promise<Result<MenuAddonDto[]>> {
+    const rows = await MenuAddonRepository.list(configId);
     return Result.ok(rows.map(toMenuAddon));
   }
 
   static async getById(
-    clientId: string,
+    configId: number,
     id: number
   ): Promise<Result<MenuAddonDto>> {
-    const row = await MenuAddonRepository.getById(clientId, id);
+    const row = await MenuAddonRepository.getById(configId, id);
     if (!row) {
       return Result.fail(
         MenuAddonErrors.AddonNotFound,
-        `addon ${id} not found for clientId=${clientId}`
+        `addon ${id} not found for configId=${configId}`
       );
     }
 
@@ -54,33 +108,25 @@ export class MenuAddonService {
   }
 
   static async create(
-    clientId: string,
+    configId: number,
     input: CreateMenuAddonInput
   ): Promise<Result<MenuAddonDto>> {
     return db.transaction(async (tx) => {
-      const hasConfig = await MenuConfigRepository.exists(clientId, tx);
-      if (!hasConfig) {
-        return Result.fail(
-          MenuAddonErrors.MenuNotFound,
-          `menu config not found for clientId=${clientId}`
-        );
-      }
-
       const nameTaken = await MenuAddonRepository.isNameTaken(
-        clientId,
+        configId,
         { nameEn: input.nameEn, nameAr: input.nameAr },
         tx
       );
       if (nameTaken) {
         return Result.fail(
           MenuAddonErrors.AddonNameTaken,
-          `addon name already taken for clientId=${clientId}`
+          `addon name already taken for configId=${configId}`
         );
       }
 
       const created = await MenuAddonRepository.insert(
         {
-          configId: clientId,
+          configId,
           nameEn: input.nameEn,
           nameAr: input.nameAr,
           price: input.price,
@@ -88,26 +134,18 @@ export class MenuAddonService {
         },
         tx
       );
-      await MenuConfigRepository.touch(clientId, tx);
+      await MenuConfigRepository.touch(configId, tx);
 
       return Result.ok(toMenuAddon(created));
     });
   }
 
   static async createMany(
-    clientId: string,
+    configId: number,
     input: CreateManyMenuAddonsInput
   ): Promise<Result<MenuAddonDto[]>> {
     return db.transaction(async (tx) => {
-      const hasConfig = await MenuConfigRepository.exists(clientId, tx);
-      if (!hasConfig) {
-        return Result.fail(
-          MenuAddonErrors.MenuNotFound,
-          `menu config not found for clientId=${clientId}`
-        );
-      }
-
-      const existing = await MenuAddonRepository.listByConfig(clientId, tx);
+      const existing = await MenuAddonRepository.list(configId, tx);
       const takenEn = new Set(existing.map((row) => normalizeName(row.nameEn)));
       const takenAr = new Set(existing.map((row) => normalizeName(row.nameAr)));
 
@@ -117,7 +155,7 @@ export class MenuAddonService {
         if (takenEn.has(keyEn) || takenAr.has(keyAr)) {
           return Result.fail(
             MenuAddonErrors.AddonNameTaken,
-            `addon name already taken for clientId=${clientId}`
+            `addon name already taken for configId=${configId}`
           );
         }
         takenEn.add(keyEn);
@@ -126,7 +164,7 @@ export class MenuAddonService {
 
       const created = await MenuAddonRepository.insertMany(
         input.items.map((item) => ({
-          configId: clientId,
+          configId,
           nameEn: item.nameEn,
           nameAr: item.nameAr,
           price: item.price,
@@ -134,79 +172,64 @@ export class MenuAddonService {
         })),
         tx
       );
-      await MenuConfigRepository.touch(clientId, tx);
+      await MenuConfigRepository.touch(configId, tx);
 
       return Result.ok(created.map(toMenuAddon));
     });
   }
 
   static async update(
-    clientId: string,
+    configId: number,
     id: number,
     input: UpdateMenuAddonInput
   ): Promise<Result<MenuAddonDto>> {
     return db.transaction(async (tx) => {
-      const current = await MenuAddonRepository.getById(clientId, id, tx);
+      const current = await MenuAddonRepository.getById(configId, id, tx);
       if (!current) {
         return Result.fail(
           MenuAddonErrors.AddonNotFound,
-          `addon ${id} not found for clientId=${clientId}`
+          `addon ${id} not found for configId=${configId}`
         );
       }
 
-      const patch: UpdateMenuAddonPatch = {};
-      if (input.nameEn !== undefined && input.nameEn !== current.nameEn) {
-        patch.nameEn = input.nameEn;
-      }
-      if (input.nameAr !== undefined && input.nameAr !== current.nameAr) {
-        patch.nameAr = input.nameAr;
-      }
-      if (input.price !== undefined && input.price !== current.price) {
-        patch.price = input.price;
-      }
-      if (
-        input.isAvailable !== undefined &&
-        input.isAvailable !== current.isAvailable
-      ) {
-        patch.isAvailable = input.isAvailable;
-      }
+      const patch = buildAddonPatch(current, input);
       if (Object.keys(patch).length === 0) {
         return Result.ok(toMenuAddon(current));
       }
 
       if (patch.nameEn !== undefined || patch.nameAr !== undefined) {
         const nameTaken = await MenuAddonRepository.isNameTaken(
-          clientId,
+          configId,
           { nameEn: patch.nameEn, nameAr: patch.nameAr, excludeId: current.id },
           tx
         );
         if (nameTaken) {
           return Result.fail(
             MenuAddonErrors.AddonNameTaken,
-            `addon name already taken for clientId=${clientId}`
+            `addon name already taken for configId=${configId}`
           );
         }
       }
 
-      const updated = await MenuAddonRepository.update(clientId, id, patch, tx);
+      const updated = await MenuAddonRepository.update(configId, id, patch, tx);
       if (!updated) {
         return Result.fail(
           MenuAddonErrors.AddonNotFound,
-          `addon ${id} vanished before update for clientId=${clientId}`
+          `addon ${id} vanished before update for configId=${configId}`
         );
       }
-      await MenuConfigRepository.touch(clientId, tx);
+      await MenuConfigRepository.touch(configId, tx);
 
       return Result.ok(toMenuAddon(updated));
     });
   }
 
   static async updateMany(
-    clientId: string,
+    configId: number,
     input: UpdateManyMenuAddonsInput
   ): Promise<Result<MenuAddonDto[]>> {
     return db.transaction(async (tx) => {
-      const existing = await MenuAddonRepository.listByConfig(clientId, tx);
+      const existing = await MenuAddonRepository.list(configId, tx);
       const existingById = new Map(existing.map((row) => [row.id, row]));
 
       const itemById = new Map(input.items.map((item) => [item.id, item]));
@@ -214,7 +237,7 @@ export class MenuAddonService {
         if (!existingById.has(item.id)) {
           return Result.fail(
             MenuAddonErrors.AddonNotFound,
-            `addon ${item.id} not found for clientId=${clientId}`
+            `addon ${item.id} not found for configId=${configId}`
           );
         }
       }
@@ -228,7 +251,7 @@ export class MenuAddonService {
         if (takenEn.has(keyEn) || takenAr.has(keyAr)) {
           return Result.fail(
             MenuAddonErrors.AddonNameTaken,
-            `addon name already taken for clientId=${clientId}`
+            `addon name already taken for configId=${configId}`
           );
         }
         takenEn.add(keyEn);
@@ -237,23 +260,7 @@ export class MenuAddonService {
 
       const entries: UpdateMenuAddonEntry[] = [];
       for (const item of input.items) {
-        const current = existingById.get(item.id)!;
-        const patch: UpdateMenuAddonPatch = {};
-        if (item.nameEn !== undefined && item.nameEn !== current.nameEn) {
-          patch.nameEn = item.nameEn;
-        }
-        if (item.nameAr !== undefined && item.nameAr !== current.nameAr) {
-          patch.nameAr = item.nameAr;
-        }
-        if (item.price !== undefined && item.price !== current.price) {
-          patch.price = item.price;
-        }
-        if (
-          item.isAvailable !== undefined &&
-          item.isAvailable !== current.isAvailable
-        ) {
-          patch.isAvailable = item.isAvailable;
-        }
+        const patch = buildAddonPatch(existingById.get(item.id)!, item);
         if (Object.keys(patch).length > 0) {
           entries.push({ id: item.id, patch });
         }
@@ -265,46 +272,13 @@ export class MenuAddonService {
         );
       }
 
-      const currentEn = new Map(
-        existing.map((row) => [normalizeName(row.nameEn), row.id])
-      );
-      const currentAr = new Map(
-        existing.map((row) => [normalizeName(row.nameAr), row.id])
-      );
-      const needsStaging = entries.some(
-        ({ id, patch }) =>
-          (patch.nameEn !== undefined &&
-            (currentEn.get(normalizeName(patch.nameEn)) ?? id) !== id) ||
-          (patch.nameAr !== undefined &&
-            (currentAr.get(normalizeName(patch.nameAr)) ?? id) !== id)
-      );
-      if (needsStaging) {
-        const token = randomUUID();
-        const staged = entries
-          .filter(
-            ({ patch }) =>
-              patch.nameEn !== undefined || patch.nameAr !== undefined
-          )
-          .map(({ id, patch }) => ({
-            id,
-            patch: {
-              ...(patch.nameEn !== undefined
-                ? { nameEn: `__tmp_${token}_${id}` }
-                : {}),
-              ...(patch.nameAr !== undefined
-                ? { nameAr: `__tmp_${token}_${id}` }
-                : {}),
-            },
-          }));
-        await MenuAddonRepository.updateMany(clientId, staged, tx);
-      }
-
+      await stageConflictingNames(configId, existing, entries, tx);
       const updatedRows = await MenuAddonRepository.updateMany(
-        clientId,
+        configId,
         entries,
         tx
       );
-      await MenuConfigRepository.touch(clientId, tx);
+      await MenuConfigRepository.touch(configId, tx);
 
       const updatedById = new Map(updatedRows.map((row) => [row.id, row]));
       return Result.ok(
@@ -315,41 +289,33 @@ export class MenuAddonService {
     });
   }
 
-  static async delete(clientId: string, id: number): Promise<Result<void>> {
+  static async delete(configId: number, id: number): Promise<Result<void>> {
     return db.transaction(async (tx) => {
-      const deleted = await MenuAddonRepository.delete(clientId, id, tx);
+      const deleted = await MenuAddonRepository.delete(configId, id, tx);
       if (!deleted) {
         return Result.fail(
           MenuAddonErrors.AddonNotFound,
-          `addon ${id} not found for clientId=${clientId}`
+          `addon ${id} not found for configId=${configId}`
         );
       }
-      await MenuConfigRepository.touch(clientId, tx);
+      await MenuConfigRepository.touch(configId, tx);
 
       return Result.ok();
     });
   }
 
   static async deleteMany(
-    clientId: string,
+    configId: number,
     input: DeleteIdsInput
-  ): Promise<Result<DeletedCountDto>> {
+  ): Promise<Result<{ deleted: number }>> {
     return db.transaction(async (tx) => {
-      const hasConfig = await MenuConfigRepository.exists(clientId, tx);
-      if (!hasConfig) {
-        return Result.fail(
-          MenuAddonErrors.MenuNotFound,
-          `menu config not found for clientId=${clientId}`
-        );
-      }
-
       const deleted = await MenuAddonRepository.deleteMany(
-        clientId,
+        configId,
         input.ids,
         tx
       );
       if (deleted > 0) {
-        await MenuConfigRepository.touch(clientId, tx);
+        await MenuConfigRepository.touch(configId, tx);
       }
 
       return Result.ok({ deleted });

@@ -6,7 +6,7 @@ import {
   positiveInt,
   safeString,
   uniquePositiveIds,
-} from "./_helpers.ts";
+} from "./_lib.ts";
 
 const menuCategoryNameSchema = safeString(MENU_CATEGORY_LIMITS.name);
 

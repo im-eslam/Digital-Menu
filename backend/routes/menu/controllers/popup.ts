@@ -8,7 +8,7 @@ import { AuthController, type AuthContextEnv } from "../../auth/controller.ts";
 import {
   MAX_IMAGE_UPLOAD_BYTES,
   imageUploadInputSchema,
-} from "../dtos/write/_helpers.ts";
+} from "../dtos/write/_lib.ts";
 import { updateMenuPopupInputSchema } from "../dtos/write/popup.ts";
 import {
   MENU_POPUP_FIELD_ERROR_MAP,

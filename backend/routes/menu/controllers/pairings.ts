@@ -3,7 +3,7 @@ import { handleResult, readJsonBody } from "../../../common/http.ts";
 import { parseInput } from "../../../common/validation.ts";
 import { USER_PERMISSIONS } from "../../../models/users.ts";
 import { AuthController, type AuthContextEnv } from "../../auth/controller.ts";
-import { deleteIdsInputSchema, idParamSchema } from "../dtos/write/_helpers.ts";
+import { deleteIdsInputSchema, idParamSchema } from "../dtos/write/_lib.ts";
 import {
   createManyMenuPairingsInputSchema,
   createMenuPairingInputSchema,

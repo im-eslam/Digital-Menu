@@ -10,7 +10,7 @@ import {
   deleteIdsInputSchema,
   idParamSchema,
   imageUploadInputSchema,
-} from "../dtos/write/_helpers.ts";
+} from "../dtos/write/_lib.ts";
 import {
   createManyMenuProductsInputSchema,
   createMenuProductInputSchema,

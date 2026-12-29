@@ -6,7 +6,7 @@ import {
   nonNegativeInt,
   positiveInt,
   uniquePositiveIds,
-} from "./_helpers.ts";
+} from "./_lib.ts";
 
 const pairingDiscountSchema = z.int().min(0).max(PG_INT_MAX);
 

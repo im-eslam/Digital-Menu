@@ -5,7 +5,7 @@ import {
   numericParam,
   positiveInt,
   uniquePositiveIds,
-} from "./_helpers.ts";
+} from "./_lib.ts";
 
 export const signatureProductParamSchema = z.object({
   productId: numericParam(),

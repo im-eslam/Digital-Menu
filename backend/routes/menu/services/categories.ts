@@ -20,7 +20,7 @@ import type {
   UpdateManyMenuCategoriesInput,
   UpdateMenuCategoryInput,
 } from "../dtos/write/categories.ts";
-import type { DeleteIdsInput } from "../dtos/write/_helpers.ts";
+import type { DeleteIdsInput } from "../dtos/write/_lib.ts";
 import { MenuCategoryErrors } from "../errors/categories.ts";
 
 function normalizeName(value: string): string {

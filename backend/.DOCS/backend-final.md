@@ -686,3 +686,28 @@ Manages ordered, bilingual category groups for both the admin dashboard (create,
     - `DELETE /api/:clientPath/admin/menu/categories/:id` → `204`
     - `POST /api/:clientPath/admin/menu/categories/delete` → `200 { deleted: number }`
     - `POST /api/:clientPath/admin/menu/categories/reorder` → `204` (exact permutation of all tenant category IDs; `[]` is a `204` no-op when the tenant has 0 categories).
+
+### D.7.4 — Menu Add-ons (`dtos/write/addons.ts`, `errors/addons.ts`, `services/addons.ts`, `controllers/addons.ts`)
+
+Manages menu-level bilingual add-ons (`nameEn`, `nameAr`, `price`, `isAvailable`) for both the admin dashboard and bulk seeding. Unlike categories, `menu_addons` intentionally has **no `sortOrder` / no `reorder` route** (ordered by `asc(id)`; per-product add-on ordering lives on `menu_product_addons.sortOrder`).
+
+- **DTOs & Errors (`dtos/read/addons.ts`, `dtos/write/addons.ts`, `errors/addons.ts`):**
+  - Read: `MenuAddonDto` (`{ id, name: { en, ar }, price, isAvailable }`).
+  - Write schemas (all `.strict()`, reusing `MENU_ADDON_LIMITS.name` `1..120` via `safeString` with trim + `\0` guard, `price` via `nonNegativeInt()` `0..2_147_483_647`, `isAvailable` boolean defaulting to `true` on create; only endpoint schemas and inferred types exported): `createMenuAddonInputSchema`, `createManyMenuAddonsInputSchema` (`1..100` items), `updateMenuAddonInputSchema` (at least one of `nameEn | nameAr | price | isAvailable`), `updateManyMenuAddonsInputSchema` (`1..100` items with unique positive PG `int32` `id`s), plus shared `idParamSchema` and `deleteIdsInputSchema`.
+  - `MenuAddonErrors`: `ADDON_NOT_FOUND` (404), `ADDON_NAME_TAKEN` (409). (`MENU_NOT_FOUND` is owned by `MenuConfigController.requireMenuConfig`.)
+  - `MenuAddonFieldErrors` + `MENU_ADDON_FIELD_ERROR_MAP`: `NAME_EN_REQUIRED` / `TOO_SHORT` / `TOO_LONG`, `NAME_AR_REQUIRED` / `TOO_SHORT` / `TOO_LONG`, `PRICE_REQUIRED`, `PRICE_INVALID`, `IS_AVAILABLE_INVALID`, `NO_IDS_PROVIDED`, `TOO_MANY_IDS`, `INVALID_IDS`, `INVALID_INPUT`.
+- **Service (`services/addons.ts` — `MenuAddonService`):**
+  - Every method takes integer `configId: number` directly (from `MenuConfigController.requireMenuConfig`).
+  - **Uniqueness:** independent case/trim-insensitive checks on `nameEn` and `nameAr` (`ix_menu_addons_name_en`, `ix_menu_addons_name_ar`). Single `update` skips `isNameTaken` when only `price` / `isAvailable` changed; `updateMany` validates the full final state across all tenant add-ons and runs `stageConflictingNames` only on entries whose names change (supporting 2-way swaps, N-way chain shifts, and mixed price-only patches in one transaction).
+  - **Cascading delete:** `delete` and `deleteMany` delete directly from `menu_addons`; Postgres `fk_menu_product_addons_addon` (`ON DELETE CASCADE`) automatically removes linked `menu_product_addons` rows while keeping products intact.
+  - **Cache invalidation hygiene:** `MenuConfigRepository.touch(configId, tx)` runs on real writes and is skipped on no-op updates and zero-match `deleteMany` (`{ deleted: 0 }`).
+- **Controller (`controllers/addons.ts` — `MenuAddonController`):**
+  - All 8 endpoints run `AuthController.requireAuth`, `AuthController.requirePermission(USER_PERMISSIONS.menu)`, and `MenuConfigController.requireMenuConfig`, passing `c.get("menuConfig").id` into `MenuAddonService` (static paths `/bulk`, `/delete` registered before `/:id`):
+    - `GET /api/:clientPath/admin/menu/addons` → `200 MenuAddonDto[]`
+    - `GET /api/:clientPath/admin/menu/addons/:id` → `200 MenuAddonDto`
+    - `POST /api/:clientPath/admin/menu/addons` → `200 MenuAddonDto`
+    - `POST /api/:clientPath/admin/menu/addons/bulk` → `200 MenuAddonDto[]`
+    - `PATCH /api/:clientPath/admin/menu/addons/:id` → `200 MenuAddonDto`
+    - `PATCH /api/:clientPath/admin/menu/addons/bulk` → `200 MenuAddonDto[]`
+    - `DELETE /api/:clientPath/admin/menu/addons/:id` → `204`
+    - `POST /api/:clientPath/admin/menu/addons/delete` → `200 { deleted: number }`.

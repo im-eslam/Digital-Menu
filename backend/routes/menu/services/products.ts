@@ -51,7 +51,7 @@ import {
 import {
   IMAGE_MIME_EXTENSIONS,
   type DeleteIdsInput,
-} from "../dtos/write/_helpers.ts";
+} from "../dtos/write/_lib.ts";
 import type {
   CreateManyMenuProductsInput,
   CreateMenuProductInput,

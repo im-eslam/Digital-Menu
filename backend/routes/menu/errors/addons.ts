@@ -2,12 +2,9 @@ import type { AppError } from "../../../common/returns.ts";
 import type { FieldErrorMap } from "../../../common/validation.ts";
 
 export const MenuAddonErrors = {
-  MenuNotFound: { type: "NotFound", code: "MENU_NOT_FOUND" },
   AddonNotFound: { type: "NotFound", code: "ADDON_NOT_FOUND" },
 
   AddonNameTaken: { type: "Conflict", code: "ADDON_NAME_TAKEN" },
-
-  InvalidIds: { type: "Validation", code: "INVALID_IDS" },
 } as const satisfies Record<string, AppError>;
 
 export const MenuAddonFieldErrors = {
@@ -25,6 +22,7 @@ export const MenuAddonFieldErrors = {
 
   NoIdsProvided: { type: "Validation", code: "NO_IDS_PROVIDED" },
   TooManyIds: { type: "Validation", code: "TOO_MANY_IDS" },
+  InvalidIds: { type: "Validation", code: "INVALID_IDS" },
 
   InvalidInput: { type: "Validation", code: "INVALID_INPUT" },
 } as const satisfies Record<string, AppError>;
@@ -48,9 +46,9 @@ export const MENU_ADDON_FIELD_ERROR_MAP: FieldErrorMap = {
     invalid_type: MenuAddonFieldErrors.IsAvailableInvalid,
   },
   ids: {
-    invalid_type: MenuAddonErrors.InvalidIds,
+    invalid_type: MenuAddonFieldErrors.InvalidIds,
     too_small: MenuAddonFieldErrors.NoIdsProvided,
     too_big: MenuAddonFieldErrors.TooManyIds,
-    custom: MenuAddonErrors.InvalidIds,
+    custom: MenuAddonFieldErrors.InvalidIds,
   },
 } as const;

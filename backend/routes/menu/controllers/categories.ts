@@ -10,7 +10,7 @@ import {
   updateManyMenuCategoriesInputSchema,
   updateMenuCategoryInputSchema,
 } from "../dtos/write/categories.ts";
-import { deleteIdsInputSchema, idParamSchema } from "../dtos/write/_helpers.ts";
+import { deleteIdsInputSchema, idParamSchema } from "../dtos/write/_lib.ts";
 import {
   MENU_CATEGORY_FIELD_ERROR_MAP,
   MenuCategoryFieldErrors,

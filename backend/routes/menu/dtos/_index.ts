@@ -22,7 +22,7 @@ export {
   type DeleteIdsInput,
   type IdParam,
   type ImageUploadInput,
-} from "./write/_helpers.ts";
+} from "./write/_lib.ts";
 
 export * from "./write/categories.ts";
 export * from "./write/addons.ts";
