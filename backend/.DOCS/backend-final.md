@@ -417,6 +417,7 @@ Owns the two Hono `Env` types consumed by downstream controllers: `AuthContextEn
 - **`AuthController.requireAuth`** — calls `AuthService.authenticateForClient`, sets `user` and `clientId` on context (`401`, `403`, `404`).
 - **`AuthController.requireUser`** — calls `AuthService.authenticateUser`, sets `user` only (`401`, `403`), used on `/admin/me`.
 - **`AuthController.requirePermission(flag)`** — calls `AuthService.authorizePermission(c.get("user"), flag)` (`403`).
+- **Accepted tradeoff:** User deletion, client deactivation, and permission changes take effect immediately (DB-loaded per request), while password changes do not revoke already-issued JWTs until their 2-hour `exp` expires (standard stateless-JWT tradeoff).
 
 ## D.5 — Users feature (`routes/users/` + `scripts/users.ts`)
 Manages self-service profile updates, tenant admin user CRUD (guarded by `manageUsers` permission, treating `manageUsers` as full tenant admin), and operator CLI management for both tenant and master accounts.
@@ -443,6 +444,7 @@ Manages self-service profile updates, tenant admin user CRUD (guarded by `manage
   - **`POST /api/:clientPath/admin/users`** (`create(clientId, input)`) — checks `assertUsernameAvailable` (`409`), hashes password, and inserts a non-master tenant user (`200 UserProfile`).
   - **`PATCH /api/:clientPath/admin/users/:id`** (`update(clientId, id, input, actorId)`) — resolves tenant user (`404`), blocks self-update (`403 CANNOT_UPDATE_SELF`), and delegates to `applyUserUpdate`.
   - **`DELETE /api/:clientPath/admin/users/:id`** (`delete(clientId, id, actorId)`) — resolves tenant user (`404`), blocks self-delete (`403 CANNOT_DELETE_SELF`), and deletes tenant-scoped via `UserRepository.delete(target.id, clientId)` (`204`).
+- **Accepted tradeoffs:** `PATCH /admin/me` is intentionally not rate-limited (already gated by an active JWT + bcrypt), and simultaneous duplicate-username writes that race past `assertUsernameAvailable` during the ~100ms bcrypt window bubble up Postgres `23505` as `500` rather than adding per-service unique-violation catches.
 
 ### 3. Operational CLI (`scripts/users.ts` — `npm run script:users -- <command>`)
 Follows the D.1 CLI standard (`FailureReason`, direct `Outcome` passthroughs, concise `stderr`, exhaustive `switch`, `--yes` confirmation in `main()`), validating passwords with `!isPasswordTruncated` and usernames/languages/permissions against `models/users.ts`:

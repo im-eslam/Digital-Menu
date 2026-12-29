@@ -8,7 +8,7 @@ import {
 
 const PG_INT_MAX = 2_147_483_647;
 
-export const userUsernameSchema = z
+const userUsernameSchema = z
   .string()
   .trim()
   .toLowerCase()
@@ -16,19 +16,15 @@ export const userUsernameSchema = z
   .max(USER_LIMITS.username.max)
   .regex(USER_LIMITS.username.pattern);
 
-export const userPasswordSchema = z
+const userPasswordSchema = z
   .string()
   .min(USER_LIMITS.password.min)
   .max(USER_LIMITS.password.max)
   .refine((value) => !isPasswordTruncated(value));
 
-export const userLanguageSchema = z.enum(LANGUAGES);
+const userLanguageSchema = z.enum(LANGUAGES);
 
-export const userPermissionsSchema = z
-  .number()
-  .int()
-  .min(0)
-  .max(ALL_USER_PERMISSIONS);
+const userPermissionsSchema = z.number().int().min(0).max(ALL_USER_PERMISSIONS);
 
 export const userIdParamSchema = z.object({
   id: z

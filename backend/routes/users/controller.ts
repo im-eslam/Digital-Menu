@@ -37,7 +37,7 @@ export class UsersController {
       "/:clientPath/admin/users",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
-      UsersController.listUsers
+      UsersController.list
     );
 
     /**
@@ -64,7 +64,7 @@ export class UsersController {
       "/:clientPath/admin/users/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
-      UsersController.getUserById
+      UsersController.getById
     );
 
     /**
@@ -80,7 +80,7 @@ export class UsersController {
       "/:clientPath/admin/users",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
-      UsersController.createUser
+      UsersController.create
     );
 
     /**
@@ -110,7 +110,7 @@ export class UsersController {
       "/:clientPath/admin/users/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
-      UsersController.updateUser
+      UsersController.update
     );
 
     /**
@@ -125,13 +125,13 @@ export class UsersController {
       "/:clientPath/admin/users/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
-      UsersController.deleteUser
+      UsersController.delete
     );
 
     return router;
   }
 
-  static async listUsers(c: UserContext): Promise<Response> {
+  static async list(c: UserContext): Promise<Response> {
     const result = await UsersService.list(c.get("clientId"));
     return handleResult(c, result);
   }
@@ -140,7 +140,7 @@ export class UsersController {
     return handleResult(c, Result.ok(toUser(c.get("user"))));
   }
 
-  static async getUserById(c: UserItemContext): Promise<Response> {
+  static async getById(c: UserItemContext): Promise<Response> {
     const parsed = parseInput(
       userIdParamSchema,
       { id: c.req.param("id") },
@@ -158,7 +158,7 @@ export class UsersController {
     return handleResult(c, result);
   }
 
-  static async createUser(c: UserContext): Promise<Response> {
+  static async create(c: UserContext): Promise<Response> {
     const body = await readJsonBody(c, UserFieldErrors.InvalidInput);
     if (!body.isSuccess) {
       return handleResult(c, body);
@@ -201,7 +201,7 @@ export class UsersController {
     return handleResult(c, result);
   }
 
-  static async updateUser(c: UserItemContext): Promise<Response> {
+  static async update(c: UserItemContext): Promise<Response> {
     const parsedId = parseInput(
       userIdParamSchema,
       { id: c.req.param("id") },
@@ -236,7 +236,7 @@ export class UsersController {
     return handleResult(c, result);
   }
 
-  static async deleteUser(c: UserItemContext): Promise<Response> {
+  static async delete(c: UserItemContext): Promise<Response> {
     const parsed = parseInput(
       userIdParamSchema,
       { id: c.req.param("id") },
