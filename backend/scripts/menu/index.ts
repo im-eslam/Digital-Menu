@@ -1,24 +1,24 @@
 import { access } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { Outcome } from "../common/returns.ts";
-import { db } from "../lib/db.ts";
-import { deletePrefix } from "../lib/r2.ts";
-import type { Client } from "../models/clients.ts";
-import { MENU_CONFIG_LIMITS, type MenuConfig } from "../models/menu-config.ts";
-import { ClientRepository } from "../repositories/clients.ts";
-import { MenuConfigRepository } from "../repositories/menu-config.ts";
+import { Outcome } from "../../common/returns.ts";
+import { db } from "../../lib/db.ts";
+import { deletePrefix } from "../../lib/r2.ts";
+import type { Client } from "../../models/clients.ts";
+import {
+  MENU_CONFIG_LIMITS,
+  type MenuConfig,
+} from "../../models/menu-config.ts";
+import { ClientRepository } from "../../repositories/clients.ts";
+import { MenuConfigRepository } from "../../repositories/menu-config.ts";
 import {
   parseCliCommand,
   type CliFailureReason,
   type CommandSpec,
-} from "./lib/cli-args.ts";
-import {
-  MenuSheet,
-  MenuSheetError,
-  type ParsedMenuSheet,
-} from "./lib/menu-sheet.ts";
-import { MenuSync, type MenuSyncSummary } from "./lib/menu-sync.ts";
+} from "../lib/cli-args.ts";
+import { MenuExporter } from "./export.ts";
+import { MenuImporter, type MenuImportSummary } from "./import.ts";
+import { MenuSheetError, MenuWorkbook, type MenuSheetData } from "./sheet.ts";
 
 const USAGE = `npm run script:menu -- <command>
 
@@ -29,8 +29,8 @@ Menu config commands:
   edit <client-id> [options]               Change a client's menu config. At least one option is required
   delete <client-id> --yes                 Permanently delete a client's menu, data, and R2 images
 
-Spreadsheet commands:
-  template <file.xlsx>                     Generate a starter .xlsx template with example rows
+Spreadsheet commands (.xlsx — compatible with Excel & Google Sheets):
+  template <file.xlsx>                     Generate a blank, styled .xlsx workbook with dropdowns & checkboxes
   export <client-id> <file.xlsx>           Export a client's current menu to an editable .xlsx workbook
   import <client-id> <file.xlsx> [options] Validate, diff, and sync a .xlsx workbook into a client's menu
 
@@ -45,44 +45,16 @@ Options for import:
   --yes                                    Required when the sync deletes existing rows or clears images`;
 
 const COMMANDS = {
-  help: {
-    args: 0,
-    options: {},
-  },
-  list: {
-    args: 0,
-    options: {},
-  },
-  create: {
-    args: 2,
-    options: {},
-  },
-  edit: {
-    args: 1,
-    options: {
-      currency: { type: "string" },
-    },
-  },
-  delete: {
-    args: 1,
-    options: {
-      yes: { type: "boolean" },
-    },
-  },
-  template: {
-    args: 1,
-    options: {},
-  },
-  export: {
-    args: 2,
-    options: {},
-  },
+  help: { args: 0, options: {} },
+  list: { args: 0, options: {} },
+  create: { args: 2, options: {} },
+  edit: { args: 1, options: { currency: { type: "string" } } },
+  delete: { args: 1, options: { yes: { type: "boolean" } } },
+  template: { args: 1, options: {} },
+  export: { args: 2, options: {} },
   import: {
     args: 2,
-    options: {
-      "dry-run": { type: "boolean" },
-      yes: { type: "boolean" },
-    },
+    options: { "dry-run": { type: "boolean" }, yes: { type: "boolean" } },
   },
 } satisfies Record<string, CommandSpec>;
 
@@ -157,26 +129,23 @@ async function requireMenuConfig(
   return Outcome.ok(config);
 }
 
-function formatSummary(summary: MenuSyncSummary): string {
-  const lines = [
+function formatSummary(summary: MenuImportSummary): string {
+  return [
     `  Categories: +${summary.categories.created} created, ~${summary.categories.updated} updated, -${summary.categories.deleted} deleted${summary.categories.reordered ? ", reordered" : ""}`,
     `  Addons:     +${summary.addons.created} created, ~${summary.addons.updated} updated, -${summary.addons.deleted} deleted`,
     `  Products:   +${summary.products.created} created, ~${summary.products.updated} updated, -${summary.products.deleted} deleted${summary.products.reorderedCategories > 0 ? `, reordered (${summary.products.reorderedCategories} group${summary.products.reorderedCategories === 1 ? "" : "s"})` : ""}${summary.products.imagesUploaded > 0 ? `, ${summary.products.imagesUploaded} image${summary.products.imagesUploaded === 1 ? "" : "s"} uploaded` : ""}${summary.products.imagesDeleted > 0 ? `, ${summary.products.imagesDeleted} image${summary.products.imagesDeleted === 1 ? "" : "s"} cleared` : ""}`,
     `  Signatures: +${summary.signatures.added} added, -${summary.signatures.removed} removed${summary.signatures.reordered ? ", reordered" : ""}`,
     `  Pairings:   +${summary.pairings.created} created, ~${summary.pairings.updated} updated, -${summary.pairings.deleted} deleted${summary.pairings.reordered ? ", reordered" : ""}`,
     `  Popup:      ${summary.popup}`,
-  ];
-  return lines.join("\n");
+  ].join("\n");
 }
 
 async function list(): Promise<void> {
   const rows = await MenuConfigRepository.list();
-
   if (rows.length === 0) {
     console.log("No menus yet. Create one with: create <client-id> <currency>");
     return;
   }
-
   console.table(rows);
 }
 
@@ -264,14 +233,14 @@ async function writeTemplate(
 ): Promise<Outcome<void, FailureReason>> {
   const filePath = path.resolve(rawFilePath);
   try {
-    await MenuSheet.writeTemplate(filePath);
+    await MenuWorkbook.writeTemplate(filePath);
   } catch (error) {
     return Outcome.fail(
       "file_error",
       `Failed to write template "${filePath}": ${error instanceof Error ? error.message : String(error)}`
     );
   }
-  console.log(`Wrote menu spreadsheet template to ${filePath}`);
+  console.log(`Wrote blank menu spreadsheet template to ${filePath}`);
   return Outcome.ok();
 }
 
@@ -285,14 +254,14 @@ async function exportMenu(
   const configResult = await requireMenuConfig(clientId);
   if (!configResult.isSuccess) return configResult;
 
-  const menu = await MenuSync.loadCurrentMenu(configResult.value.id);
   const filePath = path.resolve(rawFilePath);
+  let menu;
   try {
-    await MenuSheet.exportWorkbook(menu, filePath);
+    menu = await MenuExporter.exportToFile(configResult.value.id, filePath);
   } catch (error) {
     return Outcome.fail(
       "file_error",
-      `Failed to write export "${filePath}": ${error instanceof Error ? error.message : String(error)}`
+      `Failed to export menu to "${filePath}": ${error instanceof Error ? error.message : String(error)}`
     );
   }
 
@@ -323,9 +292,9 @@ async function importMenu(
     );
   }
 
-  let parsed: ParsedMenuSheet;
+  let sheetData: MenuSheetData;
   try {
-    parsed = await MenuSheet.parseWorkbook(filePath);
+    sheetData = await MenuWorkbook.read(filePath);
   } catch (error) {
     if (error instanceof MenuSheetError) {
       return Outcome.fail("invalid_sheet", error.message);
@@ -336,9 +305,9 @@ async function importMenu(
     );
   }
 
-  const planResult = await MenuSync.buildPlan(
+  const planResult = await MenuImporter.buildPlan(
     configResult.value.id,
-    parsed,
+    sheetData,
     path.dirname(filePath)
   );
   if (!planResult.isSuccess) return planResult;
@@ -364,7 +333,7 @@ async function importMenu(
     );
   }
 
-  await MenuSync.executePlan(configResult.value.id, clientId, plan);
+  await MenuImporter.executePlan(configResult.value.id, clientId, plan);
   console.log(`Synced menu for "${clientId}":`);
   console.log(formatSummary(plan.summary));
   return Outcome.ok();

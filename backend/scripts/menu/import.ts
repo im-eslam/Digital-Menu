@@ -45,16 +45,22 @@ import { MenuPairingService } from "../../routes/menu/services/pairings.ts";
 import { MenuPopupService } from "../../routes/menu/services/popup.ts";
 import { MenuProductService } from "../../routes/menu/services/products.ts";
 import { MenuSignatureService } from "../../routes/menu/services/signatures.ts";
-import type {
-  ExportableMenuData,
-  ParsedMenuSheet,
-  SheetAddonRow,
-  SheetCategoryRow,
-  SheetPairingRow,
-  SheetPopupRow,
-  SheetProductPrice,
-  SheetProductRow,
-} from "./menu-sheet.ts";
+import { MenuExporter } from "./export.ts";
+import { MenuSheetMapper, type ExportableMenuData } from "./mapper.ts";
+import {
+  SHEET_NAMES,
+  type MenuSheetData,
+  type SheetAddonRow,
+  type SheetCategoryRow,
+  type SheetPairingItemRow,
+  type SheetPairingRow,
+  type SheetPopupRow,
+  type SheetProductAddonRow,
+  type SheetProductPriceRow,
+  type SheetProductRelatedRow,
+  type SheetProductRow,
+  type SheetSignatureRow,
+} from "./sheet.ts";
 
 type ImageAction =
   | { readonly kind: "keep" }
@@ -121,7 +127,7 @@ type PlannedPopup =
       readonly imageAction: ImageAction;
     };
 
-export interface MenuSyncSummary {
+export interface MenuImportSummary {
   readonly categories: {
     readonly created: number;
     readonly updated: number;
@@ -157,7 +163,7 @@ export interface MenuSyncSummary {
   readonly hasChanges: boolean;
 }
 
-export interface MenuSyncPlan {
+export interface MenuImportPlan {
   readonly current: ExportableMenuData;
   readonly categories: readonly PlannedCategory[];
   readonly deletedCategoryIds: readonly number[];
@@ -173,7 +179,7 @@ export interface MenuSyncPlan {
   readonly deletedPairingIds: readonly number[];
   readonly pairingsReordered: boolean;
   readonly popup: PlannedPopup;
-  readonly summary: MenuSyncSummary;
+  readonly summary: MenuImportSummary;
 }
 
 const EXT_TO_MIME: Record<string, string> = {
@@ -185,63 +191,50 @@ const EXT_TO_MIME: Record<string, string> = {
   ".gif": "image/gif",
 };
 
-export class MenuSync {
-  static async loadCurrentMenu(configId: number): Promise<ExportableMenuData> {
-    const [categories, addons, products, signatures, pairings, popup] =
-      await Promise.all([
-        MenuCategoryService.list(configId),
-        MenuAddonService.list(configId),
-        MenuProductService.list(configId, {}),
-        MenuSignatureService.list(configId),
-        MenuPairingService.list(configId),
-        MenuPopupService.get(configId),
-      ]);
-
-    return {
-      categories: MenuSync.unwrap(categories, "load categories"),
-      addons: MenuSync.unwrap(addons, "load addons"),
-      products: MenuSync.unwrap(products, "load products"),
-      signatures: MenuSync.unwrap(signatures, "load signatures"),
-      pairings: MenuSync.unwrap(pairings, "load pairings"),
-      popup: MenuSync.unwrap(popup, "load popup"),
-    };
-  }
-
+export class MenuImporter {
   static async buildPlan(
     configId: number,
-    sheet: ParsedMenuSheet,
+    sheet: MenuSheetData,
     sheetDir: string
-  ): Promise<Outcome<MenuSyncPlan, "invalid_sheet">> {
-    const current = await MenuSync.loadCurrentMenu(configId);
+  ): Promise<Outcome<MenuImportPlan, "invalid_sheet">> {
+    const current = await MenuExporter.loadCurrentMenu(configId);
     const issues: string[] = [];
 
-    const catPlan = MenuSync.planCategories(
+    const catPlan = MenuImporter.planCategories(
       sheet.categories,
       current.categories,
       issues
     );
-    const addonPlan = MenuSync.planAddons(sheet.addons, current.addons, issues);
-    const productPlan = await MenuSync.planProducts(
+    const addonPlan = MenuImporter.planAddons(
+      sheet.addons,
+      current.addons,
+      issues
+    );
+    const productPlan = await MenuImporter.planProducts(
       sheet.products,
+      sheet.productPrices,
+      sheet.productAddons,
+      sheet.productRelated,
       current.products,
       catPlan,
       addonPlan,
       sheetDir,
       issues
     );
-    const sigPlan = MenuSync.planSignatures(
+    const sigPlan = MenuImporter.planSignatures(
       sheet.signatures,
       current.signatures,
       productPlan,
       issues
     );
-    const pairingPlan = MenuSync.planPairings(
+    const pairingPlan = MenuImporter.planPairings(
       sheet.pairings,
+      sheet.pairingItems,
       current.pairings,
       productPlan,
       issues
     );
-    const popupPlan = await MenuSync.planPopup(
+    const popupPlan = await MenuImporter.planPopup(
       sheet.popup,
       current.popup,
       sheetDir,
@@ -252,121 +245,15 @@ export class MenuSync {
       return Outcome.fail("invalid_sheet", issues.join("\n"));
     }
 
-    const categoriesCreated = catPlan.items.filter(
-      (c) => c.existingId === undefined
-    ).length;
-    const categoriesUpdated = catPlan.items.filter(
-      (c) => c.existingId !== undefined && c.changed
-    ).length;
-
-    const addonsCreated = addonPlan.items.filter(
-      (a) => a.existingId === undefined
-    ).length;
-    const addonsUpdated = addonPlan.items.filter(
-      (a) => a.existingId !== undefined && a.changed
-    ).length;
-
-    const productsCreated = productPlan.items.filter(
-      (p) => p.existingId === undefined
-    ).length;
-    const productsUpdated = productPlan.items.filter(
-      (p) => p.existingId !== undefined && (p.pass1Changed || p.relatedChanged)
-    ).length;
-    const productImagesUploaded = productPlan.items.filter(
-      (p) => p.imageAction.kind === "upload"
-    ).length;
-    const productImagesDeleted = productPlan.items.filter(
-      (p) => p.imageAction.kind === "delete"
-    ).length;
-
-    const pairingsCreated = pairingPlan.items.filter(
-      (p) => p.existingId === undefined
-    ).length;
-    const pairingsUpdated = pairingPlan.items.filter(
-      (p) => p.existingId !== undefined && p.changed
-    ).length;
-
-    const popupState: MenuSyncSummary["popup"] =
-      popupPlan.kind === "noop"
-        ? "unchanged"
-        : popupPlan.kind === "delete"
-          ? "deleted"
-          : popupPlan.fieldsChanged || popupPlan.imageAction.kind !== "keep"
-            ? "updated"
-            : "unchanged";
-
-    const popupImageDeleted =
-      (popupPlan.kind === "delete" && current.popup?.image !== null) ||
-      (popupPlan.kind === "upsert" && popupPlan.imageAction.kind === "delete")
-        ? 1
-        : 0;
-
-    const totalDeletions =
-      catPlan.deletedIds.length +
-      addonPlan.deletedIds.length +
-      productPlan.deletedIds.length +
-      productImagesDeleted +
-      sigPlan.removed +
-      pairingPlan.deletedIds.length +
-      (popupPlan.kind === "delete" ? 1 : 0) +
-      popupImageDeleted;
-
-    const hasChanges =
-      categoriesCreated > 0 ||
-      categoriesUpdated > 0 ||
-      catPlan.deletedIds.length > 0 ||
-      catPlan.reordered ||
-      addonsCreated > 0 ||
-      addonsUpdated > 0 ||
-      addonPlan.deletedIds.length > 0 ||
-      productsCreated > 0 ||
-      productsUpdated > 0 ||
-      productPlan.deletedIds.length > 0 ||
-      productPlan.reorderCategoryKeys.length > 0 ||
-      productImagesUploaded > 0 ||
-      productImagesDeleted > 0 ||
-      sigPlan.changed ||
-      pairingsCreated > 0 ||
-      pairingsUpdated > 0 ||
-      pairingPlan.deletedIds.length > 0 ||
-      pairingPlan.reordered ||
-      popupState !== "unchanged";
-
-    const summary: MenuSyncSummary = {
-      categories: {
-        created: categoriesCreated,
-        updated: categoriesUpdated,
-        deleted: catPlan.deletedIds.length,
-        reordered: catPlan.reordered,
-      },
-      addons: {
-        created: addonsCreated,
-        updated: addonsUpdated,
-        deleted: addonPlan.deletedIds.length,
-      },
-      products: {
-        created: productsCreated,
-        updated: productsUpdated,
-        deleted: productPlan.deletedIds.length,
-        reorderedCategories: productPlan.reorderCategoryKeys.length,
-        imagesUploaded: productImagesUploaded,
-        imagesDeleted: productImagesDeleted,
-      },
-      signatures: {
-        added: sigPlan.added,
-        removed: sigPlan.removed,
-        reordered: sigPlan.reordered,
-      },
-      pairings: {
-        created: pairingsCreated,
-        updated: pairingsUpdated,
-        deleted: pairingPlan.deletedIds.length,
-        reordered: pairingPlan.reordered,
-      },
-      popup: popupState,
-      totalDeletions,
-      hasChanges,
-    };
+    const summary = MenuImporter.buildSummary(
+      current,
+      catPlan,
+      addonPlan,
+      productPlan,
+      sigPlan,
+      pairingPlan,
+      popupPlan
+    );
 
     return Outcome.ok({
       current,
@@ -391,40 +278,43 @@ export class MenuSync {
   static async executePlan(
     configId: number,
     clientId: string,
-    plan: MenuSyncPlan
+    plan: MenuImportPlan
   ): Promise<void> {
     if (!plan.summary.hasChanges) return;
 
-    // Step 1: Delete removed rows in leaf-to-parent order to avoid FK / unique collisions
-    for (const batch of MenuSync.chunk(
+    // Step 1: Delete removed rows leaf-to-parent so FKs and unique names stay collision-free
+    for (const batch of MenuImporter.chunk(
       plan.deletedPairingIds,
       MAX_BULK_ITEMS
     )) {
-      MenuSync.unwrap(
+      MenuImporter.unwrap(
         await MenuPairingService.deleteMany(configId, batch),
         "delete removed pairings"
       );
     }
-    for (const batch of MenuSync.chunk(
+    for (const batch of MenuImporter.chunk(
       plan.deletedProductIds,
       MAX_BULK_ITEMS
     )) {
-      MenuSync.unwrap(
+      MenuImporter.unwrap(
         await MenuProductService.deleteMany(configId, batch),
         "delete removed products"
       );
     }
-    for (const batch of MenuSync.chunk(plan.deletedAddonIds, MAX_BULK_ITEMS)) {
-      MenuSync.unwrap(
+    for (const batch of MenuImporter.chunk(
+      plan.deletedAddonIds,
+      MAX_BULK_ITEMS
+    )) {
+      MenuImporter.unwrap(
         await MenuAddonService.deleteMany(configId, batch),
         "delete removed addons"
       );
     }
-    for (const batch of MenuSync.chunk(
+    for (const batch of MenuImporter.chunk(
       plan.deletedCategoryIds,
       MAX_BULK_ITEMS
     )) {
-      MenuSync.unwrap(
+      MenuImporter.unwrap(
         await MenuCategoryService.deleteMany(configId, batch),
         "delete removed categories"
       );
@@ -437,21 +327,19 @@ export class MenuSync {
     for (const c of plan.categories) {
       if (c.existingId !== undefined) {
         categoryIdByKey.set(c.key, c.existingId);
-        if (c.changed) {
-          catUpdates.push({ id: c.existingId, ...c.input });
-        }
+        if (c.changed) catUpdates.push({ id: c.existingId, ...c.input });
       } else {
         catCreates.push(c);
       }
     }
-    for (const batch of MenuSync.chunk(catUpdates, MAX_BULK_ITEMS)) {
-      MenuSync.unwrap(
+    for (const batch of MenuImporter.chunk(catUpdates, MAX_BULK_ITEMS)) {
+      MenuImporter.unwrap(
         await MenuCategoryService.updateMany(configId, { items: batch }),
         "update categories"
       );
     }
-    for (const batch of MenuSync.chunk(catCreates, MAX_BULK_ITEMS)) {
-      const created = MenuSync.unwrap(
+    for (const batch of MenuImporter.chunk(catCreates, MAX_BULK_ITEMS)) {
+      const created = MenuImporter.unwrap(
         await MenuCategoryService.createMany(configId, {
           items: batch.map((c) => c.input),
         }),
@@ -460,7 +348,7 @@ export class MenuSync {
       created.forEach((row, i) => categoryIdByKey.set(batch[i].key, row.id));
     }
     if (plan.categoriesReordered && plan.categories.length > 0) {
-      MenuSync.unwrap(
+      MenuImporter.unwrap(
         await MenuCategoryService.reorder(configId, {
           ids: plan.categories.map((c) => categoryIdByKey.get(c.key)!),
         }),
@@ -475,21 +363,19 @@ export class MenuSync {
     for (const a of plan.addons) {
       if (a.existingId !== undefined) {
         addonIdByKey.set(a.key, a.existingId);
-        if (a.changed) {
-          addonUpdates.push({ id: a.existingId, ...a.input });
-        }
+        if (a.changed) addonUpdates.push({ id: a.existingId, ...a.input });
       } else {
         addonCreates.push(a);
       }
     }
-    for (const batch of MenuSync.chunk(addonUpdates, MAX_BULK_ITEMS)) {
-      MenuSync.unwrap(
+    for (const batch of MenuImporter.chunk(addonUpdates, MAX_BULK_ITEMS)) {
+      MenuImporter.unwrap(
         await MenuAddonService.updateMany(configId, { items: batch }),
         "update addons"
       );
     }
-    for (const batch of MenuSync.chunk(addonCreates, MAX_BULK_ITEMS)) {
-      const created = MenuSync.unwrap(
+    for (const batch of MenuImporter.chunk(addonCreates, MAX_BULK_ITEMS)) {
+      const created = MenuImporter.unwrap(
         await MenuAddonService.createMany(configId, {
           items: batch.map((a) => a.input),
         }),
@@ -498,7 +384,7 @@ export class MenuSync {
       created.forEach((row, i) => addonIdByKey.set(batch[i].key, row.id));
     }
 
-    // Step 4: Sync products Pass 1 (scalars + prices + addons; defer related to Pass 2)
+    // Step 4: Products Pass 1 (scalars + prices + addons; defer related to Pass 2)
     const productIdByKey = new Map<string, number>();
     const prodUpdatesPass1: UpdateMenuProductItemInput[] = [];
     const prodCreates: PlannedProduct[] = [];
@@ -532,14 +418,13 @@ export class MenuSync {
       }
     }
 
-    for (const batch of MenuSync.chunk(prodUpdatesPass1, MAX_BULK_ITEMS)) {
-      MenuSync.unwrap(
+    for (const batch of MenuImporter.chunk(prodUpdatesPass1, MAX_BULK_ITEMS)) {
+      MenuImporter.unwrap(
         await MenuProductService.updateMany(configId, { items: batch }),
         "update products"
       );
     }
-
-    for (const batch of MenuSync.chunk(prodCreates, MAX_BULK_ITEMS)) {
+    for (const batch of MenuImporter.chunk(prodCreates, MAX_BULK_ITEMS)) {
       const inputs: CreateMenuProductInput[] = batch.map((p) => ({
         categoryId:
           p.categoryKey !== null ? categoryIdByKey.get(p.categoryKey)! : null,
@@ -561,14 +446,14 @@ export class MenuSync {
         })),
         related: [],
       }));
-      const created = MenuSync.unwrap(
+      const created = MenuImporter.unwrap(
         await MenuProductService.createMany(configId, { items: inputs }),
         "create products"
       );
       created.forEach((row, i) => productIdByKey.set(batch[i].key, row.id));
     }
 
-    // Step 5: Sync products Pass 2 (related + reorder per category + images)
+    // Step 5: Products Pass 2 (related + per-category reorder + images)
     const prodRelatedUpdates: UpdateMenuProductItemInput[] = [];
     for (const p of plan.products) {
       const needsRelated =
@@ -582,8 +467,11 @@ export class MenuSync {
         });
       }
     }
-    for (const batch of MenuSync.chunk(prodRelatedUpdates, MAX_BULK_ITEMS)) {
-      MenuSync.unwrap(
+    for (const batch of MenuImporter.chunk(
+      prodRelatedUpdates,
+      MAX_BULK_ITEMS
+    )) {
+      MenuImporter.unwrap(
         await MenuProductService.updateMany(configId, { items: batch }),
         "sync product related links"
       );
@@ -595,7 +483,7 @@ export class MenuSync {
         .filter((p) => p.categoryKey === catKey)
         .map((p) => productIdByKey.get(p.key)!);
       if (ids.length > 0) {
-        MenuSync.unwrap(
+        MenuImporter.unwrap(
           await MenuProductService.reorder(configId, { categoryId, ids }),
           `reorder products in category ${catKey ?? "uncategorized"}`
         );
@@ -605,7 +493,7 @@ export class MenuSync {
     for (const p of plan.products) {
       const productId = productIdByKey.get(p.key)!;
       if (p.imageAction.kind === "upload") {
-        MenuSync.unwrap(
+        MenuImporter.unwrap(
           await MenuProductService.uploadImage(
             configId,
             clientId,
@@ -615,7 +503,7 @@ export class MenuSync {
           `upload image for product "${p.nameEn}"`
         );
       } else if (p.imageAction.kind === "delete") {
-        MenuSync.unwrap(
+        MenuImporter.unwrap(
           await MenuProductService.deleteImage(configId, productId),
           `delete image for product "${p.nameEn}"`
         );
@@ -624,7 +512,7 @@ export class MenuSync {
 
     // Step 6: Sync signatures
     if (plan.signaturesChanged) {
-      const currentAfterDeletes = MenuSync.unwrap(
+      const currentAfterDeletes = MenuImporter.unwrap(
         await MenuSignatureService.list(configId),
         "load signatures"
       );
@@ -641,14 +529,14 @@ export class MenuSync {
       );
       const toAdd = desiredSigIds.filter((id) => !currentSigIds.has(id));
 
-      for (const batch of MenuSync.chunk(toRemove, MAX_BULK_ITEMS)) {
-        MenuSync.unwrap(
+      for (const batch of MenuImporter.chunk(toRemove, MAX_BULK_ITEMS)) {
+        MenuImporter.unwrap(
           await MenuSignatureService.deleteMany(configId, batch),
           "remove signatures"
         );
       }
-      for (const batch of MenuSync.chunk(toAdd, MAX_BULK_ITEMS)) {
-        MenuSync.unwrap(
+      for (const batch of MenuImporter.chunk(toAdd, MAX_BULK_ITEMS)) {
+        MenuImporter.unwrap(
           await MenuSignatureService.createMany(configId, {
             productIds: batch,
           }),
@@ -656,7 +544,7 @@ export class MenuSync {
         );
       }
       if (desiredSigIds.length > 0) {
-        MenuSync.unwrap(
+        MenuImporter.unwrap(
           await MenuSignatureService.reorder(configId, {
             productIds: desiredSigIds,
           }),
@@ -693,13 +581,13 @@ export class MenuSync {
       }
     }
 
-    for (const batch of MenuSync.chunk(pairingUpdates, MAX_BULK_ITEMS)) {
-      MenuSync.unwrap(
+    for (const batch of MenuImporter.chunk(pairingUpdates, MAX_BULK_ITEMS)) {
+      MenuImporter.unwrap(
         await MenuPairingService.updateMany(configId, { items: batch }),
         "update pairings"
       );
     }
-    for (const batch of MenuSync.chunk(pairingCreates, MAX_BULK_ITEMS)) {
+    for (const batch of MenuImporter.chunk(pairingCreates, MAX_BULK_ITEMS)) {
       const inputs: CreateMenuPairingInput[] = batch.map((p) => ({
         nameEn: p.nameEn,
         nameAr: p.nameAr,
@@ -711,14 +599,14 @@ export class MenuSync {
           quantity: item.quantity,
         })),
       }));
-      const created = MenuSync.unwrap(
+      const created = MenuImporter.unwrap(
         await MenuPairingService.createMany(configId, { items: inputs }),
         "create pairings"
       );
       created.forEach((row, i) => pairingIdByKey.set(batch[i].key, row.id));
     }
     if (plan.pairingsReordered && plan.pairings.length > 0) {
-      MenuSync.unwrap(
+      MenuImporter.unwrap(
         await MenuPairingService.reorder(configId, {
           ids: plan.pairings.map((p) => pairingIdByKey.get(p.key)!),
         }),
@@ -726,12 +614,15 @@ export class MenuSync {
       );
     }
 
-    // Step 8: Sync popup (upload image BEFORE update so enabled=true satisfies DB check)
+    // Step 8: Sync popup (upload image before update so enabled=true satisfies DB check)
     if (plan.popup.kind === "delete") {
-      MenuSync.unwrap(await MenuPopupService.delete(configId), "delete popup");
+      MenuImporter.unwrap(
+        await MenuPopupService.delete(configId),
+        "delete popup"
+      );
     } else if (plan.popup.kind === "upsert") {
       if (plan.popup.imageAction.kind === "upload") {
-        MenuSync.unwrap(
+        MenuImporter.unwrap(
           await MenuPopupService.uploadImage(
             configId,
             clientId,
@@ -740,13 +631,13 @@ export class MenuSync {
           "upload popup image"
         );
       } else if (plan.popup.imageAction.kind === "delete") {
-        MenuSync.unwrap(
+        MenuImporter.unwrap(
           await MenuPopupService.deleteImage(configId),
           "delete popup image"
         );
       }
       if (plan.popup.fieldsChanged) {
-        MenuSync.unwrap(
+        MenuImporter.unwrap(
           await MenuPopupService.update(configId, plan.popup.input),
           "update popup"
         );
@@ -758,13 +649,7 @@ export class MenuSync {
     rows: readonly SheetCategoryRow[],
     current: readonly MenuCategoryDto[],
     issues: string[]
-  ): {
-    items: PlannedCategory[];
-    deletedIds: number[];
-    reordered: boolean;
-    keyByNameEn: Map<string, string>;
-    keyById: Map<number, string>;
-  } {
+  ) {
     const currentById = new Map(current.map((c) => [c.id, c]));
     const seenIds = new Set<number>();
     const seenEn = new Set<string>();
@@ -774,8 +659,8 @@ export class MenuSync {
     const items: PlannedCategory[] = [];
 
     for (const row of rows) {
-      const ctx = `Categories row ${row.rowNumber}`;
-      const existing = MenuSync.checkRowId(
+      const ctx = `${SHEET_NAMES.categories} row ${row.rowNumber}`;
+      const existing = MenuImporter.checkRowId(
         row.id,
         currentById,
         seenIds,
@@ -788,12 +673,12 @@ export class MenuSync {
         nameAr: row.nameAr,
       });
       if (!parsed.success) {
-        MenuSync.pushZodIssues(ctx, parsed.error.issues, issues);
+        MenuImporter.pushZodIssues(ctx, parsed.error.issues, issues);
         continue;
       }
 
-      const normEn = MenuSync.norm(parsed.data.nameEn);
-      const normAr = MenuSync.norm(parsed.data.nameAr);
+      const normEn = MenuSheetMapper.norm(parsed.data.nameEn);
+      const normAr = MenuSheetMapper.norm(parsed.data.nameAr);
       if (seenEn.has(normEn)) {
         issues.push(`${ctx}: duplicate nameEn "${parsed.data.nameEn}"`);
       }
@@ -842,12 +727,7 @@ export class MenuSync {
     rows: readonly SheetAddonRow[],
     current: readonly MenuAddonDto[],
     issues: string[]
-  ): {
-    items: PlannedAddon[];
-    deletedIds: number[];
-    keyByNameEn: Map<string, string>;
-    keyById: Map<number, string>;
-  } {
+  ) {
     const currentById = new Map(current.map((a) => [a.id, a]));
     const seenIds = new Set<number>();
     const seenEn = new Set<string>();
@@ -857,8 +737,8 @@ export class MenuSync {
     const items: PlannedAddon[] = [];
 
     for (const row of rows) {
-      const ctx = `Addons row ${row.rowNumber}`;
-      const existing = MenuSync.checkRowId(
+      const ctx = `${SHEET_NAMES.addons} row ${row.rowNumber}`;
+      const existing = MenuImporter.checkRowId(
         row.id,
         currentById,
         seenIds,
@@ -873,12 +753,12 @@ export class MenuSync {
         isAvailable: row.isAvailable,
       });
       if (!parsed.success) {
-        MenuSync.pushZodIssues(ctx, parsed.error.issues, issues);
+        MenuImporter.pushZodIssues(ctx, parsed.error.issues, issues);
         continue;
       }
 
-      const normEn = MenuSync.norm(parsed.data.nameEn);
-      const normAr = MenuSync.norm(parsed.data.nameAr);
+      const normEn = MenuSheetMapper.norm(parsed.data.nameEn);
+      const normAr = MenuSheetMapper.norm(parsed.data.nameAr);
       if (seenEn.has(normEn)) {
         issues.push(`${ctx}: duplicate nameEn "${parsed.data.nameEn}"`);
       }
@@ -918,45 +798,34 @@ export class MenuSync {
 
   private static async planProducts(
     rows: readonly SheetProductRow[],
+    priceRows: readonly SheetProductPriceRow[],
+    addonRows: readonly SheetProductAddonRow[],
+    relatedRows: readonly SheetProductRelatedRow[],
     current: readonly MenuProductDto[],
-    catPlan: ReturnType<typeof MenuSync.planCategories>,
-    addonPlan: ReturnType<typeof MenuSync.planAddons>,
+    catPlan: ReturnType<typeof MenuImporter.planCategories>,
+    addonPlan: ReturnType<typeof MenuImporter.planAddons>,
     sheetDir: string,
     issues: string[]
-  ): Promise<{
-    items: PlannedProduct[];
-    deletedIds: number[];
-    reorderCategoryKeys: (string | null)[];
-    resolveProductRef: (
-      ref: string,
-      ctx: string,
-      issues: string[]
-    ) => string | null;
-    keyById: Map<number, string>;
-  }> {
+  ) {
     const currentById = new Map(current.map((p) => [p.id, p]));
     const seenIds = new Set<number>();
 
-    interface StagedProduct {
+    interface ProductShell {
       row: SheetProductRow;
       key: string;
       existing?: MenuProductDto;
       categoryKey: string | null;
-      categoryNameEn: string;
-      validated: CreateMenuProductInput;
-      prices: SyncMenuProductPriceInput[];
-      addons: { addonKey: string; isBaristaWay: boolean }[];
       imageAction: ImageAction;
     }
 
-    const staged: StagedProduct[] = [];
+    const shells: ProductShell[] = [];
     const keyById = new Map<number, string>();
     const keysByNameEn = new Map<string, string[]>();
     const keysByCatAndName = new Map<string, string[]>();
 
     for (const row of rows) {
-      const ctx = `Products row ${row.rowNumber}`;
-      const existing = MenuSync.checkRowId(
+      const ctx = `${SHEET_NAMES.products} row ${row.rowNumber}`;
+      const existing = MenuImporter.checkRowId(
         row.id,
         currentById,
         seenIds,
@@ -967,86 +836,20 @@ export class MenuSync {
       let categoryKey: string | null = null;
       let categoryNameEn = "";
       if (row.category.length > 0) {
-        const resolved = MenuSync.resolveCategoryRef(
+        categoryKey = MenuImporter.resolveCategoryRef(
           row.category,
           catPlan,
           ctx,
           issues
         );
-        categoryKey = resolved;
-        if (resolved !== null) {
-          const catItem = catPlan.items.find((c) => c.key === resolved);
-          categoryNameEn = catItem?.input.nameEn ?? "";
+        if (categoryKey !== null) {
+          categoryNameEn =
+            catPlan.items.find((c) => c.key === categoryKey)?.input.nameEn ??
+            "";
         }
       }
 
-      // Resolve addons + baristaWay
-      const addonRefs: { addonKey: string; isBaristaWay: boolean }[] = [];
-      const seenAddonKeys = new Set<string>();
-      const baristaKeys = new Set<string>();
-
-      for (const name of row.baristaWay) {
-        const addonKey = MenuSync.resolveAddonRef(
-          name,
-          addonPlan,
-          `${ctx} (baristaWay)`,
-          issues
-        );
-        if (addonKey) baristaKeys.add(addonKey);
-      }
-
-      for (const name of row.addons) {
-        const addonKey = MenuSync.resolveAddonRef(
-          name,
-          addonPlan,
-          `${ctx} (addons)`,
-          issues
-        );
-        if (!addonKey) continue;
-        if (seenAddonKeys.has(addonKey)) {
-          issues.push(`${ctx}: duplicate addon "${name}"`);
-          continue;
-        }
-        seenAddonKeys.add(addonKey);
-        addonRefs.push({
-          addonKey,
-          isBaristaWay: baristaKeys.has(addonKey),
-        });
-      }
-
-      for (const bKey of baristaKeys) {
-        if (!seenAddonKeys.has(bKey)) {
-          const addonName =
-            addonPlan.items.find((a) => a.key === bKey)?.input.nameEn ?? bKey;
-          issues.push(
-            `${ctx}: baristaWay addon "${addonName}" must also be listed in addons`
-          );
-        }
-      }
-
-      // Validate product scalar + prices + addon count using the real Zod schema
-      const parsed = createMenuProductInputSchema.safeParse({
-        categoryId: categoryKey !== null ? 1 : null,
-        nameEn: row.nameEn,
-        nameAr: row.nameAr,
-        descriptionEn: row.descriptionEn,
-        descriptionAr: row.descriptionAr,
-        isAvailable: row.isAvailable,
-        badge: row.badge,
-        prices: row.prices.map((p) => ({
-          nameEn: p.nameEn,
-          nameAr: p.nameAr,
-          price: p.price,
-          discount: p.discount,
-        })),
-        addons: addonRefs.map((a, idx) => ({
-          addonId: idx + 1,
-          isBaristaWay: a.isBaristaWay,
-        })),
-        related: [],
-      });
-
-      const imageAction = await MenuSync.resolveImageAction(
+      const imageAction = await MenuImporter.resolveImageAction(
         row.image,
         existing?.image ?? null,
         sheetDir,
@@ -1054,41 +857,23 @@ export class MenuSync {
         issues
       );
 
-      if (!parsed.success) {
-        MenuSync.pushZodIssues(ctx, parsed.error.issues, issues);
-        continue;
-      }
-
-      const prices = MenuSync.matchExistingPriceIds(
-        parsed.data.prices,
-        existing?.prices ?? []
-      );
-
       const key =
         existing !== undefined ? `id:${existing.id}` : `new:${row.rowNumber}`;
       if (existing !== undefined) keyById.set(existing.id, key);
 
-      const nameKey = MenuSync.norm(parsed.data.nameEn);
-      const nameList = keysByNameEn.get(nameKey) ?? [];
-      nameList.push(key);
-      keysByNameEn.set(nameKey, nameList);
+      const nameKey = MenuSheetMapper.norm(row.nameEn);
+      if (nameKey.length > 0) {
+        const list = keysByNameEn.get(nameKey) ?? [];
+        list.push(key);
+        keysByNameEn.set(nameKey, list);
 
-      const catAndNameKey = `${MenuSync.norm(categoryNameEn)}::${nameKey}`;
-      const catList = keysByCatAndName.get(catAndNameKey) ?? [];
-      catList.push(key);
-      keysByCatAndName.set(catAndNameKey, catList);
+        const catAndNameKey = `${MenuSheetMapper.norm(categoryNameEn)}::${nameKey}`;
+        const catList = keysByCatAndName.get(catAndNameKey) ?? [];
+        catList.push(key);
+        keysByCatAndName.set(catAndNameKey, catList);
+      }
 
-      staged.push({
-        row,
-        key,
-        existing,
-        categoryKey,
-        categoryNameEn,
-        validated: parsed.data,
-        prices,
-        addons: addonRefs,
-        imageAction,
-      });
+      shells.push({ row, key, existing, categoryKey, imageAction });
     }
 
     const resolveProductRef = (
@@ -1097,6 +882,10 @@ export class MenuSync {
       errList: string[]
     ): string | null => {
       const ref = rawRef.trim();
+      if (ref.length === 0) {
+        errList.push(`${ctx}: product reference is required`);
+        return null;
+      }
       if (ref.startsWith("#")) {
         const num = Number(ref.slice(1));
         if (!Number.isInteger(num) || num < 1) {
@@ -1113,8 +902,8 @@ export class MenuSync {
 
       const slashIdx = ref.indexOf("/");
       if (slashIdx !== -1) {
-        const catPart = MenuSync.norm(ref.slice(0, slashIdx));
-        const prodPart = MenuSync.norm(ref.slice(slashIdx + 1));
+        const catPart = MenuSheetMapper.norm(ref.slice(0, slashIdx));
+        const prodPart = MenuSheetMapper.norm(ref.slice(slashIdx + 1));
         const matches = keysByCatAndName.get(`${catPart}::${prodPart}`) ?? [];
         if (matches.length === 1) return matches[0];
         if (matches.length > 1) {
@@ -1125,7 +914,7 @@ export class MenuSync {
         }
       }
 
-      const matches = keysByNameEn.get(MenuSync.norm(ref)) ?? [];
+      const matches = keysByNameEn.get(MenuSheetMapper.norm(ref)) ?? [];
       if (matches.length === 1) return matches[0];
       if (matches.length > 1) {
         errList.push(
@@ -1138,47 +927,127 @@ export class MenuSync {
       return null;
     };
 
+    // Group child tabs by product key
+    const pricesByProduct = new Map<string, SheetProductPriceRow[]>();
+    for (const pr of priceRows) {
+      const ctx = `${SHEET_NAMES.productPrices} row ${pr.rowNumber}`;
+      const key = resolveProductRef(pr.product, ctx, issues);
+      if (!key) continue;
+      const list = pricesByProduct.get(key) ?? [];
+      list.push(pr);
+      pricesByProduct.set(key, list);
+    }
+
+    const addonsByProduct = new Map<
+      string,
+      { addonKey: string; isBaristaWay: boolean }[]
+    >();
+    const seenAddonsByProduct = new Map<string, Set<string>>();
+    for (const ar of addonRows) {
+      const ctx = `${SHEET_NAMES.productAddons} row ${ar.rowNumber}`;
+      const productKey = resolveProductRef(ar.product, ctx, issues);
+      const addonKey = MenuImporter.resolveAddonRef(
+        ar.addon,
+        addonPlan,
+        ctx,
+        issues
+      );
+      if (!productKey || !addonKey) continue;
+
+      const seen = seenAddonsByProduct.get(productKey) ?? new Set<string>();
+      if (seen.has(addonKey)) {
+        issues.push(
+          `${ctx}: duplicate addon "${ar.addon}" for product "${ar.product}"`
+        );
+        continue;
+      }
+      seen.add(addonKey);
+      seenAddonsByProduct.set(productKey, seen);
+
+      const list = addonsByProduct.get(productKey) ?? [];
+      list.push({ addonKey, isBaristaWay: ar.isBaristaWay });
+      addonsByProduct.set(productKey, list);
+    }
+
+    const relatedByProduct = new Map<string, string[]>();
+    const seenRelatedByProduct = new Map<string, Set<string>>();
+    for (const rr of relatedRows) {
+      const ctx = `${SHEET_NAMES.productRelated} row ${rr.rowNumber}`;
+      const productKey = resolveProductRef(rr.product, ctx, issues);
+      const targetKey = resolveProductRef(rr.relatedProduct, ctx, issues);
+      if (!productKey || !targetKey) continue;
+
+      if (productKey === targetKey) {
+        issues.push(`${ctx}: product "${rr.product}" cannot relate to itself`);
+        continue;
+      }
+      const seen = seenRelatedByProduct.get(productKey) ?? new Set<string>();
+      if (seen.has(targetKey)) {
+        issues.push(
+          `${ctx}: duplicate related product "${rr.relatedProduct}" for "${rr.product}"`
+        );
+        continue;
+      }
+      seen.add(targetKey);
+      seenRelatedByProduct.set(productKey, seen);
+
+      const list = relatedByProduct.get(productKey) ?? [];
+      list.push(targetKey);
+      relatedByProduct.set(productKey, list);
+    }
+
     const deletedIds = current
       .filter((p) => !seenIds.has(p.id))
       .map((p) => p.id);
     const deletedIdSet = new Set(deletedIds);
 
     const items: PlannedProduct[] = [];
-    for (const s of staged) {
-      const ctx = `Products row ${s.row.rowNumber}`;
-      const relatedKeys: string[] = [];
-      const seenRel = new Set<string>();
+    for (const s of shells) {
+      const ctx = `${SHEET_NAMES.products} row ${s.row.rowNumber}`;
+      const rawPrices = pricesByProduct.get(s.key) ?? [];
+      const addonRefs = addonsByProduct.get(s.key) ?? [];
+      const relatedKeys = relatedByProduct.get(s.key) ?? [];
 
-      for (const relRef of s.row.related) {
-        const targetKey = resolveProductRef(relRef, `${ctx} (related)`, issues);
-        if (!targetKey) continue;
-        if (targetKey === s.key) {
-          issues.push(`${ctx}: product cannot relate to itself ("${relRef}")`);
-          continue;
-        }
-        if (seenRel.has(targetKey)) {
-          issues.push(`${ctx}: duplicate related product "${relRef}"`);
-          continue;
-        }
-        seenRel.add(targetKey);
-        relatedKeys.push(targetKey);
+      const parsed = createMenuProductInputSchema.safeParse({
+        categoryId: s.categoryKey !== null ? 1 : null,
+        nameEn: s.row.nameEn,
+        nameAr: s.row.nameAr,
+        descriptionEn: s.row.descriptionEn,
+        descriptionAr: s.row.descriptionAr,
+        isAvailable: s.row.isAvailable,
+        badge: s.row.badge,
+        prices: rawPrices.map((p) => ({
+          nameEn: p.nameEn,
+          nameAr: p.nameAr,
+          price: p.price,
+          discount: p.discount,
+        })),
+        addons: addonRefs.map((a, idx) => ({
+          addonId: idx + 1,
+          isBaristaWay: a.isBaristaWay,
+        })),
+        related: relatedKeys.map((_, idx) => idx + 1),
+      });
+
+      if (!parsed.success) {
+        MenuImporter.pushZodIssues(ctx, parsed.error.issues, issues);
+        continue;
       }
 
-      if (relatedKeys.length > MAX_BULK_ITEMS) {
-        issues.push(
-          `${ctx}: too many related products (max ${MAX_BULK_ITEMS})`
-        );
-      }
+      const prices = MenuSheetMapper.matchExistingPriceIds(
+        parsed.data.prices,
+        s.existing?.prices ?? []
+      );
 
       const pass1Changed =
         s.existing === undefined
           ? true
-          : !MenuSync.isSameProductPass1(
+          : !MenuSheetMapper.isSameProductPass1(
               s.existing,
               s.categoryKey,
-              s.validated,
-              s.prices,
-              s.addons,
+              parsed.data,
+              prices,
+              addonRefs,
               catPlan.keyById,
               addonPlan.keyById
             );
@@ -1186,7 +1055,7 @@ export class MenuSync {
       const relatedChanged =
         s.existing === undefined
           ? relatedKeys.length > 0
-          : !MenuSync.isSameRelated(
+          : !MenuSheetMapper.isSameRelated(
               s.existing.related,
               deletedIdSet,
               relatedKeys,
@@ -1197,14 +1066,14 @@ export class MenuSync {
         key: s.key,
         existingId: s.existing?.id,
         categoryKey: s.categoryKey,
-        nameEn: s.validated.nameEn,
-        nameAr: s.validated.nameAr,
-        descriptionEn: s.validated.descriptionEn,
-        descriptionAr: s.validated.descriptionAr,
-        isAvailable: s.validated.isAvailable,
-        badge: s.validated.badge,
-        prices: s.prices,
-        addons: s.addons,
+        nameEn: parsed.data.nameEn,
+        nameAr: parsed.data.nameAr,
+        descriptionEn: parsed.data.descriptionEn,
+        descriptionAr: parsed.data.descriptionAr,
+        isAvailable: parsed.data.isAvailable,
+        badge: parsed.data.badge,
+        prices,
+        addons: addonRefs,
         relatedKeys,
         imageAction: s.imageAction,
         pass1Changed,
@@ -1212,7 +1081,6 @@ export class MenuSync {
       });
     }
 
-    // Determine which categories need product reordering
     const desiredByCat = new Map<string | null, PlannedProduct[]>();
     for (const p of items) {
       const list = desiredByCat.get(p.categoryKey) ?? [];
@@ -1229,7 +1097,6 @@ export class MenuSync {
           : null;
 
       if (catKey !== null && existingCatId === undefined) {
-        // Brand-new category: createMany appends in order 0..n-1, unless existing products moved into it
         if (desired.some((p) => p.existingId !== undefined)) {
           reorderCategoryKeys.push(catKey);
         }
@@ -1244,9 +1111,7 @@ export class MenuSync {
         desired.some((p, idx) => p.existingId !== currentInCat[idx]?.id) ||
         currentInCat.some((p, idx) => p.sortOrder !== idx);
 
-      if (orderDiffers) {
-        reorderCategoryKeys.push(catKey);
-      }
+      if (orderDiffers) reorderCategoryKeys.push(catKey);
     }
 
     return {
@@ -1259,22 +1124,16 @@ export class MenuSync {
   }
 
   private static planSignatures(
-    rows: readonly ParsedMenuSheet["signatures"][number][],
+    rows: readonly SheetSignatureRow[],
     current: readonly MenuSignatureDto[],
-    productPlan: Awaited<ReturnType<typeof MenuSync.planProducts>>,
+    productPlan: Awaited<ReturnType<typeof MenuImporter.planProducts>>,
     issues: string[]
-  ): {
-    productKeys: string[];
-    added: number;
-    removed: number;
-    reordered: boolean;
-    changed: boolean;
-  } {
+  ) {
     const productKeys: string[] = [];
     const seen = new Set<string>();
 
     for (const row of rows) {
-      const ctx = `Signatures row ${row.rowNumber}`;
+      const ctx = `${SHEET_NAMES.signatures} row ${row.rowNumber}`;
       const key = productPlan.resolveProductRef(row.product, ctx, issues);
       if (!key) continue;
       if (seen.has(key)) {
@@ -1318,72 +1177,133 @@ export class MenuSync {
 
   private static planPairings(
     rows: readonly SheetPairingRow[],
+    itemRows: readonly SheetPairingItemRow[],
     current: readonly MenuPairingDto[],
-    productPlan: Awaited<ReturnType<typeof MenuSync.planProducts>>,
+    productPlan: Awaited<ReturnType<typeof MenuImporter.planProducts>>,
     issues: string[]
-  ): {
-    items: PlannedPairing[];
-    deletedIds: number[];
-    reordered: boolean;
-  } {
+  ) {
     const currentById = new Map(current.map((p) => [p.id, p]));
     const seenIds = new Set<number>();
-    const items: PlannedPairing[] = [];
+
+    interface PairingShell {
+      row: SheetPairingRow;
+      key: string;
+      existing?: MenuPairingDto;
+    }
+
+    const shells: PairingShell[] = [];
+    const keyById = new Map<number, string>();
+    const keysByNameEn = new Map<string, string[]>();
 
     for (const row of rows) {
-      const ctx = `Pairings row ${row.rowNumber}`;
-      const existing = MenuSync.checkRowId(
+      const ctx = `${SHEET_NAMES.pairings} row ${row.rowNumber}`;
+      const existing = MenuImporter.checkRowId(
         row.id,
         currentById,
         seenIds,
         ctx,
         issues
       );
+      const key =
+        existing !== undefined ? `id:${existing.id}` : `new:${row.rowNumber}`;
+      if (existing !== undefined) keyById.set(existing.id, key);
 
-      const resolvedItems: { productKey: string; quantity: number }[] = [];
-      const seenProducts = new Set<string>();
-      for (const item of row.items) {
-        const key = productPlan.resolveProductRef(item.product, ctx, issues);
-        if (!key) continue;
-        if (seenProducts.has(key)) {
-          issues.push(`${ctx}: duplicate product "${item.product}" in items`);
-          continue;
-        }
-        seenProducts.add(key);
-        resolvedItems.push({ productKey: key, quantity: item.quantity });
+      const nameKey = MenuSheetMapper.norm(row.nameEn);
+      if (nameKey.length > 0) {
+        const list = keysByNameEn.get(nameKey) ?? [];
+        list.push(key);
+        keysByNameEn.set(nameKey, list);
       }
 
+      shells.push({ row, key, existing });
+    }
+
+    const resolvePairingRef = (rawRef: string, ctx: string): string | null => {
+      const ref = rawRef.trim();
+      if (ref.length === 0) {
+        issues.push(`${ctx}: pairing reference is required`);
+        return null;
+      }
+      if (ref.startsWith("#")) {
+        const num = Number(ref.slice(1));
+        const key = Number.isInteger(num) ? keyById.get(num) : undefined;
+        if (!key) {
+          issues.push(`${ctx}: pairing ${rawRef} not found in Pairings tab`);
+          return null;
+        }
+        return key;
+      }
+      const matches = keysByNameEn.get(MenuSheetMapper.norm(ref)) ?? [];
+      if (matches.length === 1) return matches[0];
+      if (matches.length > 1) {
+        issues.push(`${ctx}: ambiguous pairing name "${rawRef}" (use #<id>)`);
+        return null;
+      }
+      issues.push(`${ctx}: unknown pairing "${rawRef}"`);
+      return null;
+    };
+
+    const itemsByPairing = new Map<
+      string,
+      { productKey: string; quantity: number }[]
+    >();
+    const seenByPairing = new Map<string, Set<string>>();
+
+    for (const ir of itemRows) {
+      const ctx = `${SHEET_NAMES.pairingItems} row ${ir.rowNumber}`;
+      const pairingKey = resolvePairingRef(ir.pairing, ctx);
+      const productKey = productPlan.resolveProductRef(ir.product, ctx, issues);
+      if (!pairingKey || !productKey) continue;
+
+      const seen = seenByPairing.get(pairingKey) ?? new Set<string>();
+      if (seen.has(productKey)) {
+        issues.push(
+          `${ctx}: duplicate product "${ir.product}" in pairing "${ir.pairing}"`
+        );
+        continue;
+      }
+      seen.add(productKey);
+      seenByPairing.set(pairingKey, seen);
+
+      const list = itemsByPairing.get(pairingKey) ?? [];
+      list.push({ productKey, quantity: ir.quantity });
+      itemsByPairing.set(pairingKey, list);
+    }
+
+    const items: PlannedPairing[] = [];
+    for (const s of shells) {
+      const ctx = `${SHEET_NAMES.pairings} row ${s.row.rowNumber}`;
+      const resolvedItems = itemsByPairing.get(s.key) ?? [];
+
       const parsed = createMenuPairingInputSchema.safeParse({
-        nameEn: row.nameEn,
-        nameAr: row.nameAr,
-        price: row.price,
-        discount: row.discount,
-        isAvailable: row.isAvailable,
+        nameEn: s.row.nameEn,
+        nameAr: s.row.nameAr,
+        price: s.row.price,
+        discount: s.row.discount,
+        isAvailable: s.row.isAvailable,
         items: resolvedItems.map((it, idx) => ({
           productId: idx + 1,
           quantity: it.quantity,
         })),
       });
       if (!parsed.success) {
-        MenuSync.pushZodIssues(ctx, parsed.error.issues, issues);
+        MenuImporter.pushZodIssues(ctx, parsed.error.issues, issues);
         continue;
       }
 
-      const key =
-        existing !== undefined ? `id:${existing.id}` : `new:${row.rowNumber}`;
       const changed =
-        existing === undefined
+        s.existing === undefined
           ? true
-          : !MenuSync.isSamePairing(
-              existing,
+          : !MenuSheetMapper.isSamePairing(
+              s.existing,
               parsed.data,
               resolvedItems,
               productPlan.keyById
             );
 
       items.push({
-        key,
-        existingId: existing?.id,
+        key: s.key,
+        existingId: s.existing?.id,
         nameEn: parsed.data.nameEn,
         nameAr: parsed.data.nameAr,
         price: parsed.data.price,
@@ -1420,8 +1340,8 @@ export class MenuSync {
       return current === null ? { kind: "noop" } : { kind: "delete" };
     }
 
-    const ctx = `Popup row ${row.rowNumber}`;
-    const imageAction = await MenuSync.resolveImageAction(
+    const ctx = `${SHEET_NAMES.popup} row ${row.rowNumber}`;
+    const imageAction = await MenuImporter.resolveImageAction(
       row.image,
       current?.image ?? null,
       sheetDir,
@@ -1443,7 +1363,7 @@ export class MenuSync {
       delaySeconds: row.delaySeconds,
     });
     if (!parsed.success) {
-      MenuSync.pushZodIssues(ctx, parsed.error.issues, issues);
+      MenuImporter.pushZodIssues(ctx, parsed.error.issues, issues);
       return { kind: "noop" };
     }
 
@@ -1458,11 +1378,132 @@ export class MenuSync {
       return { kind: "noop" };
     }
 
+    return { kind: "upsert", input: parsed.data, fieldsChanged, imageAction };
+  }
+
+  private static buildSummary(
+    current: ExportableMenuData,
+    catPlan: ReturnType<typeof MenuImporter.planCategories>,
+    addonPlan: ReturnType<typeof MenuImporter.planAddons>,
+    productPlan: Awaited<ReturnType<typeof MenuImporter.planProducts>>,
+    sigPlan: ReturnType<typeof MenuImporter.planSignatures>,
+    pairingPlan: ReturnType<typeof MenuImporter.planPairings>,
+    popupPlan: PlannedPopup
+  ): MenuImportSummary {
+    const categoriesCreated = catPlan.items.filter(
+      (c) => c.existingId === undefined
+    ).length;
+    const categoriesUpdated = catPlan.items.filter(
+      (c) => c.existingId !== undefined && c.changed
+    ).length;
+
+    const addonsCreated = addonPlan.items.filter(
+      (a) => a.existingId === undefined
+    ).length;
+    const addonsUpdated = addonPlan.items.filter(
+      (a) => a.existingId !== undefined && a.changed
+    ).length;
+
+    const productsCreated = productPlan.items.filter(
+      (p) => p.existingId === undefined
+    ).length;
+    const productsUpdated = productPlan.items.filter(
+      (p) => p.existingId !== undefined && (p.pass1Changed || p.relatedChanged)
+    ).length;
+    const productImagesUploaded = productPlan.items.filter(
+      (p) => p.imageAction.kind === "upload"
+    ).length;
+    const productImagesDeleted = productPlan.items.filter(
+      (p) => p.imageAction.kind === "delete"
+    ).length;
+
+    const pairingsCreated = pairingPlan.items.filter(
+      (p) => p.existingId === undefined
+    ).length;
+    const pairingsUpdated = pairingPlan.items.filter(
+      (p) => p.existingId !== undefined && p.changed
+    ).length;
+
+    const popupState: MenuImportSummary["popup"] =
+      popupPlan.kind === "noop"
+        ? "unchanged"
+        : popupPlan.kind === "delete"
+          ? "deleted"
+          : popupPlan.fieldsChanged || popupPlan.imageAction.kind !== "keep"
+            ? "updated"
+            : "unchanged";
+
+    const popupImageDeleted =
+      (popupPlan.kind === "delete" && current.popup?.image !== null) ||
+      (popupPlan.kind === "upsert" && popupPlan.imageAction.kind === "delete")
+        ? 1
+        : 0;
+
+    const totalDeletions =
+      catPlan.deletedIds.length +
+      addonPlan.deletedIds.length +
+      productPlan.deletedIds.length +
+      productImagesDeleted +
+      sigPlan.removed +
+      pairingPlan.deletedIds.length +
+      (popupPlan.kind === "delete" ? 1 : 0) +
+      popupImageDeleted;
+
+    const hasChanges =
+      categoriesCreated > 0 ||
+      categoriesUpdated > 0 ||
+      catPlan.deletedIds.length > 0 ||
+      catPlan.reordered ||
+      addonsCreated > 0 ||
+      addonsUpdated > 0 ||
+      addonPlan.deletedIds.length > 0 ||
+      productsCreated > 0 ||
+      productsUpdated > 0 ||
+      productPlan.deletedIds.length > 0 ||
+      productPlan.reorderCategoryKeys.length > 0 ||
+      productImagesUploaded > 0 ||
+      productImagesDeleted > 0 ||
+      sigPlan.changed ||
+      pairingsCreated > 0 ||
+      pairingsUpdated > 0 ||
+      pairingPlan.deletedIds.length > 0 ||
+      pairingPlan.reordered ||
+      popupState !== "unchanged";
+
     return {
-      kind: "upsert",
-      input: parsed.data,
-      fieldsChanged,
-      imageAction,
+      categories: {
+        created: categoriesCreated,
+        updated: categoriesUpdated,
+        deleted: catPlan.deletedIds.length,
+        reordered: catPlan.reordered,
+      },
+      addons: {
+        created: addonsCreated,
+        updated: addonsUpdated,
+        deleted: addonPlan.deletedIds.length,
+      },
+      products: {
+        created: productsCreated,
+        updated: productsUpdated,
+        deleted: productPlan.deletedIds.length,
+        reorderedCategories: productPlan.reorderCategoryKeys.length,
+        imagesUploaded: productImagesUploaded,
+        imagesDeleted: productImagesDeleted,
+      },
+      signatures: {
+        added: sigPlan.added,
+        removed: sigPlan.removed,
+        reordered: sigPlan.reordered,
+      },
+      pairings: {
+        created: pairingsCreated,
+        updated: pairingsUpdated,
+        deleted: pairingPlan.deletedIds.length,
+        reordered: pairingPlan.reordered,
+      },
+      popup: popupState,
+      totalDeletions,
+      hasChanges,
     };
   }
 
@@ -1477,11 +1518,9 @@ export class MenuSync {
     if (trimmed.length === 0) {
       return existingUrl !== null ? { kind: "delete" } : { kind: "keep" };
     }
-
     if (existingUrl !== null && trimmed === existingUrl) {
       return { kind: "keep" };
     }
-
     if (/^https?:\/\//i.test(trimmed)) {
       issues.push(
         `${ctx}: cannot import external URL "${trimmed}" (keep existing R2 URL or provide a local file path)`
@@ -1497,7 +1536,6 @@ export class MenuSync {
       issues.push(`${ctx}: image file not found "${trimmed}" (${absPath})`);
       return { kind: "keep" };
     }
-
     if (!info.isFile()) {
       issues.push(`${ctx}: image path is not a file "${trimmed}"`);
       return { kind: "keep" };
@@ -1511,12 +1549,10 @@ export class MenuSync {
       );
       return { kind: "keep" };
     }
-
     if (info.size === 0) {
       issues.push(`${ctx}: image file is empty "${trimmed}"`);
       return { kind: "keep" };
     }
-
     if (info.size > MAX_IMAGE_UPLOAD_BYTES) {
       issues.push(
         `${ctx}: image file exceeds 5 MB limit (${info.size} bytes) "${trimmed}"`
@@ -1528,7 +1564,11 @@ export class MenuSync {
     const file = new File([bytes], path.basename(absPath), { type: mime });
     const parsedFile = imageUploadInputSchema.safeParse({ file });
     if (!parsedFile.success) {
-      MenuSync.pushZodIssues(`${ctx} (image)`, parsedFile.error.issues, issues);
+      MenuImporter.pushZodIssues(
+        `${ctx} (image)`,
+        parsedFile.error.issues,
+        issues
+      );
       return { kind: "keep" };
     }
 
@@ -1537,7 +1577,7 @@ export class MenuSync {
 
   private static resolveCategoryRef(
     rawRef: string,
-    catPlan: ReturnType<typeof MenuSync.planCategories>,
+    catPlan: ReturnType<typeof MenuImporter.planCategories>,
     ctx: string,
     issues: string[]
   ): string | null {
@@ -1552,7 +1592,7 @@ export class MenuSync {
       return key;
     }
 
-    const key = catPlan.keyByNameEn.get(MenuSync.norm(trimmed));
+    const key = catPlan.keyByNameEn.get(MenuSheetMapper.norm(trimmed));
     if (!key) {
       issues.push(`${ctx}: unknown category "${rawRef}"`);
       return null;
@@ -1562,11 +1602,15 @@ export class MenuSync {
 
   private static resolveAddonRef(
     rawRef: string,
-    addonPlan: ReturnType<typeof MenuSync.planAddons>,
+    addonPlan: ReturnType<typeof MenuImporter.planAddons>,
     ctx: string,
     issues: string[]
   ): string | null {
     const trimmed = rawRef.trim();
+    if (trimmed.length === 0) {
+      issues.push(`${ctx}: addon reference is required`);
+      return null;
+    }
     if (trimmed.startsWith("#")) {
       const id = Number(trimmed.slice(1));
       const key = Number.isInteger(id) ? addonPlan.keyById.get(id) : undefined;
@@ -1577,135 +1621,12 @@ export class MenuSync {
       return key;
     }
 
-    const key = addonPlan.keyByNameEn.get(MenuSync.norm(trimmed));
+    const key = addonPlan.keyByNameEn.get(MenuSheetMapper.norm(trimmed));
     if (!key) {
       issues.push(`${ctx}: unknown addon "${rawRef}"`);
       return null;
     }
     return key;
-  }
-
-  private static matchExistingPriceIds(
-    desired: readonly SheetProductPrice[],
-    existing: MenuProductDto["prices"]
-  ): SyncMenuProductPriceInput[] {
-    const byLabel = new Map<string, number>();
-    let unlabeledId: number | undefined;
-
-    for (const row of existing) {
-      if (row.name === null) {
-        unlabeledId = row.id;
-      } else {
-        byLabel.set(
-          `${MenuSync.norm(row.name.en)}::${MenuSync.norm(row.name.ar)}`,
-          row.id
-        );
-      }
-    }
-
-    const usedIds = new Set<number>();
-    return desired.map((p) => {
-      let id: number | undefined;
-      if (p.nameEn === null && p.nameAr === null) {
-        if (unlabeledId !== undefined && !usedIds.has(unlabeledId)) {
-          id = unlabeledId;
-          usedIds.add(unlabeledId);
-        }
-      } else if (p.nameEn !== null && p.nameAr !== null) {
-        const match = byLabel.get(
-          `${MenuSync.norm(p.nameEn)}::${MenuSync.norm(p.nameAr)}`
-        );
-        if (match !== undefined && !usedIds.has(match)) {
-          id = match;
-          usedIds.add(match);
-        }
-      }
-      return {
-        ...(id !== undefined ? { id } : {}),
-        nameEn: p.nameEn,
-        nameAr: p.nameAr,
-        price: p.price,
-        discount: p.discount,
-      };
-    });
-  }
-
-  private static isSameProductPass1(
-    existing: MenuProductDto,
-    categoryKey: string | null,
-    validated: CreateMenuProductInput,
-    prices: readonly SyncMenuProductPriceInput[],
-    addons: readonly { addonKey: string; isBaristaWay: boolean }[],
-    catKeyById: ReadonlyMap<number, string>,
-    addonKeyById: ReadonlyMap<number, string>
-  ): boolean {
-    const existingCatKey =
-      existing.categoryId !== null
-        ? (catKeyById.get(existing.categoryId) ?? null)
-        : null;
-    if (existingCatKey !== categoryKey) return false;
-    if (existing.name.en !== validated.nameEn) return false;
-    if (existing.name.ar !== validated.nameAr) return false;
-    if (existing.description.en !== validated.descriptionEn) return false;
-    if (existing.description.ar !== validated.descriptionAr) return false;
-    if (existing.isAvailable !== validated.isAvailable) return false;
-    if (existing.badge !== validated.badge) return false;
-
-    if (existing.prices.length !== prices.length) return false;
-    for (let i = 0; i < prices.length; i++) {
-      const a = existing.prices[i];
-      const b = prices[i];
-      if ((a.name?.en ?? null) !== b.nameEn) return false;
-      if ((a.name?.ar ?? null) !== b.nameAr) return false;
-      if (a.price !== b.price || a.discount !== b.discount) return false;
-    }
-
-    if (existing.addons.length !== addons.length) return false;
-    for (let i = 0; i < addons.length; i++) {
-      const a = existing.addons[i];
-      const b = addons[i];
-      if (addonKeyById.get(a.addonId) !== b.addonKey) return false;
-      if (a.isBaristaWay !== b.isBaristaWay) return false;
-    }
-
-    return true;
-  }
-
-  private static isSameRelated(
-    existingRelated: MenuProductDto["related"],
-    deletedProductIds: ReadonlySet<number>,
-    desiredRelatedKeys: readonly string[],
-    productKeyById: ReadonlyMap<number, string>
-  ): boolean {
-    const remaining = existingRelated
-      .map((r) => r.relatedProductId)
-      .filter((id) => !deletedProductIds.has(id))
-      .map((id) => productKeyById.get(id));
-
-    if (remaining.length !== desiredRelatedKeys.length) return false;
-    return desiredRelatedKeys.every((k, i) => remaining[i] === k);
-  }
-
-  private static isSamePairing(
-    existing: MenuPairingDto,
-    validated: CreateMenuPairingInput,
-    resolvedItems: readonly { productKey: string; quantity: number }[],
-    productKeyById: ReadonlyMap<number, string>
-  ): boolean {
-    if (existing.name.en !== validated.nameEn) return false;
-    if (existing.name.ar !== validated.nameAr) return false;
-    if (existing.price !== validated.price) return false;
-    if (existing.discount !== validated.discount) return false;
-    if (existing.isAvailable !== validated.isAvailable) return false;
-
-    if (existing.items.length !== resolvedItems.length) return false;
-    for (let i = 0; i < resolvedItems.length; i++) {
-      const a = existing.items[i];
-      const b = resolvedItems[i];
-      if (productKeyById.get(a.productId) !== b.productKey) return false;
-      if (a.quantity !== b.quantity) return false;
-    }
-    return true;
   }
 
   private static checkRowId<T>(
@@ -1739,10 +1660,6 @@ export class MenuSync {
         issue.path.length > 0 ? ` (${issue.path.map(String).join(".")})` : "";
       issues.push(`${ctx}${loc}: ${issue.message}`);
     }
-  }
-
-  private static norm(value: string): string {
-    return value.trim().toLowerCase();
   }
 
   private static chunk<T>(items: readonly T[], size: number): T[][] {
