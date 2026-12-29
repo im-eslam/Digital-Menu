@@ -16,10 +16,6 @@ export interface ReviewPageDto {
   readonly totalPages: number;
 }
 
-export interface DeletedReviewsDto {
-  readonly deleted: number;
-}
-
 export function toReview(row: Review): ReviewDto {
   return {
     id: row.id,

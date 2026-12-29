@@ -3,15 +3,12 @@ import { ClientRepository } from "../../repositories/clients.ts";
 import { ReviewRepository } from "../../repositories/reviews.ts";
 import {
   toReview,
-  type DeletedReviewsDto,
   type ReviewDto,
   type ReviewPageDto,
 } from "./dtos/review-read-dto.ts";
 import type {
   CreateReviewInput,
-  DeleteReviewsInput,
   ListReviewsQuery,
-  ReviewIdParam,
 } from "./dtos/review-write-dto.ts";
 import { ReviewErrors } from "./errors.ts";
 
@@ -44,6 +41,8 @@ export class ReviewsService {
   ): Promise<Result<ReviewPageDto>> {
     const { total, rows } = await ReviewRepository.listPage(clientId, {
       search: query.q,
+      from: query.from,
+      to: query.to,
       page: query.page,
       perPage: query.perPage,
     });
@@ -59,7 +58,7 @@ export class ReviewsService {
 
   static async getById(
     clientId: string,
-    id: ReviewIdParam["id"]
+    id: number
   ): Promise<Result<ReviewDto>> {
     const row = await ReviewRepository.getById(clientId, id);
     if (!row) {
@@ -73,13 +72,15 @@ export class ReviewsService {
 
   static async deleteByIds(
     clientId: string,
-    ids: DeleteReviewsInput["ids"]
-  ): Promise<Result<DeletedReviewsDto>> {
+    ids: readonly number[]
+  ): Promise<Result<{ deleted: number }>> {
     const deleted = await ReviewRepository.deleteMany(clientId, ids);
     return Result.ok({ deleted });
   }
 
-  static async deleteAll(clientId: string): Promise<Result<DeletedReviewsDto>> {
+  static async deleteAll(
+    clientId: string
+  ): Promise<Result<{ deleted: number }>> {
     const deleted = await ReviewRepository.deleteAll(clientId);
     return Result.ok({ deleted });
   }

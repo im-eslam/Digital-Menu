@@ -450,3 +450,26 @@ Follows the D.1 CLI standard (`FailureReason`, direct `Outcome` passthroughs, co
 - **Master commands:** `master-show`, `master-create <username> <password> [--language]`, `master-edit [--username] [--password] [--language]`, `master-delete --yes`.
 - **Permission syntax:** comma-separated names (`reviews, menu, manageUsers`), `"all"`, `"none"`, or integer bitmask (`0–7`).
 - **Exit codes:** `0` (ok), `101–104` (CLI parse errors), `201` (`edit_without_options`), `202` (`delete_without_confirmation`), `203` (`invalid_username`), `204` (`invalid_password`), `205` (`invalid_language`), `206` (`invalid_permissions`), `207` (`client_not_found`), `208` (`user_not_found`), `209` (`master_not_found`), `210` (`master_already_exists`), `211` (`duplicate_username`), `255` (unexpected error).
+
+## D.6 — Reviews feature (`routes/reviews/`)
+Handles public customer feedback submission (with rate limiting and spam honeypot) and authenticated admin review browsing, filtering, and deletion. Reviews are immutable once created (`no PATCH`).
+
+### 1. DTOs & Errors (`routes/reviews/dtos/`, `errors.ts`)
+- **Read DTOs (`review-read-dto.ts`):** `ReviewDto` (`{ id, name, contact, message, createdAt }` with ISO-8601 `createdAt`, omitting `clientId`), `ReviewPageDto` (`{ items, page, perPage, total, totalPages }`), and `toReview(row)`.
+- **Write schemas (`review-write-dto.ts`):** all text fields guard against `\0` NUL bytes (`noNullBytes`), and integer IDs use `.refine(...)` so invalid elements in `ids` fall back cleanly to `INVALID_INPUT` instead of mis-mapping `path[0]="ids"` to `NO_IDS_PROVIDED` / `TOO_MANY_IDS`:
+  - `createReviewInputSchema` (`.strict()`): `message` (`.trim().min(3).max(1000)`), optional `name` (`.trim().max(80)`, default `""`), optional `contact` (`.trim().max(120)`, default `""`), optional `website` honeypot (default `""`, stripped before entering `ReviewsService`).
+  - `listReviewsQuerySchema` (`.strict()`): optional `q` (`.trim().max(120)`, blank → `undefined`), optional `from` / `to` (`z.iso.date()`, `from` at `00:00:00.000Z`, `to` at `23:59:59.999Z` inclusive, enforcing `from <= to`), `page` (`1..10_000`, default `1`), `perPage` (`1..100`, default `20`).
+  - `reviewIdParamSchema`: numeric `:id` bounded to PG `int32` (`1..2_147_483_647`).
+  - `deleteReviewsInputSchema` (`.strict()`): `ids` array (`1..100` positive PG `int32`s, deduplicated after `.max(100)`).
+- **Errors (`errors.ts`):**
+  - `ReviewErrors`: `CLIENT_INACTIVE` (403), `CLIENT_NOT_FOUND` (404), `REVIEW_NOT_FOUND` (404).
+  - `ReviewFieldErrors` + `REVIEW_FIELD_ERROR_MAP`: `MESSAGE_REQUIRED` / `TOO_SHORT` / `TOO_LONG`, `NAME_TOO_LONG`, `CONTACT_TOO_LONG`, `SEARCH_TOO_LONG`, `NO_IDS_PROVIDED`, `TOO_MANY_IDS`, `INVALID_INPUT`.
+
+### 2. Service & Controller (`routes/reviews/service.ts`, `controller.ts`)
+- **Public submission:**
+  - **`POST /api/:clientPath/review`** — rate-limited (`10` requests / `10` min per IP). If the `website` honeypot is non-empty, `ReviewsController.create` silently returns `204` without hitting the DB. Otherwise `ReviewsService.create(clientPath, input)` verifies the client exists (`404 CLIENT_NOT_FOUND`) and is active (`403 CLIENT_INACTIVE`), inserts the review, and returns `204`.
+- **Admin routes** (protected by `AuthController.requireAuth` + `AuthController.requirePermission(USER_PERMISSIONS.reviews)`; all service methods are scope-first `(clientId, ...)`):
+  - **`GET /api/:clientPath/admin/reviews`** (compressed in `app.ts`) → `ReviewsService.list(clientId, query)` → `ReviewRepository.listPage` (escaped `ILIKE` search across `name`, `contact`, `message`, `to_char(created_at, 'YYYY-MM-DD')` plus indexed `from`/`to` range bounds) → `200 ReviewPageDto`.
+  - **`GET /api/:clientPath/admin/reviews/:id`** → `ReviewsService.getById(clientId, id)` → `200 ReviewDto` or `404 REVIEW_NOT_FOUND`.
+  - **`POST /api/:clientPath/admin/reviews/delete`** → `ReviewsService.deleteByIds(clientId, ids)` → `200 { deleted: number }` (handles both single and bulk deletes tenant-safely).
+  - **`POST /api/:clientPath/admin/reviews/delete-all`** → `ReviewsService.deleteAll(clientId)` → `200 { deleted: number }`.

@@ -15,7 +15,7 @@ import { REVIEW_FIELD_ERROR_MAP, ReviewFieldErrors } from "./errors.ts";
 import { ReviewsService } from "./service.ts";
 
 type PublicReviewContext = Context<Env, "/:clientPath/*">;
-type AdminReviewContext = Context<AuthContextEnv, "/:clientPath/*">;
+type AdminReviewContext = Context<AuthContextEnv>;
 type AdminReviewItemContext = Context<
   AuthContextEnv,
   "/:clientPath/admin/reviews/:id"
@@ -71,7 +71,7 @@ export class ReviewsController {
 
     /**
      * @name POST /api/:clientPath/admin/reviews/delete
-     * @returns {Response} 200 - DeletedReviewsDto
+     * @returns {Response} 200 - { deleted: number }
      * @returns {Response} 400 - { errorCode: "NO_IDS_PROVIDED" | "TOO_MANY_IDS" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
@@ -86,7 +86,7 @@ export class ReviewsController {
 
     /**
      * @name POST /api/:clientPath/admin/reviews/delete-all
-     * @returns {Response} 200 - DeletedReviewsDto
+     * @returns {Response} 200 - { deleted: number }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
      * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
