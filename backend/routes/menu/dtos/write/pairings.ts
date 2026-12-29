@@ -1,16 +1,19 @@
 import { z } from "zod";
+import { MENU_PAIRING_LIMITS } from "../../../../models/menu-pairings.ts";
 import {
   MAX_BULK_ITEMS,
   PG_INT_MAX,
   hasUniqueIds,
   nonNegativeInt,
   positiveInt,
+  safeString,
   uniquePositiveIds,
 } from "./_lib.ts";
 
+const menuPairingNameSchema = safeString(MENU_PAIRING_LIMITS.name);
 const pairingDiscountSchema = z.int().min(0).max(PG_INT_MAX);
 
-export const menuPairingItemInputSchema = z
+const menuPairingItemInputSchema = z
   .object({
     productId: positiveInt(),
     quantity: positiveInt().optional().default(1),
@@ -28,8 +31,11 @@ const pairingItemsListSchema = z
 
 export const createMenuPairingInputSchema = z
   .object({
+    nameEn: menuPairingNameSchema,
+    nameAr: menuPairingNameSchema,
     price: nonNegativeInt(),
     discount: pairingDiscountSchema.optional().default(0),
+    isAvailable: z.boolean().optional().default(true),
     items: pairingItemsListSchema,
   })
   .strict()
@@ -44,19 +50,28 @@ export const createManyMenuPairingsInputSchema = z
   .strict();
 
 const updatePairingFieldsShape = {
+  nameEn: menuPairingNameSchema.optional(),
+  nameAr: menuPairingNameSchema.optional(),
   price: nonNegativeInt().optional(),
   discount: pairingDiscountSchema.optional(),
+  isAvailable: z.boolean().optional(),
   items: pairingItemsListSchema.optional(),
 };
 
 function hasPairingUpdateField(input: {
+  nameEn?: unknown;
+  nameAr?: unknown;
   price?: unknown;
   discount?: unknown;
+  isAvailable?: unknown;
   items?: unknown;
 }): boolean {
   return (
+    input.nameEn !== undefined ||
+    input.nameAr !== undefined ||
     input.price !== undefined ||
     input.discount !== undefined ||
+    input.isAvailable !== undefined ||
     input.items !== undefined
   );
 }
@@ -103,7 +118,6 @@ export const reorderMenuPairingsInputSchema = z
   })
   .strict();
 
-export type MenuPairingItemInput = z.infer<typeof menuPairingItemInputSchema>;
 export type CreateMenuPairingInput = z.infer<
   typeof createMenuPairingInputSchema
 >;
@@ -122,3 +136,5 @@ export type UpdateManyMenuPairingsInput = z.infer<
 export type ReorderMenuPairingsInput = z.infer<
   typeof reorderMenuPairingsInputSchema
 >;
+
+export type MenuPairingItemInput = z.infer<typeof menuPairingItemInputSchema>;

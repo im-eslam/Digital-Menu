@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { handleResult, readJsonBody } from "../../../common/http.ts";
 import { parseInput } from "../../../common/validation.ts";
 import { USER_PERMISSIONS } from "../../../models/users.ts";
-import { AuthController, type AuthContextEnv } from "../../auth/controller.ts";
+import { AuthController } from "../../auth/controller.ts";
 import { deleteIdsInputSchema, idParamSchema } from "../dtos/write/_lib.ts";
 import {
   createManyMenuPairingsInputSchema,
@@ -16,16 +16,17 @@ import {
   MenuPairingFieldErrors,
 } from "../errors/pairings.ts";
 import { MenuPairingService } from "../services/pairings.ts";
+import { MenuConfigController, type MenuConfigContextEnv } from "./config.ts";
 
-type AdminMenuPairingContext = Context<AuthContextEnv, "/:clientPath/*">;
+type AdminMenuPairingContext = Context<MenuConfigContextEnv>;
 type AdminMenuPairingItemContext = Context<
-  AuthContextEnv,
+  MenuConfigContextEnv,
   "/:clientPath/admin/menu/pairings/:id"
 >;
 
 export class MenuPairingController {
-  static routes(): Hono<AuthContextEnv> {
-    const router = new Hono<AuthContextEnv>();
+  static routes(): Hono<MenuConfigContextEnv> {
+    const router = new Hono<MenuConfigContextEnv>();
 
     /**
      * @name GET /api/:clientPath/admin/menu/pairings
@@ -38,6 +39,7 @@ export class MenuPairingController {
       "/:clientPath/admin/menu/pairings",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuPairingController.list
     );
 
@@ -47,19 +49,20 @@ export class MenuPairingController {
      * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "PAIRING_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "PAIRING_NOT_FOUND" }
      */
     router.get(
       "/:clientPath/admin/menu/pairings/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuPairingController.getById
     );
 
     /**
      * @name POST /api/:clientPath/admin/menu/pairings
      * @returns {Response} 200 - MenuPairingDto
-     * @returns {Response} 400 - { errorCode: "PRICE_REQUIRED" | "PRICE_INVALID" | "DISCOUNT_INVALID" | "DISCOUNT_EXCEEDS_PRICE" | "ITEMS_INVALID" | "INVALID_INPUT" }
+     * @returns {Response} 400 - { errorCode: "NAME_EN_REQUIRED" | "NAME_EN_TOO_SHORT" | "NAME_EN_TOO_LONG" | "NAME_AR_REQUIRED" | "NAME_AR_TOO_SHORT" | "NAME_AR_TOO_LONG" | "PRICE_REQUIRED" | "PRICE_INVALID" | "DISCOUNT_INVALID" | "DISCOUNT_EXCEEDS_PRICE" | "IS_AVAILABLE_INVALID" | "ITEMS_INVALID" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
      * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "PRODUCT_NOT_FOUND" }
@@ -68,6 +71,7 @@ export class MenuPairingController {
       "/:clientPath/admin/menu/pairings",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuPairingController.create
     );
 
@@ -83,6 +87,7 @@ export class MenuPairingController {
       "/:clientPath/admin/menu/pairings/bulk",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuPairingController.createMany
     );
 
@@ -92,12 +97,13 @@ export class MenuPairingController {
      * @returns {Response} 400 - { errorCode: "DISCOUNT_EXCEEDS_PRICE" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "PAIRING_NOT_FOUND" | "PRODUCT_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "PAIRING_NOT_FOUND" | "PRODUCT_NOT_FOUND" }
      */
     router.patch(
       "/:clientPath/admin/menu/pairings/bulk",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuPairingController.updateMany
     );
 
@@ -113,6 +119,7 @@ export class MenuPairingController {
       "/:clientPath/admin/menu/pairings/delete",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuPairingController.deleteMany
     );
 
@@ -128,21 +135,23 @@ export class MenuPairingController {
       "/:clientPath/admin/menu/pairings/reorder",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuPairingController.reorder
     );
 
     /**
      * @name PATCH /api/:clientPath/admin/menu/pairings/:id
      * @returns {Response} 200 - MenuPairingDto
-     * @returns {Response} 400 - { errorCode: "PRICE_REQUIRED" | "PRICE_INVALID" | "DISCOUNT_INVALID" | "DISCOUNT_EXCEEDS_PRICE" | "ITEMS_INVALID" | "INVALID_INPUT" }
+     * @returns {Response} 400 - { errorCode: "NAME_EN_REQUIRED" | "NAME_EN_TOO_SHORT" | "NAME_EN_TOO_LONG" | "NAME_AR_REQUIRED" | "NAME_AR_TOO_SHORT" | "NAME_AR_TOO_LONG" | "PRICE_REQUIRED" | "PRICE_INVALID" | "DISCOUNT_INVALID" | "DISCOUNT_EXCEEDS_PRICE" | "IS_AVAILABLE_INVALID" | "ITEMS_INVALID" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "PAIRING_NOT_FOUND" | "PRODUCT_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "PAIRING_NOT_FOUND" | "PRODUCT_NOT_FOUND" }
      */
     router.patch(
       "/:clientPath/admin/menu/pairings/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuPairingController.update
     );
 
@@ -152,12 +161,13 @@ export class MenuPairingController {
      * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "PAIRING_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "PAIRING_NOT_FOUND" }
      */
     router.delete(
       "/:clientPath/admin/menu/pairings/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuPairingController.delete
     );
 
@@ -165,7 +175,7 @@ export class MenuPairingController {
   }
 
   static async list(c: AdminMenuPairingContext): Promise<Response> {
-    const result = await MenuPairingService.list(c.get("clientId"));
+    const result = await MenuPairingService.list(c.get("menuConfig").id);
     return handleResult(c, result);
   }
 
@@ -181,7 +191,7 @@ export class MenuPairingController {
     }
 
     const result = await MenuPairingService.getById(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedId.value.id
     );
     return handleResult(c, result);
@@ -204,7 +214,7 @@ export class MenuPairingController {
     }
 
     const result = await MenuPairingService.create(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -227,7 +237,7 @@ export class MenuPairingController {
     }
 
     const result = await MenuPairingService.createMany(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -260,7 +270,7 @@ export class MenuPairingController {
     }
 
     const result = await MenuPairingService.update(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedId.value.id,
       parsedBody.value
     );
@@ -284,7 +294,7 @@ export class MenuPairingController {
     }
 
     const result = await MenuPairingService.updateMany(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -302,7 +312,7 @@ export class MenuPairingController {
     }
 
     const result = await MenuPairingService.delete(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedId.value.id
     );
     return handleResult(c, result);
@@ -325,7 +335,7 @@ export class MenuPairingController {
     }
 
     const result = await MenuPairingService.deleteMany(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value.ids
     );
     return handleResult(c, result);
@@ -348,7 +358,7 @@ export class MenuPairingController {
     }
 
     const result = await MenuPairingService.reorder(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);

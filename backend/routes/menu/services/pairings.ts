@@ -11,6 +11,8 @@ import {
 } from "../../../repositories/menu-pairing-items.ts";
 import {
   MenuPairingRepository,
+  type InsertMenuPairingValues,
+  type UpdateMenuPairingEntry,
   type UpdateMenuPairingPatch,
 } from "../../../repositories/menu-pairings.ts";
 import { MenuProductRepository } from "../../../repositories/menu-products.ts";
@@ -18,7 +20,6 @@ import {
   toMenuPairing,
   toMenuPairingItem,
   type MenuPairingDto,
-  type MenuPairingItemDto,
 } from "../dtos/read/pairings.ts";
 import type {
   CreateManyMenuPairingsInput,
@@ -31,60 +32,268 @@ import type {
 } from "../dtos/write/pairings.ts";
 import { MenuPairingErrors } from "../errors/pairings.ts";
 
-export class MenuPairingService {
-  static async list(clientId: string): Promise<Result<MenuPairingDto[]>> {
-    const [hasConfig, pairings, items] = await Promise.all([
-      MenuConfigRepository.exists(clientId),
-      MenuPairingRepository.listByConfig(clientId),
-      MenuPairingItemRepository.listByConfig(clientId),
-    ]);
-    if (!hasConfig) {
+class PairingAssembler {
+  static groupByPairing(
+    rows: readonly MenuPairingItem[]
+  ): Map<number, MenuPairingItem[]>;
+  static groupByPairing<TDto>(
+    rows: readonly MenuPairingItem[],
+    mapRow: (row: MenuPairingItem) => TDto
+  ): Map<number, TDto[]>;
+  static groupByPairing<TDto = MenuPairingItem>(
+    rows: readonly MenuPairingItem[],
+    mapRow?: (row: MenuPairingItem) => TDto
+  ): Map<number, (MenuPairingItem | TDto)[]> {
+    const grouped = new Map<number, (MenuPairingItem | TDto)[]>();
+    for (const row of rows) {
+      const item = mapRow ? mapRow(row) : row;
+      const list = grouped.get(row.pairingId);
+      if (list) list.push(item);
+      else grouped.set(row.pairingId, [item]);
+    }
+    return grouped;
+  }
+
+  static assemble(
+    pairings: readonly MenuPairing[],
+    items: readonly MenuPairingItem[]
+  ): MenuPairingDto[] {
+    const itemsByPairing = PairingAssembler.groupByPairing(
+      items,
+      toMenuPairingItem
+    );
+    return pairings.map((pairing) =>
+      toMenuPairing(pairing, itemsByPairing.get(pairing.id) ?? [])
+    );
+  }
+}
+
+class PairingItems {
+  static async validateProducts(
+    configId: number,
+    productIds: readonly number[],
+    tx: DbExecutor
+  ): Promise<Result<void>> {
+    const uniqueIds = [...new Set(productIds)];
+    if (uniqueIds.length === 0) return Result.ok();
+
+    const allExist = await MenuProductRepository.exists(
+      configId,
+      uniqueIds,
+      tx
+    );
+    if (!allExist) {
       return Result.fail(
-        MenuPairingErrors.MenuNotFound,
-        `menu config not found for clientId=${clientId}`
+        MenuPairingErrors.ProductNotFound,
+        `one or more pairing products not found for configId=${configId}`
       );
     }
+    return Result.ok();
+  }
 
-    return Result.ok(PairingAssembler.assembleFull(pairings, items));
+  static async sync(
+    configId: number,
+    entries: readonly {
+      pairingId: number;
+      items: readonly MenuPairingItemInput[] | undefined;
+    }[],
+    options: { isNew: boolean },
+    tx: DbExecutor
+  ): Promise<{ rows: MenuPairingItem[]; changed: boolean }> {
+    const current = options.isNew
+      ? []
+      : await PairingItems.loadCurrent(configId, entries, tx);
+    const byPairing = PairingAssembler.groupByPairing(current);
+
+    const toDelete = PairingItems.collectDeletes(entries, byPairing);
+    const toUpdate = PairingItems.collectUpdates(entries, byPairing);
+    const toInsert = PairingItems.collectInserts(configId, entries, byPairing);
+
+    if (
+      toDelete.length === 0 &&
+      toUpdate.length === 0 &&
+      toInsert.length === 0
+    ) {
+      return { rows: current, changed: false };
+    }
+
+    await PairingItems.applyDeletes(toDelete, tx);
+    await PairingItems.applyUpdates(toUpdate, tx);
+    const inserted = await MenuPairingItemRepository.insertMany(toInsert, tx);
+
+    if (options.isNew) {
+      return { rows: inserted, changed: inserted.length > 0 };
+    }
+
+    const rows = await PairingItems.loadCurrent(configId, entries, tx);
+    return { rows, changed: true };
+  }
+
+  private static loadCurrent(
+    configId: number,
+    entries: readonly { pairingId: number }[],
+    tx: DbExecutor
+  ): Promise<MenuPairingItem[]> {
+    if (entries.length === 0) return Promise.resolve([]);
+    return entries.length === 1
+      ? MenuPairingItemRepository.listByPairing(entries[0].pairingId, tx)
+      : MenuPairingItemRepository.list(configId, tx);
+  }
+
+  private static collectDeletes(
+    entries: readonly {
+      pairingId: number;
+      items: readonly MenuPairingItemInput[] | undefined;
+    }[],
+    byPairing: Map<number, MenuPairingItem[]>
+  ): { pairingId: number; productIds: number[] }[] {
+    const toDelete: { pairingId: number; productIds: number[] }[] = [];
+    for (const { pairingId, items } of entries) {
+      if (items === undefined) continue;
+      const existing = byPairing.get(pairingId) ?? [];
+      const nextIds = new Set(items.map((item) => item.productId));
+      const productIds = existing
+        .filter((row) => !nextIds.has(row.productId))
+        .map((row) => row.productId);
+      if (productIds.length > 0) toDelete.push({ pairingId, productIds });
+    }
+    return toDelete;
+  }
+
+  private static collectUpdates(
+    entries: readonly {
+      pairingId: number;
+      items: readonly MenuPairingItemInput[] | undefined;
+    }[],
+    byPairing: Map<number, MenuPairingItem[]>
+  ): { pairingId: number; patches: UpdateMenuPairingItemEntry[] }[] {
+    const toUpdate: {
+      pairingId: number;
+      patches: UpdateMenuPairingItemEntry[];
+    }[] = [];
+    for (const { pairingId, items } of entries) {
+      if (items === undefined) continue;
+      const existingByProduct = new Map(
+        (byPairing.get(pairingId) ?? []).map((row) => [row.productId, row])
+      );
+      const patches: UpdateMenuPairingItemEntry[] = [];
+      items.forEach((item, sortOrder) => {
+        const prev = existingByProduct.get(item.productId);
+        if (!prev) return;
+        const patch = PairingItems.buildPatch(prev, item, sortOrder);
+        if (Object.keys(patch).length > 0) {
+          patches.push({ productId: item.productId, patch });
+        }
+      });
+      if (patches.length > 0) toUpdate.push({ pairingId, patches });
+    }
+    return toUpdate;
+  }
+
+  private static collectInserts(
+    configId: number,
+    entries: readonly {
+      pairingId: number;
+      items: readonly MenuPairingItemInput[] | undefined;
+    }[],
+    byPairing: Map<number, MenuPairingItem[]>
+  ): InsertMenuPairingItemValues[] {
+    const toInsert: InsertMenuPairingItemValues[] = [];
+    for (const { pairingId, items } of entries) {
+      if (items === undefined) continue;
+      const existingIds = new Set(
+        (byPairing.get(pairingId) ?? []).map((row) => row.productId)
+      );
+      items.forEach((item, sortOrder) => {
+        if (existingIds.has(item.productId)) return;
+        toInsert.push({
+          configId,
+          pairingId,
+          productId: item.productId,
+          quantity: item.quantity,
+          sortOrder,
+        });
+      });
+    }
+    return toInsert;
+  }
+
+  private static buildPatch(
+    prev: MenuPairingItem,
+    next: MenuPairingItemInput,
+    sortOrder: number
+  ): UpdateMenuPairingItemPatch {
+    const patch: UpdateMenuPairingItemPatch = {};
+    if (next.quantity !== prev.quantity) patch.quantity = next.quantity;
+    if (sortOrder !== prev.sortOrder) patch.sortOrder = sortOrder;
+    return patch;
+  }
+
+  private static async applyDeletes(
+    items: readonly { pairingId: number; productIds: readonly number[] }[],
+    tx: DbExecutor
+  ): Promise<void> {
+    for (const { pairingId, productIds } of items) {
+      await MenuPairingItemRepository.deleteMany(pairingId, productIds, tx);
+    }
+  }
+
+  private static async applyUpdates(
+    items: readonly {
+      pairingId: number;
+      patches: readonly UpdateMenuPairingItemEntry[];
+    }[],
+    tx: DbExecutor
+  ): Promise<void> {
+    for (const { pairingId, patches } of items) {
+      await MenuPairingItemRepository.updateMany(pairingId, patches, tx);
+    }
+  }
+}
+
+export class MenuPairingService {
+  static async list(configId: number): Promise<Result<MenuPairingDto[]>> {
+    const [pairings, items] = await Promise.all([
+      MenuPairingRepository.list(configId),
+      MenuPairingItemRepository.list(configId),
+    ]);
+
+    return Result.ok(PairingAssembler.assemble(pairings, items));
   }
 
   static async getById(
-    clientId: string,
+    configId: number,
     id: number
   ): Promise<Result<MenuPairingDto>> {
-    const row = await MenuPairingRepository.getById(clientId, id);
+    const row = await MenuPairingRepository.getById(configId, id);
     if (!row) {
       return Result.fail(
         MenuPairingErrors.PairingNotFound,
-        `pairing ${id} not found for clientId=${clientId}`
+        `pairing ${id} not found for configId=${configId}`
       );
     }
 
-    return Result.ok(await PairingAssembler.loadFullPairing(row));
+    const items = await MenuPairingItemRepository.listByPairing(row.id);
+    return Result.ok(toMenuPairing(row, items.map(toMenuPairingItem)));
   }
 
   static async create(
-    clientId: string,
+    configId: number,
     input: CreateMenuPairingInput
   ): Promise<Result<MenuPairingDto>> {
-    const batch = await MenuPairingService.createMany(clientId, {
+    const batch = await MenuPairingService.createMany(configId, {
       items: [input],
     });
     return batch.isSuccess ? Result.ok(batch.value[0]) : batch;
   }
 
   static async createMany(
-    clientId: string,
+    configId: number,
     input: CreateManyMenuPairingsInput
   ): Promise<Result<MenuPairingDto[]>> {
     return db.transaction(async (tx) => {
-      const validator = new PairingValidator(clientId, tx);
-
-      const menuCheck = await validator.validateMenuExists();
-      if (!menuCheck.isSuccess) return menuCheck;
-
-      const productsCheck = await PairingItems.validateProductsExist(
-        clientId,
+      const productsCheck = await PairingItems.validateProducts(
+        configId,
         input.items.flatMap((pairing) =>
           pairing.items.map((item) => item.productId)
         ),
@@ -93,74 +302,84 @@ export class MenuPairingService {
       if (!productsCheck.isSuccess) return productsCheck;
 
       const baseSortOrder = await MenuPairingRepository.nextSortOrder(
-        clientId,
+        configId,
         tx
       );
-      const createdPairings = await MenuPairingRepository.insertMany(
-        input.items.map((item, index) => ({
-          configId: clientId,
+      const pairingValues: InsertMenuPairingValues[] = input.items.map(
+        (item, index) => ({
+          configId,
+          nameEn: item.nameEn,
+          nameAr: item.nameAr,
           price: item.price,
           discount: item.discount,
+          isAvailable: item.isAvailable,
           sortOrder: baseSortOrder + index,
+        })
+      );
+
+      const createdPairings = await MenuPairingRepository.insertMany(
+        pairingValues,
+        tx
+      );
+      const synced = await PairingItems.sync(
+        configId,
+        createdPairings.map((row, index) => ({
+          pairingId: row.id,
+          items: input.items[index].items,
         })),
+        { isNew: true },
         tx
       );
 
-      const createdItems = await PairingItems.insertForPairings(
-        createdPairings,
-        input.items,
-        tx
-      );
-      await MenuConfigRepository.touch(clientId, tx);
+      await MenuConfigRepository.touch(configId, tx);
 
-      return Result.ok(
-        PairingAssembler.assembleFull(createdPairings, createdItems)
-      );
+      return Result.ok(PairingAssembler.assemble(createdPairings, synced.rows));
     });
   }
 
   static async update(
-    clientId: string,
+    configId: number,
     id: number,
     input: UpdateMenuPairingInput
   ): Promise<Result<MenuPairingDto>> {
-    const batch = await MenuPairingService.updateMany(clientId, {
+    const batch = await MenuPairingService.updateMany(configId, {
       items: [{ id, ...input }],
     });
     return batch.isSuccess ? Result.ok(batch.value[0]) : batch;
   }
 
   static async updateMany(
-    clientId: string,
+    configId: number,
     input: UpdateManyMenuPairingsInput
   ): Promise<Result<MenuPairingDto[]>> {
     return db.transaction(async (tx) => {
+      const ids = input.items.map((item) => item.id);
       const existingById = new Map<number, MenuPairing>();
-      if (input.items.length === 1) {
-        const row = await MenuPairingRepository.getById(
-          clientId,
-          input.items[0].id,
-          tx
-        );
+      if (ids.length === 1) {
+        const row = await MenuPairingRepository.getById(configId, ids[0], tx);
         if (row) existingById.set(row.id, row);
       } else {
-        const rows = await MenuPairingRepository.listByConfig(clientId, tx);
+        const rows = await MenuPairingRepository.list(configId, tx);
         for (const row of rows) existingById.set(row.id, row);
       }
 
-      const validator = new PairingValidator(clientId, tx);
+      for (const id of ids) {
+        if (!existingById.has(id)) {
+          return Result.fail(
+            MenuPairingErrors.PairingNotFound,
+            `pairing ${id} not found for configId=${configId}`
+          );
+        }
+      }
 
-      const existenceCheck = validator.validatePairingsExist(
-        input.items.map((item) => item.id),
+      const pricingCheck = MenuPairingService.validatePricing(
+        input.items,
         existingById
       );
-      if (!existenceCheck.isSuccess) return existenceCheck;
-
-      const pricingCheck = validator.validatePricing(input.items, existingById);
       if (!pricingCheck.isSuccess) return pricingCheck;
 
-      const productsCheck = await PairingItems.validateProductsExist(
-        clientId,
+      const productsCheck = await PairingItems.validateProducts(
+        configId,
         input.items.flatMap((pairing) =>
           pairing.items ? pairing.items.map((item) => item.productId) : []
         ),
@@ -168,81 +387,80 @@ export class MenuPairingService {
       );
       if (!productsCheck.isSuccess) return productsCheck;
 
-      const results: MenuPairingDto[] = [];
-      let anyChanged = false;
-
+      const scalarEntries: UpdateMenuPairingEntry[] = [];
       for (const item of input.items) {
-        const current = existingById.get(item.id)!;
-        const patch: UpdateMenuPairingPatch = {};
-
-        if (item.price !== undefined && item.price !== current.price) {
-          patch.price = item.price;
-        }
-        if (item.discount !== undefined && item.discount !== current.discount) {
-          patch.discount = item.discount;
-        }
-
-        let pairingRow = current;
+        const patch = MenuPairingService.buildScalarPatch(
+          existingById.get(item.id)!,
+          item
+        );
         if (Object.keys(patch).length > 0) {
-          const updated = await MenuPairingRepository.update(
-            clientId,
-            item.id,
-            patch,
-            tx
-          );
-          if (!updated) {
+          scalarEntries.push({ id: item.id, patch });
+        }
+      }
+
+      const updatedById = new Map<number, MenuPairing>();
+      if (scalarEntries.length > 0) {
+        const updatedRows = await MenuPairingRepository.updateMany(
+          configId,
+          scalarEntries,
+          tx
+        );
+        for (const row of updatedRows) updatedById.set(row.id, row);
+        for (const entry of scalarEntries) {
+          if (!updatedById.has(entry.id)) {
             return Result.fail(
               MenuPairingErrors.PairingNotFound,
-              `pairing ${item.id} vanished before update for clientId=${clientId}`
+              `pairing ${entry.id} vanished before update for configId=${configId}`
             );
           }
-          pairingRow = updated;
-          anyChanged = true;
         }
-
-        const itemsRes = await PairingItems.sync(item.id, item.items, tx);
-        if (itemsRes.changed) anyChanged = true;
-
-        results.push(
-          toMenuPairing(pairingRow, itemsRes.rows.map(toMenuPairingItem))
-        );
       }
 
-      if (anyChanged) {
-        await MenuConfigRepository.touch(clientId, tx);
+      const finalPairings = input.items.map(
+        (item) => updatedById.get(item.id) ?? existingById.get(item.id)!
+      );
+
+      const synced = await PairingItems.sync(
+        configId,
+        input.items.map((item) => ({
+          pairingId: item.id,
+          items: item.items,
+        })),
+        { isNew: false },
+        tx
+      );
+
+      if (scalarEntries.length > 0 || synced.changed) {
+        await MenuConfigRepository.touch(configId, tx);
       }
 
-      return Result.ok(results);
+      return Result.ok(PairingAssembler.assemble(finalPairings, synced.rows));
     });
   }
 
-  static async delete(clientId: string, id: number): Promise<Result<void>> {
+  static async delete(configId: number, id: number): Promise<Result<void>> {
     return db.transaction(async (tx) => {
-      const deleted = await MenuPairingRepository.delete(clientId, id, tx);
+      const deleted = await MenuPairingRepository.delete(configId, id, tx);
       if (!deleted) {
         return Result.fail(
           MenuPairingErrors.PairingNotFound,
-          `pairing ${id} not found for clientId=${clientId}`
+          `pairing ${id} not found for configId=${configId}`
         );
       }
-      await MenuConfigRepository.touch(clientId, tx);
+      await MenuConfigRepository.touch(configId, tx);
 
       return Result.ok();
     });
   }
 
   static async deleteMany(
-    clientId: string,
+    configId: number,
     ids: readonly number[]
   ): Promise<Result<{ deleted: number }>> {
     return db.transaction(async (tx) => {
-      const validator = new PairingValidator(clientId, tx);
-      const menuCheck = await validator.validateMenuExists();
-      if (!menuCheck.isSuccess) return menuCheck;
-
-      const deleted = await MenuPairingRepository.deleteMany(clientId, ids, tx);
+      const deleted = await MenuPairingRepository.deleteMany(configId, ids, tx);
       if (deleted > 0) {
-        await MenuConfigRepository.touch(clientId, tx);
+        await MenuConfigRepository.touch(configId, tx);
       }
 
       return Result.ok({ deleted });
@@ -250,21 +468,21 @@ export class MenuPairingService {
   }
 
   static async reorder(
-    clientId: string,
+    configId: number,
     input: ReorderMenuPairingsInput
   ): Promise<Result<void>> {
     return db.transaction(async (tx) => {
-      const validator = new PairingValidator(clientId, tx);
-
-      const menuCheck = await validator.validateMenuExists();
-      if (!menuCheck.isSuccess) return menuCheck;
-
-      const rows = await MenuPairingRepository.listByConfig(clientId, tx);
-      const orderCheck = validator.validateOrderPermutation(
-        input.ids,
-        rows.map((row) => row.id)
-      );
-      if (!orderCheck.isSuccess) return orderCheck;
+      const rows = await MenuPairingRepository.list(configId, tx);
+      const existing = new Set(rows.map((row) => row.id));
+      if (
+        input.ids.length !== existing.size ||
+        !input.ids.every((id) => existing.has(id))
+      ) {
+        return Result.fail(
+          MenuPairingErrors.InvalidIds,
+          `invalid pairing reorder ids for configId=${configId}`
+        );
+      }
 
       const alreadyOrdered = rows.every(
         (row, index) => row.id === input.ids[index] && row.sortOrder === index
@@ -273,176 +491,14 @@ export class MenuPairingService {
         return Result.ok();
       }
 
-      await MenuPairingRepository.reorder(clientId, input.ids, tx);
-      await MenuConfigRepository.touch(clientId, tx);
+      await MenuPairingRepository.reorder(configId, input.ids, tx);
+      await MenuConfigRepository.touch(configId, tx);
 
       return Result.ok();
     });
   }
-}
 
-class PairingItems {
-  static async validateProductsExist(
-    clientId: string,
-    productIds: readonly number[],
-    tx: DbExecutor
-  ): Promise<Result<void>> {
-    const uniqueIds = [...new Set(productIds)];
-    if (uniqueIds.length === 0) return Result.ok();
-
-    const exists = await MenuProductRepository.existByIds(
-      clientId,
-      uniqueIds,
-      tx
-    );
-    if (!exists) {
-      return Result.fail(
-        MenuPairingErrors.ProductNotFound,
-        `pairing product not found for clientId=${clientId}`
-      );
-    }
-
-    return Result.ok();
-  }
-
-  static async insertForPairings(
-    createdPairings: readonly MenuPairing[],
-    inputs: readonly CreateMenuPairingInput[],
-    tx: DbExecutor
-  ): Promise<MenuPairingItem[]> {
-    const values: InsertMenuPairingItemValues[] = [];
-    for (let i = 0; i < createdPairings.length; i++) {
-      const pairingId = createdPairings[i].id;
-      inputs[i].items.forEach((item, sortOrder) => {
-        values.push({
-          pairingId,
-          productId: item.productId,
-          quantity: item.quantity,
-          sortOrder,
-        });
-      });
-    }
-
-    return MenuPairingItemRepository.insertMany(values, tx);
-  }
-
-  static async sync(
-    pairingId: number,
-    nextItems: readonly MenuPairingItemInput[] | undefined,
-    tx: DbExecutor
-  ): Promise<{ rows: MenuPairingItem[]; changed: boolean }> {
-    const current = await MenuPairingItemRepository.listByPairing(
-      pairingId,
-      tx
-    );
-    if (nextItems === undefined) {
-      return { rows: current, changed: false };
-    }
-
-    const currentByProduct = new Map(
-      current.map((row) => [row.productId, row])
-    );
-    const nextProductIds = new Set(nextItems.map((item) => item.productId));
-    const toDeleteProductIds = current
-      .filter((row) => !nextProductIds.has(row.productId))
-      .map((row) => row.productId);
-    const toUpdate: UpdateMenuPairingItemEntry[] = [];
-    const toInsert: InsertMenuPairingItemValues[] = [];
-
-    nextItems.forEach((item, sortOrder) => {
-      const prev = currentByProduct.get(item.productId);
-      if (prev) {
-        const patch: UpdateMenuPairingItemPatch = {};
-        if (item.quantity !== prev.quantity) patch.quantity = item.quantity;
-        if (sortOrder !== prev.sortOrder) patch.sortOrder = sortOrder;
-        if (Object.keys(patch).length > 0) {
-          toUpdate.push({ productId: item.productId, patch });
-        }
-      } else {
-        toInsert.push({
-          pairingId,
-          productId: item.productId,
-          quantity: item.quantity,
-          sortOrder,
-        });
-      }
-    });
-
-    if (
-      toDeleteProductIds.length === 0 &&
-      toUpdate.length === 0 &&
-      toInsert.length === 0
-    ) {
-      return { rows: current, changed: false };
-    }
-
-    if (toDeleteProductIds.length > 0) {
-      await MenuPairingItemRepository.deleteMany(
-        pairingId,
-        toDeleteProductIds,
-        tx
-      );
-    }
-    if (toUpdate.length > 0) {
-      await MenuPairingItemRepository.updateMany(pairingId, toUpdate, tx);
-    }
-    if (toInsert.length > 0) {
-      await MenuPairingItemRepository.insertMany(toInsert, tx);
-    }
-
-    const rows = await MenuPairingItemRepository.listByPairing(pairingId, tx);
-    return { rows, changed: true };
-  }
-
-  static groupByPairing(
-    rows: readonly MenuPairingItem[]
-  ): Map<number, MenuPairingItemDto[]> {
-    const map = new Map<number, MenuPairingItemDto[]>();
-    for (const row of rows) {
-      const list = map.get(row.pairingId) ?? [];
-      list.push(toMenuPairingItem(row));
-      map.set(row.pairingId, list);
-    }
-    return map;
-  }
-}
-
-class PairingValidator {
-  private readonly clientId: string;
-  private readonly tx: DbExecutor;
-
-  constructor(clientId: string, tx: DbExecutor) {
-    this.clientId = clientId;
-    this.tx = tx;
-  }
-
-  async validateMenuExists(): Promise<Result<void>> {
-    const hasConfig = await MenuConfigRepository.exists(this.clientId, this.tx);
-    if (!hasConfig) {
-      return Result.fail(
-        MenuPairingErrors.MenuNotFound,
-        `menu config not found for clientId=${this.clientId}`
-      );
-    }
-    return Result.ok();
-  }
-
-  validatePairingsExist(
-    ids: readonly number[],
-    existingById: ReadonlyMap<number, MenuPairing>
-  ): Result<void> {
-    for (const id of ids) {
-      if (!existingById.has(id)) {
-        return Result.fail(
-          MenuPairingErrors.PairingNotFound,
-          `pairing ${id} not found for clientId=${this.clientId}`
-        );
-      }
-    }
-    return Result.ok();
-  }
-
-  validatePricing(
+  private static validatePricing(
     items: readonly UpdateMenuPairingItemInput[],
     existingById: ReadonlyMap<number, MenuPairing>
   ): Result<void> {
@@ -460,49 +516,29 @@ class PairingValidator {
     return Result.ok();
   }
 
-  validateOrderPermutation(
-    submittedIds: readonly number[],
-    existingIds: readonly number[]
-  ): Result<void> {
-    if (submittedIds.length !== existingIds.length) {
-      return Result.fail(
-        MenuPairingErrors.InvalidIds,
-        `invalid pairing reorder ids for clientId=${this.clientId}`
-      );
+  private static buildScalarPatch(
+    current: MenuPairing,
+    item: UpdateMenuPairingItemInput
+  ): UpdateMenuPairingPatch {
+    const patch: UpdateMenuPairingPatch = {};
+    if (item.nameEn !== undefined && item.nameEn !== current.nameEn) {
+      patch.nameEn = item.nameEn;
     }
-
-    const existing = new Set(existingIds);
-    const seen = new Set<number>();
-    for (const id of submittedIds) {
-      if (!existing.has(id) || seen.has(id)) {
-        return Result.fail(
-          MenuPairingErrors.InvalidIds,
-          `invalid pairing reorder ids for clientId=${this.clientId}`
-        );
-      }
-      seen.add(id);
+    if (item.nameAr !== undefined && item.nameAr !== current.nameAr) {
+      patch.nameAr = item.nameAr;
     }
-
-    return Result.ok();
-  }
-}
-
-class PairingAssembler {
-  static assembleFull(
-    pairings: readonly MenuPairing[],
-    items: readonly MenuPairingItem[]
-  ): MenuPairingDto[] {
-    const itemsByPairing = PairingItems.groupByPairing(items);
-    return pairings.map((pairing) =>
-      toMenuPairing(pairing, itemsByPairing.get(pairing.id) ?? [])
-    );
-  }
-
-  static async loadFullPairing(
-    pairing: MenuPairing,
-    tx: DbExecutor = db
-  ): Promise<MenuPairingDto> {
-    const items = await MenuPairingItemRepository.listByPairing(pairing.id, tx);
-    return toMenuPairing(pairing, items.map(toMenuPairingItem));
+    if (item.price !== undefined && item.price !== current.price) {
+      patch.price = item.price;
+    }
+    if (item.discount !== undefined && item.discount !== current.discount) {
+      patch.discount = item.discount;
+    }
+    if (
+      item.isAvailable !== undefined &&
+      item.isAvailable !== current.isAvailable
+    ) {
+      patch.isAvailable = item.isAvailable;
+    }
+    return patch;
   }
 }

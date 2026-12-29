@@ -791,3 +791,32 @@ Manages each menu's optional 1:1 promotional popup (`menu_popups`) and its Cloud
     - `DELETE /api/:clientPath/admin/menu/popup` → `204`
     - `POST /api/:clientPath/admin/menu/popup/image` → `200 MenuPopupDto`
     - `DELETE /api/:clientPath/admin/menu/popup/image` → `204`.
+
+### D.7.8 — Menu Pairings (`dtos/write/pairings.ts`, `errors/pairings.ts`, `services/pairings.ts`, `controllers/pairings.ts`)
+
+Manages multi-product bundles/combos across two tables (`menu_pairings` + `menu_pairing_items`) with computed `final = price - discount`, localized names, availability, and ordered product quantities (total bundle quantity `>= 2`, unique `productId` per pairing, cascade cleanup via `fk_menu_pairing_items_pairing` and `fk_menu_pairing_items_product`).
+
+- **DTOs & Errors (`dtos/read/pairings.ts`, `dtos/write/pairings.ts`, `errors/pairings.ts`):**
+  - Read: `MenuPairingDto` (`{ id, name: { en, ar }, items: MenuPairingItemDto[], price, discount, final, isAvailable, sortOrder }`), where `MenuPairingItemDto` is `{ id, productId, quantity, sortOrder }`.
+  - Write (`dtos/write/pairings.ts` — all `.strict()`, internal item/update-item schemas unexported, all input types exported at file bottom):
+    - `createMenuPairingInputSchema`: `nameEn` & `nameAr` (`1..120`), `price` (`nonNegativeInt()`), `discount` (`z.int().min(0).max(PG_INT_MAX)`, default `0`, `<= price`), `isAvailable` (boolean, default `true`), `items` (`1..100` unique `productId`s, each `quantity >= 1`, default `1`, total quantity `>= 2`).
+    - `createManyMenuPairingsInputSchema`, `updateMenuPairingInputSchema` (at least one field; cross-field `discount <= price` check), `updateManyMenuPairingsInputSchema` (`1..100` unique `id`s), `reorderMenuPairingsInputSchema` (`{ ids }`), plus shared `idParamSchema` and `deleteIdsInputSchema`.
+  - `MenuPairingErrors`: `PAIRING_NOT_FOUND` (404), `PRODUCT_NOT_FOUND` (404), `DISCOUNT_EXCEEDS_PRICE` (400), `INVALID_IDS` (400). (`MENU_NOT_FOUND` is owned by `MenuConfigController.requireMenuConfig`.)
+  - `MenuPairingFieldErrors` + `MENU_PAIRING_FIELD_ERROR_MAP`: `NAME_EN_*`, `NAME_AR_*`, `PRICE_REQUIRED`, `PRICE_INVALID`, `DISCOUNT_INVALID`, `IS_AVAILABLE_INVALID`, `ITEMS_INVALID`, `NO_IDS_PROVIDED`, `TOO_MANY_IDS`, `INVALID_INPUT` (plus `DISCOUNT_EXCEEDS_PRICE` and `INVALID_IDS`).
+- **Service (`services/pairings.ts` — `MenuPairingService` + `PairingAssembler` + `PairingItems`):**
+  - **`PairingAssembler`** (pure in-memory, zero DB queries): overloaded `groupByPairing(rows)` / `groupByPairing(rows, mapRow)` + `assemble(pairings, items)`.
+  - **`PairingItems`**: `validateProducts` (single `MenuProductRepository.exists` check for tenant scope → `404 PRODUCT_NOT_FOUND`) + modular batch `sync(configId, entries, { isNew }, tx)` backed by `private static` helpers (`loadCurrent`, `collectDeletes`, `collectUpdates`, `collectInserts`, `buildPatch`, `applyDeletes`, `applyUpdates`) — zero SELECTs on `isNew: true`, single tenant load on bulk updates, zero N+1s while keeping `MenuPairingItemRepository` strictly pairing-scoped.
+  - **`MenuPairingService`** (`list`, `getById`, `create`, `createMany`, `update`, `updateMany`, `delete`, `deleteMany`, `reorder`, plus `private static` `validatePricing` and `buildScalarPatch`):
+    - `create`/`update` delegate to `createMany`/`updateMany`; `updateMany` checks cross-field `nextDiscount <= nextPrice` against existing rows (`400 DISCOUNT_EXCEEDS_PRICE`), diffs scalar patches + child items, and skips `MenuConfigRepository.touch` on no-ops.
+    - `deleteMany` returns `{ deleted: number }` (idempotent, skips `touch` when `deleted === 0`); `reorder` verifies exact tenant pairing ID permutation (`400 INVALID_IDS`) and skips writes/`touch` when already ordered.
+- **Controller (`controllers/pairings.ts` — `MenuPairingController`):**
+  - All 9 endpoints run `AuthController.requireAuth`, `AuthController.requirePermission(USER_PERMISSIONS.menu)`, and `MenuConfigController.requireMenuConfig`, passing `c.get("menuConfig").id` (static routes `/bulk`, `/delete`, `/reorder` registered before `/:id`):
+    - `GET /api/:clientPath/admin/menu/pairings` → `200 MenuPairingDto[]`
+    - `GET /api/:clientPath/admin/menu/pairings/:id` → `200 MenuPairingDto`
+    - `POST /api/:clientPath/admin/menu/pairings` → `200 MenuPairingDto`
+    - `POST /api/:clientPath/admin/menu/pairings/bulk` → `200 MenuPairingDto[]`
+    - `PATCH /api/:clientPath/admin/menu/pairings/bulk` → `200 MenuPairingDto[]`
+    - `POST /api/:clientPath/admin/menu/pairings/delete` → `200 { deleted: number }`
+    - `POST /api/:clientPath/admin/menu/pairings/reorder` → `204`
+    - `PATCH /api/:clientPath/admin/menu/pairings/:id` → `200 MenuPairingDto`
+    - `DELETE /api/:clientPath/admin/menu/pairings/:id` → `204`.
