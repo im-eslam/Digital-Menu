@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Outcome } from "../common/returns.ts";
 import { db } from "../lib/db.ts";
+import { deletePrefix } from "../lib/r2.ts";
 import { CLIENT_LIMITS, type Client } from "../models/clients.ts";
 import {
   ClientRepository,
@@ -294,7 +295,18 @@ async function remove(rawId: string): Promise<Outcome<void, FailureReason>> {
     return Outcome.fail("client_not_found", `No client "${rawId}"`);
   }
 
-  console.log(`Deleted "${rawId}" and all of its data`);
+  let deletedObjects = 0;
+  try {
+    deletedObjects = await deletePrefix(`${rawId}/`);
+  } catch (error) {
+    console.warn(
+      `Warning: failed to delete R2 objects under "${rawId}/": ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+
+  console.log(
+    `Deleted "${rawId}" and all of its data (${deletedObjects} R2 object${deletedObjects === 1 ? "" : "s"} removed)`
+  );
   return Outcome.ok();
 }
 

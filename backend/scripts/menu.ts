@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Outcome } from "../common/returns.ts";
 import { db } from "../lib/db.ts";
+import { deletePrefix } from "../lib/r2.ts";
 import type { Client } from "../models/clients.ts";
 import { MENU_CONFIG_LIMITS, type MenuConfig } from "../models/menu-config.ts";
 import { ClientRepository } from "../repositories/clients.ts";
@@ -192,8 +193,18 @@ async function remove(clientId: string): Promise<Outcome<void, FailureReason>> {
   const current = configResult.value;
 
   await MenuConfigRepository.delete(current.id);
+
+  let deletedObjects = 0;
+  try {
+    deletedObjects = await deletePrefix(`${clientId}/`);
+  } catch (error) {
+    console.warn(
+      `Warning: failed to delete R2 objects under "${clientId}/": ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+
   console.log(
-    `Deleted menu for "${clientId}" (id: ${current.id}) and all of its menu data`
+    `Deleted menu for "${clientId}" (id: ${current.id}) and all of its menu data (${deletedObjects} R2 object${deletedObjects === 1 ? "" : "s"} removed)`
   );
   return Outcome.ok();
 }

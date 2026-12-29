@@ -185,7 +185,7 @@ Builds the Hono app and wires every cross-cutting concern around the feature con
 
 ### `server.ts` — process entry point
 
-Starts the Node server via `@hono/node-server`'s `serve({ fetch: app.fetch, port: env.port }, ...)`, logging the bound port on startup. Graceful shutdown is wired to both `SIGINT` and `SIGTERM`, calling `server.close(...)` and exiting `1` if the close itself errors, `0` otherwise.
+Starts the Node server via `@hono/node-server`'s `serve({ fetch: app.fetch, port: env.port }, ...)`, logging the bound port on startup. Graceful shutdown is wired to both `SIGINT` and `SIGTERM` (guarded against duplicate signals), calling `server.close(...)`, draining the PostgreSQL pool via `db.$client.end()`, and exiting `1` if either close errors or `0` otherwise.
 
 No forced-timeout fallback today — if `server.close`'s callback never fires (e.g. a connection that never drains), shutdown waits indefinitely. Not a defect, just an open-ended wait worth knowing about; a `setTimeout(() => process.exit(1), N)` alongside `server.close()` would cap it if that ever becomes a problem in practice.
 
@@ -519,7 +519,7 @@ Pure operator CLI (`npm run script:clients -- <command>`) — intentionally no H
 - **`create <id> <path> <name>`** — validates all 3 inputs via `Validate` (Zod schemas derived directly from `CLIENT_LIMITS`, trimming `name`), verifies uniqueness via `assertIdAvailable` / `assertPathAvailable`, and inserts an active client.
 - **`edit <id> [--name] [--id] [--path]`** — `main()` requires at least one option (exit `201` otherwise); `edit()` validates supplied fields, loads the client via `assertClient`, checks uniqueness only when `newId` or `newPath` actually changes, and updates via `ClientRepository.update` (renaming `id` cascades cleanly through `users`, `reviews`, and `menu_config`).
 - **`enable <id>` / `disable <id>`** — single atomic `ClientRepository.update(id, { isActive: true | false })`, returning `client_not_found` (`206`) if no row matched.
-- **`delete <id> --yes`** — `main()` enforces `--yes` (exit `202` if omitted); `remove()` runs a single atomic `ClientRepository.delete(id)` (cascades all tenant data while leaving the master user untouched), returning `client_not_found` (`206`) if no row matched.
+- **`delete <id> --yes`** — `main()` enforces `--yes` (exit `202` if omitted); `remove()` runs a single atomic `ClientRepository.delete(id)` (cascades all tenant data while leaving the master user untouched), returning `client_not_found` (`206`) if no row matched, then performs best-effort `deletePrefix("${id}/")` to clean up the client's R2 images (warning on R2 failure without masking the DB deletion).
 
 ### Exit codes
 
@@ -657,7 +657,7 @@ Unlike the smaller single-table features (`auth`, `users`, `reviews`), `menu` sp
   - **`GET /api/:clientPath/admin/menu/config`** runs `requireMenuConfig` and maps `c.get("menuConfig")` via `toMenuConfig` → `200 MenuConfigDto` (`{ id, currency, updatedAt }`, never exposing `clientId`).
 - **Write-side Operational CLI (`scripts/menu.ts` — `npm run script:menu -- <command>`):**
   - Follows the D.1 standard (`FailureReason`, direct `Outcome` passthroughs, exhaustive `switch`, concise `stderr`, `--yes` guard in `main()`, `.finally(() => db.$client.end())`), structured as the home for menu-level dev-admin command groups (starting with menu config management):
-  - **Commands:** `help`, `list`, `create <client-id> <currency>`, `edit <client-id> --currency <currency>`, `delete <client-id> --yes` (cascades all 10 child menu tables while preserving the `clients` row).
+  - **Commands:** `help`, `list`, `create <client-id> <currency>`, `edit <client-id> --currency <currency>`, `delete <client-id> --yes` (cascades all 10 child menu tables while preserving the `clients` row, then performs best-effort `deletePrefix("${clientId}/")` to remove R2 menu images).
   - **Validation:** `Validate.currency` trims, uppercases, and enforces `MENU_CONFIG_LIMITS.currency` (`3`-letter uppercase ISO 4217 `/^[A-Z]+$/`).
   - **Exit codes:** `0` (ok), `101–104` (CLI parse errors), `201` (`edit_without_options`), `202` (`delete_without_confirmation`), `203` (`invalid_currency`), `204` (`client_not_found`), `205` (`menu_not_found`), `206` (`menu_already_exists`), `255` (unexpected error).
 
