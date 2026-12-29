@@ -96,7 +96,7 @@ export class ReviewsController {
       "/:clientPath/admin/reviews/delete",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.reviews),
-      ReviewsController.deleteByIds
+      ReviewsController.deleteMany
     );
 
     /**
@@ -195,7 +195,7 @@ export class ReviewsController {
     return handleResult(c, result);
   }
 
-  static async deleteByIds(c: AdminReviewContext): Promise<Response> {
+  static async deleteMany(c: AdminReviewContext): Promise<Response> {
     const body = await readJsonBody(c, ReviewFieldErrors.InvalidInput);
     if (!body.isSuccess) {
       return handleResult(c, body);
@@ -211,7 +211,7 @@ export class ReviewsController {
       return handleResult(c, parsed);
     }
 
-    const result = await ReviewsService.deleteByIds(
+    const result = await ReviewsService.deleteMany(
       c.get("clientId"),
       parsed.value.ids
     );

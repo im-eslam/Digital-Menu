@@ -472,5 +472,5 @@ Handles public customer feedback submission (with rate limiting and spam honeypo
   - **`GET /api/:clientPath/admin/reviews`** (compressed in `app.ts`) → `ReviewsService.list(clientId, query)` → `ReviewRepository.listPage` (escaped `ILIKE` search across `name`, `contact`, `message`, `to_char(created_at, 'YYYY-MM-DD')` plus indexed `from`/`to` range bounds) → `200 ReviewPageDto`.
   - **`GET /api/:clientPath/admin/reviews/:id`** → `ReviewsService.getById(clientId, id)` → `200 ReviewDto` or `404 REVIEW_NOT_FOUND`.
   - **`DELETE /api/:clientPath/admin/reviews/:id`** → `ReviewsService.delete(clientId, id)` → `204` or `404 REVIEW_NOT_FOUND`.
-  - **`POST /api/:clientPath/admin/reviews/delete`** → `ReviewsService.deleteByIds(clientId, ids)` → `200 { deleted: number }` (bulk delete, `1–100` IDs, tenant-safe).
+  - **`POST /api/:clientPath/admin/reviews/delete`** → `ReviewsService.deleteMany(clientId, ids)` → `200 { deleted: number }` (bulk delete, `1–100` IDs, tenant-safe).
   - **`POST /api/:clientPath/admin/reviews/delete-all`** → `ReviewsService.deleteAll(clientId)` → `200 { deleted: number }`.

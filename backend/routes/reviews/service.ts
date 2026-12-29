@@ -81,7 +81,7 @@ export class ReviewsService {
     return Result.ok();
   }
 
-  static async deleteByIds(
+  static async deleteMany(
     clientId: string,
     ids: readonly number[]
   ): Promise<Result<{ deleted: number }>> {
