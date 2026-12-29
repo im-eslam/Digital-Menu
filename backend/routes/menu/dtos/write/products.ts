@@ -24,8 +24,6 @@ const menuProductPriceNameSchema = nullableSafeString(
   MENU_PRODUCT_PRICE_LIMITS.name.max
 );
 
-// ─── Prices ──────────────────────────────────────────────────────────────────
-
 function hasValidPriceLabeling(
   prices: readonly { nameEn: string | null; nameAr: string | null }[]
 ): boolean {
@@ -107,8 +105,6 @@ const syncPricesListSchema = z
     )
   );
 
-// ─── Add-ons & Related ───────────────────────────────────────────────────────
-
 const menuProductAddonInputSchema = z
   .object({
     addonId: positiveInt(),
@@ -125,8 +121,6 @@ const productRelatedListSchema = z
   .array(positiveInt())
   .max(MAX_BULK_ITEMS)
   .refine(hasUniqueIds);
-
-// ─── Product Endpoints ───────────────────────────────────────────────────────
 
 const categoryIdQuerySchema = z.union([
   z.literal("null").transform(() => null),
@@ -230,13 +224,6 @@ export const reorderMenuProductsInputSchema = z
   .strict();
 
 export type ListMenuProductsQuery = z.infer<typeof listMenuProductsQuerySchema>;
-export type CreateMenuProductPriceInput = z.infer<
-  typeof createMenuProductPriceInputSchema
->;
-export type SyncMenuProductPriceInput = z.infer<
-  typeof syncMenuProductPriceInputSchema
->;
-export type MenuProductAddonInput = z.infer<typeof menuProductAddonInputSchema>;
 export type CreateMenuProductInput = z.infer<
   typeof createMenuProductInputSchema
 >;
@@ -255,3 +242,12 @@ export type UpdateManyMenuProductsInput = z.infer<
 export type ReorderMenuProductsInput = z.infer<
   typeof reorderMenuProductsInputSchema
 >;
+
+export type CreateMenuProductPriceInput = z.infer<
+  typeof createMenuProductPriceInputSchema
+>;
+export type SyncMenuProductPriceInput = z.infer<
+  typeof syncMenuProductPriceInputSchema
+>;
+
+export type MenuProductAddonInput = z.infer<typeof menuProductAddonInputSchema>;
