@@ -24,8 +24,6 @@ export {
   type ImageUploadInput,
 } from "./write/_helpers.ts";
 
-export * from "./write/config.ts";
-
 export * from "./write/categories.ts";
 export * from "./write/addons.ts";
 

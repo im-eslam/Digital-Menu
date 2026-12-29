@@ -491,3 +491,14 @@ Unlike the smaller single-table features (`auth`, `users`, `reviews`), `menu` sp
 - **Service (`services/menu.ts` — `MenuService.get(clientPath)`):** resolves active client (`404` / `403`), resolves `MenuConfigRepository.getByClient(client.id)` first (`404 MENU_NOT_FOUND` before issuing child queries), then fetches all 10 child tables in one parallel `Promise.all` keyed by integer `config.id` and returns `toMenu(...)`.
 - **Controller (`controllers/menu.ts` — `MenuReadController`):**
   - **`GET /api/:clientPath/menu`** (compressed in `app.ts`) — wraps `MenuReadController.get` in Hono `etag({ weak: true, retainedHeaders })` retaining `RETAINED_304_HEADERS` plus CORS headers (`access-control-allow-origin`, `access-control-allow-credentials`, `access-control-expose-headers`) and sets `Cache-Control: no-cache` on `200` responses so browsers revalidate conditional `If-None-Match` requests cleanly (`200`, `304`, `403`, `404`).
+
+### D.7.2 — Menu Config (`errors/config.ts`, `services/config.ts`, `controllers/config.ts` + `scripts/menu.ts`)
+Menu provisioning, currency changes, and destructive whole-menu wipes are platform/dev-admin operations, so writes live exclusively in the operational CLI (`scripts/menu.ts`) while the admin HTTP API exposes a single read-only endpoint (no `dtos/write/config.ts`, no `POST`/`PATCH` routes):
+- **Read-only Admin API (`GET /api/:clientPath/admin/menu/config`):**
+  - Protected by `AuthController.requireAuth` + `AuthController.requirePermission(USER_PERMISSIONS.menu)` (lets the admin UI — including `master` setting up an inactive client — read `currency` and `updatedAt` without risking tenant staff flipping currency).
+  - `MenuConfigService.get(clientId)` resolves `MenuConfigRepository.getByClient(clientId)` → `200 MenuConfigDto` (`{ id, currency, updatedAt }`) or `404 MENU_NOT_FOUND` (`MenuConfigErrors`).
+- **Operational CLI (`scripts/menu.ts` — `npm run script:menu -- <command>`):**
+  - Follows the D.1 standard (`FailureReason`, direct `Outcome` passthroughs, exhaustive `switch`, concise `stderr`, `--yes` guard in `main()`, `.finally(() => db.$client.end())`), designed as the home for menu-level dev-admin command groups (starting with menu config management):
+  - **Commands:** `help`, `list`, `create <client-id> <currency>`, `edit <client-id> --currency <currency>`, `delete <client-id> --yes` (cascades all 10 child menu tables while preserving the `clients` row).
+  - **Validation:** `Validate.currency` trims, uppercases, and enforces `MENU_CONFIG_LIMITS.currency` (`3`-letter uppercase ISO 4217 `/^[A-Z]+$/`).
+  - **Exit codes:** `0` (ok), `101–104` (CLI parse errors), `201` (`edit_without_options`), `202` (`delete_without_confirmation`), `203` (`invalid_currency`), `204` (`client_not_found`), `205` (`menu_not_found`), `206` (`menu_already_exists`), `255` (unexpected error).
