@@ -2,7 +2,6 @@ import type { AppError } from "../../../common/returns.ts";
 import type { FieldErrorMap } from "../../../common/validation.ts";
 
 export const MenuCategoryErrors = {
-  MenuNotFound: { type: "NotFound", code: "MENU_NOT_FOUND" },
   CategoryNotFound: { type: "NotFound", code: "CATEGORY_NOT_FOUND" },
 
   CategoryNameTaken: { type: "Conflict", code: "CATEGORY_NAME_TAKEN" },

@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { handleResult, readJsonBody } from "../../../common/http.ts";
 import { parseInput } from "../../../common/validation.ts";
 import { USER_PERMISSIONS } from "../../../models/users.ts";
-import { AuthController, type AuthContextEnv } from "../../auth/controller.ts";
+import { AuthController } from "../../auth/controller.ts";
 import {
   createManyMenuCategoriesInputSchema,
   createMenuCategoryInputSchema,
@@ -16,16 +16,17 @@ import {
   MenuCategoryFieldErrors,
 } from "../errors/categories.ts";
 import { MenuCategoryService } from "../services/categories.ts";
+import { MenuConfigController, type MenuConfigContextEnv } from "./config.ts";
 
-type AdminMenuCategoryContext = Context<AuthContextEnv, "/:clientPath/*">;
+type AdminMenuCategoryContext = Context<MenuConfigContextEnv>;
 type AdminMenuCategoryItemContext = Context<
-  AuthContextEnv,
+  MenuConfigContextEnv,
   "/:clientPath/admin/menu/categories/:id"
 >;
 
 export class MenuCategoryController {
-  static routes(): Hono<AuthContextEnv> {
-    const router = new Hono<AuthContextEnv>();
+  static routes(): Hono<MenuConfigContextEnv> {
+    const router = new Hono<MenuConfigContextEnv>();
 
     /**
      * @name GET /api/:clientPath/admin/menu/categories
@@ -38,6 +39,7 @@ export class MenuCategoryController {
       "/:clientPath/admin/menu/categories",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuCategoryController.list
     );
 
@@ -47,12 +49,13 @@ export class MenuCategoryController {
      * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "CATEGORY_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "CATEGORY_NOT_FOUND" }
      */
     router.get(
       "/:clientPath/admin/menu/categories/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuCategoryController.getById
     );
 
@@ -69,6 +72,7 @@ export class MenuCategoryController {
       "/:clientPath/admin/menu/categories",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuCategoryController.create
     );
 
@@ -85,6 +89,7 @@ export class MenuCategoryController {
       "/:clientPath/admin/menu/categories/bulk",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuCategoryController.createMany
     );
 
@@ -94,19 +99,20 @@ export class MenuCategoryController {
      * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "CATEGORY_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "CATEGORY_NOT_FOUND" }
      * @returns {Response} 409 - { errorCode: "CATEGORY_NAME_TAKEN" }
      */
     router.patch(
       "/:clientPath/admin/menu/categories/bulk",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuCategoryController.updateMany
     );
 
     /**
      * @name POST /api/:clientPath/admin/menu/categories/delete
-     * @returns {Response} 200 - DeletedCountDto
+     * @returns {Response} 200 - { deleted: number }
      * @returns {Response} 400 - { errorCode: "NO_IDS_PROVIDED" | "TOO_MANY_IDS" | "INVALID_IDS" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
@@ -116,6 +122,7 @@ export class MenuCategoryController {
       "/:clientPath/admin/menu/categories/delete",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuCategoryController.deleteMany
     );
 
@@ -131,6 +138,7 @@ export class MenuCategoryController {
       "/:clientPath/admin/menu/categories/reorder",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuCategoryController.reorder
     );
 
@@ -140,13 +148,14 @@ export class MenuCategoryController {
      * @returns {Response} 400 - { errorCode: "NAME_EN_REQUIRED" | "NAME_EN_TOO_SHORT" | "NAME_EN_TOO_LONG" | "NAME_AR_REQUIRED" | "NAME_AR_TOO_SHORT" | "NAME_AR_TOO_LONG" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "CATEGORY_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "CATEGORY_NOT_FOUND" }
      * @returns {Response} 409 - { errorCode: "CATEGORY_NAME_TAKEN" }
      */
     router.patch(
       "/:clientPath/admin/menu/categories/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuCategoryController.update
     );
 
@@ -156,12 +165,13 @@ export class MenuCategoryController {
      * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "CATEGORY_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "CATEGORY_NOT_FOUND" }
      */
     router.delete(
       "/:clientPath/admin/menu/categories/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuCategoryController.delete
     );
 
@@ -169,7 +179,7 @@ export class MenuCategoryController {
   }
 
   static async list(c: AdminMenuCategoryContext): Promise<Response> {
-    const result = await MenuCategoryService.list(c.get("clientId"));
+    const result = await MenuCategoryService.list(c.get("menuConfig").id);
     return handleResult(c, result);
   }
 
@@ -185,7 +195,7 @@ export class MenuCategoryController {
     }
 
     const result = await MenuCategoryService.getById(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedId.value.id
     );
     return handleResult(c, result);
@@ -208,7 +218,7 @@ export class MenuCategoryController {
     }
 
     const result = await MenuCategoryService.create(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -231,7 +241,7 @@ export class MenuCategoryController {
     }
 
     const result = await MenuCategoryService.createMany(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -264,7 +274,7 @@ export class MenuCategoryController {
     }
 
     const result = await MenuCategoryService.update(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedId.value.id,
       parsedBody.value
     );
@@ -288,7 +298,7 @@ export class MenuCategoryController {
     }
 
     const result = await MenuCategoryService.updateMany(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -306,7 +316,7 @@ export class MenuCategoryController {
     }
 
     const result = await MenuCategoryService.delete(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedId.value.id
     );
     return handleResult(c, result);
@@ -329,7 +339,7 @@ export class MenuCategoryController {
     }
 
     const result = await MenuCategoryService.deleteMany(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -352,7 +362,7 @@ export class MenuCategoryController {
     }
 
     const result = await MenuCategoryService.reorder(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);

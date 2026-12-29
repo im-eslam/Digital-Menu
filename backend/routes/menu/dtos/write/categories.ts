@@ -8,7 +8,17 @@ import {
   uniquePositiveIds,
 } from "./_helpers.ts";
 
-export const menuCategoryNameSchema = safeString(MENU_CATEGORY_LIMITS.name);
+const menuCategoryNameSchema = safeString(MENU_CATEGORY_LIMITS.name);
+
+const updateMenuCategoryFields = {
+  nameEn: menuCategoryNameSchema.optional(),
+  nameAr: menuCategoryNameSchema.optional(),
+};
+
+const hasCategoryUpdateFields = (input: {
+  nameEn?: string;
+  nameAr?: string;
+}): boolean => input.nameEn !== undefined || input.nameAr !== undefined;
 
 export const createMenuCategoryInputSchema = z
   .object({
@@ -24,21 +34,17 @@ export const createManyMenuCategoriesInputSchema = z
   .strict();
 
 export const updateMenuCategoryInputSchema = z
-  .object({
-    nameEn: menuCategoryNameSchema.optional(),
-    nameAr: menuCategoryNameSchema.optional(),
-  })
+  .object(updateMenuCategoryFields)
   .strict()
-  .refine((input) => input.nameEn !== undefined || input.nameAr !== undefined);
+  .refine(hasCategoryUpdateFields);
 
 const updateMenuCategoryItemSchema = z
   .object({
     id: positiveInt(),
-    nameEn: menuCategoryNameSchema.optional(),
-    nameAr: menuCategoryNameSchema.optional(),
+    ...updateMenuCategoryFields,
   })
   .strict()
-  .refine((input) => input.nameEn !== undefined || input.nameAr !== undefined);
+  .refine(hasCategoryUpdateFields);
 
 export const updateManyMenuCategoriesInputSchema = z
   .object({

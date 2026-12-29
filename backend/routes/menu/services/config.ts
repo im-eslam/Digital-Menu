@@ -1,10 +1,10 @@
 import { Result } from "../../../common/returns.ts";
+import type { MenuConfig } from "../../../models/menu-config.ts";
 import { MenuConfigRepository } from "../../../repositories/menu-config.ts";
-import { toMenuConfig, type MenuConfigDto } from "../dtos/read/config.ts";
 import { MenuConfigErrors } from "../errors/config.ts";
 
 export class MenuConfigService {
-  static async get(clientId: string): Promise<Result<MenuConfigDto>> {
+  static async getByClient(clientId: string): Promise<Result<MenuConfig>> {
     const config = await MenuConfigRepository.getByClient(clientId);
     if (!config) {
       return Result.fail(
@@ -13,6 +13,6 @@ export class MenuConfigService {
       );
     }
 
-    return Result.ok(toMenuConfig(config));
+    return Result.ok(config);
   }
 }
