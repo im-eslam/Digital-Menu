@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { handleResult, readJsonBody } from "../../../common/http.ts";
 import { parseInput } from "../../../common/validation.ts";
 import { USER_PERMISSIONS } from "../../../models/users.ts";
-import { AuthController, type AuthContextEnv } from "../../auth/controller.ts";
+import { AuthController } from "../../auth/controller.ts";
 import {
   addManyMenuSignaturesInputSchema,
   addMenuSignatureInputSchema,
@@ -15,16 +15,17 @@ import {
   MenuSignatureFieldErrors,
 } from "../errors/signatures.ts";
 import { MenuSignatureService } from "../services/signatures.ts";
+import { MenuConfigController, type MenuConfigContextEnv } from "./config.ts";
 
-type AdminMenuSignatureContext = Context<AuthContextEnv, "/:clientPath/*">;
+type AdminMenuSignatureContext = Context<MenuConfigContextEnv>;
 type AdminMenuSignatureItemContext = Context<
-  AuthContextEnv,
+  MenuConfigContextEnv,
   "/:clientPath/admin/menu/signatures/:productId"
 >;
 
 export class MenuSignatureController {
-  static routes(): Hono<AuthContextEnv> {
-    const router = new Hono<AuthContextEnv>();
+  static routes(): Hono<MenuConfigContextEnv> {
+    const router = new Hono<MenuConfigContextEnv>();
 
     /**
      * @name GET /api/:clientPath/admin/menu/signatures
@@ -37,6 +38,7 @@ export class MenuSignatureController {
       "/:clientPath/admin/menu/signatures",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuSignatureController.list
     );
 
@@ -53,6 +55,7 @@ export class MenuSignatureController {
       "/:clientPath/admin/menu/signatures",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuSignatureController.create
     );
 
@@ -69,6 +72,7 @@ export class MenuSignatureController {
       "/:clientPath/admin/menu/signatures/bulk",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuSignatureController.createMany
     );
 
@@ -84,6 +88,7 @@ export class MenuSignatureController {
       "/:clientPath/admin/menu/signatures/delete",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuSignatureController.deleteMany
     );
 
@@ -99,6 +104,7 @@ export class MenuSignatureController {
       "/:clientPath/admin/menu/signatures/reorder",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuSignatureController.reorder
     );
 
@@ -108,12 +114,13 @@ export class MenuSignatureController {
      * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "SIGNATURE_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "SIGNATURE_NOT_FOUND" }
      */
     router.delete(
       "/:clientPath/admin/menu/signatures/:productId",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuSignatureController.delete
     );
 
@@ -121,7 +128,7 @@ export class MenuSignatureController {
   }
 
   static async list(c: AdminMenuSignatureContext): Promise<Response> {
-    const result = await MenuSignatureService.list(c.get("clientId"));
+    const result = await MenuSignatureService.list(c.get("menuConfig").id);
     return handleResult(c, result);
   }
 
@@ -142,7 +149,7 @@ export class MenuSignatureController {
     }
 
     const result = await MenuSignatureService.create(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -165,7 +172,7 @@ export class MenuSignatureController {
     }
 
     const result = await MenuSignatureService.createMany(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -183,7 +190,7 @@ export class MenuSignatureController {
     }
 
     const result = await MenuSignatureService.delete(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedId.value.productId
     );
     return handleResult(c, result);
@@ -206,7 +213,7 @@ export class MenuSignatureController {
     }
 
     const result = await MenuSignatureService.deleteMany(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value.productIds
     );
     return handleResult(c, result);
@@ -229,7 +236,7 @@ export class MenuSignatureController {
     }
 
     const result = await MenuSignatureService.reorder(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);

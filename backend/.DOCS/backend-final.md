@@ -745,3 +745,26 @@ Coordinates one business resource spanning **4 relational tables** (`menu_produc
     - `POST /api/:clientPath/admin/menu/products/reorder` → `204`
     - `POST /api/:clientPath/admin/menu/products/:id/image` → `200 MenuProductDto`
     - `DELETE /api/:clientPath/admin/menu/products/:id/image` → `204`.
+
+### D.7.6 — Menu Signatures (`dtos/write/signatures.ts`, `errors/signatures.ts`, `services/signatures.ts`, `controllers/signatures.ts`)
+
+Manages ordered featured/signature product highlights (`menu_signatures`), keyed by `productId` (each product can appear at most once via `ix_menu_signatures_product` and cascades automatically on product deletion via `fk_menu_signatures_product`).
+
+- **DTOs & Errors (`dtos/read/signatures.ts`, `dtos/write/signatures.ts`, `errors/signatures.ts`):**
+  - Read: `MenuSignatureDto` (`{ id, productId, sortOrder }`).
+  - Write schemas (all `.strict()`, reusing `positiveInt()`, `numericParam()`, `uniquePositiveIds()`, `MAX_BULK_ITEMS = 100`): `signatureProductParamSchema`, `addMenuSignatureInputSchema` (`{ productId }`), `addManyMenuSignaturesInputSchema` (`{ productIds: 1..100 unique }`), `deleteMenuSignaturesInputSchema` (`{ productIds: 1..100 }` deduplicated), `reorderMenuSignaturesInputSchema` (`{ productIds }`).
+  - `MenuSignatureErrors`: `PRODUCT_NOT_FOUND` (404), `SIGNATURE_NOT_FOUND` (404), `SIGNATURE_ALREADY_EXISTS` (409), `INVALID_IDS` (400). (`MENU_NOT_FOUND` is owned by `MenuConfigController.requireMenuConfig`.)
+  - `MenuSignatureFieldErrors` + `MENU_SIGNATURE_FIELD_ERROR_MAP`: `PRODUCT_ID_INVALID`, `NO_IDS_PROVIDED`, `TOO_MANY_IDS`, `INVALID_INPUT` (plus `INVALID_IDS` on malformed/duplicate `productIds`).
+- **Service (`services/signatures.ts` — `MenuSignatureService`):**
+  - Every method takes integer `configId: number` directly (from `MenuConfigController.requireMenuConfig`).
+  - `create` delegates to `createMany`; verifies product existence in `configId` (`MenuProductRepository.exists`, single/bulk overload → `404 PRODUCT_NOT_FOUND`) and rejects duplicates (`MenuSignatureRepository.exists` for single, `list` for bulk → `409 SIGNATURE_ALREADY_EXISTS`), then appends from `nextSortOrder` via `insertMany`.
+  - `delete` removes by `productId` (`404 SIGNATURE_NOT_FOUND`); `deleteMany(configId, productIds)` is idempotent (`{ deleted: number }`, skipping `MenuConfigRepository.touch` when `deleted === 0`).
+  - `reorder` validates exact permutation of all tenant signature `productIds` (`400 INVALID_IDS`), skips `reorder` + `touch` when already ordered (including `[]` on 0 signatures).
+- **Controller (`controllers/signatures.ts` — `MenuSignatureController`):**
+  - All 6 endpoints run `AuthController.requireAuth`, `AuthController.requirePermission(USER_PERMISSIONS.menu)`, and `MenuConfigController.requireMenuConfig`, passing `c.get("menuConfig").id` (static paths `/bulk`, `/delete`, `/reorder` registered before `/:productId`):
+    - `GET /api/:clientPath/admin/menu/signatures` → `200 MenuSignatureDto[]`
+    - `POST /api/:clientPath/admin/menu/signatures` → `200 MenuSignatureDto`
+    - `POST /api/:clientPath/admin/menu/signatures/bulk` → `200 MenuSignatureDto[]`
+    - `DELETE /api/:clientPath/admin/menu/signatures/:productId` → `204`
+    - `POST /api/:clientPath/admin/menu/signatures/delete` → `200 { deleted: number }`
+    - `POST /api/:clientPath/admin/menu/signatures/reorder` → `204`.

@@ -2,7 +2,6 @@ import type { AppError } from "../../../common/returns.ts";
 import type { FieldErrorMap } from "../../../common/validation.ts";
 
 export const MenuSignatureErrors = {
-  MenuNotFound: { type: "NotFound", code: "MENU_NOT_FOUND" },
   ProductNotFound: { type: "NotFound", code: "PRODUCT_NOT_FOUND" },
   SignatureNotFound: { type: "NotFound", code: "SIGNATURE_NOT_FOUND" },
 

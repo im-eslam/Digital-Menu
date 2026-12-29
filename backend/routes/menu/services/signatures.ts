@@ -14,152 +14,121 @@ import type {
 } from "../dtos/write/signatures.ts";
 import { MenuSignatureErrors } from "../errors/signatures.ts";
 
-function isExactIdPermutation(
-  submittedIds: readonly number[],
-  existingIds: readonly number[]
-): boolean {
-  if (submittedIds.length !== existingIds.length) {
-    return false;
-  }
-
-  const existing = new Set(existingIds);
-  if (existing.size !== existingIds.length) {
-    return false;
-  }
-
-  const seen = new Set<number>();
-  for (const id of submittedIds) {
-    if (!existing.has(id) || seen.has(id)) {
-      return false;
-    }
-    seen.add(id);
-  }
-
-  return true;
-}
-
 export class MenuSignatureService {
-  static async list(clientId: string): Promise<Result<MenuSignatureDto[]>> {
-    const [hasConfig, rows] = await Promise.all([
-      MenuConfigRepository.exists(clientId),
-      MenuSignatureRepository.listByConfig(clientId),
-    ]);
-    if (!hasConfig) {
-      return Result.fail(
-        MenuSignatureErrors.MenuNotFound,
-        `menu config not found for clientId=${clientId}`
-      );
-    }
-
+  static async list(configId: number): Promise<Result<MenuSignatureDto[]>> {
+    const rows = await MenuSignatureRepository.list(configId);
     return Result.ok(rows.map(toMenuSignature));
   }
 
   static async create(
-    clientId: string,
+    configId: number,
     input: AddMenuSignatureInput
   ): Promise<Result<MenuSignatureDto>> {
-    const batch = await MenuSignatureService.createMany(clientId, {
+    const batch = await MenuSignatureService.createMany(configId, {
       productIds: [input.productId],
     });
     return batch.isSuccess ? Result.ok(batch.value[0]) : batch;
   }
 
   static async createMany(
-    clientId: string,
+    configId: number,
     input: AddManyMenuSignaturesInput
   ): Promise<Result<MenuSignatureDto[]>> {
     return db.transaction(async (tx) => {
-      const hasConfig = await MenuConfigRepository.exists(clientId, tx);
-      if (!hasConfig) {
-        return Result.fail(
-          MenuSignatureErrors.MenuNotFound,
-          `menu config not found for clientId=${clientId}`
-        );
-      }
-
-      const productsExist = await MenuProductRepository.existByIds(
-        clientId,
-        input.productIds,
-        tx
-      );
+      const productsExist =
+        input.productIds.length === 1
+          ? await MenuProductRepository.exists(
+              configId,
+              input.productIds[0],
+              tx
+            )
+          : await MenuProductRepository.exists(configId, input.productIds, tx);
       if (!productsExist) {
         return Result.fail(
           MenuSignatureErrors.ProductNotFound,
-          `signature product not found for clientId=${clientId}`
+          `signature product not found for configId=${configId}`
         );
       }
 
-      const existing = await MenuSignatureRepository.listByConfig(clientId, tx);
-      const existingProductIds = new Set(existing.map((row) => row.productId));
-      for (const productId of input.productIds) {
-        if (existingProductIds.has(productId)) {
+      if (input.productIds.length === 1) {
+        const alreadyExists = await MenuSignatureRepository.exists(
+          configId,
+          input.productIds[0],
+          tx
+        );
+        if (alreadyExists) {
           return Result.fail(
             MenuSignatureErrors.SignatureAlreadyExists,
-            `product ${productId} is already a signature for clientId=${clientId}`
+            `product ${input.productIds[0]} is already a signature for configId=${configId}`
           );
+        }
+      } else {
+        const existing = await MenuSignatureRepository.list(configId, tx);
+        const existingProductIds = new Set(
+          existing.map((row) => row.productId)
+        );
+        for (const productId of input.productIds) {
+          if (existingProductIds.has(productId)) {
+            return Result.fail(
+              MenuSignatureErrors.SignatureAlreadyExists,
+              `product ${productId} is already a signature for configId=${configId}`
+            );
+          }
         }
       }
 
       const baseSortOrder = await MenuSignatureRepository.nextSortOrder(
-        clientId,
+        configId,
         tx
       );
       const created = await MenuSignatureRepository.insertMany(
         input.productIds.map((productId, index) => ({
-          configId: clientId,
+          configId,
           productId,
           sortOrder: baseSortOrder + index,
         })),
         tx
       );
-      await MenuConfigRepository.touch(clientId, tx);
+      await MenuConfigRepository.touch(configId, tx);
 
       return Result.ok(created.map(toMenuSignature));
     });
   }
 
   static async delete(
-    clientId: string,
+    configId: number,
     productId: number
   ): Promise<Result<void>> {
     return db.transaction(async (tx) => {
       const deleted = await MenuSignatureRepository.delete(
-        clientId,
+        configId,
         productId,
         tx
       );
       if (!deleted) {
         return Result.fail(
           MenuSignatureErrors.SignatureNotFound,
-          `signature product ${productId} not found for clientId=${clientId}`
+          `signature product ${productId} not found for configId=${configId}`
         );
       }
-      await MenuConfigRepository.touch(clientId, tx);
+      await MenuConfigRepository.touch(configId, tx);
 
       return Result.ok();
     });
   }
 
   static async deleteMany(
-    clientId: string,
+    configId: number,
     productIds: readonly number[]
   ): Promise<Result<{ deleted: number }>> {
     return db.transaction(async (tx) => {
-      const hasConfig = await MenuConfigRepository.exists(clientId, tx);
-      if (!hasConfig) {
-        return Result.fail(
-          MenuSignatureErrors.MenuNotFound,
-          `menu config not found for clientId=${clientId}`
-        );
-      }
-
       const deleted = await MenuSignatureRepository.deleteMany(
-        clientId,
+        configId,
         productIds,
         tx
       );
       if (deleted > 0) {
-        await MenuConfigRepository.touch(clientId, tx);
+        await MenuConfigRepository.touch(configId, tx);
       }
 
       return Result.ok({ deleted });
@@ -167,24 +136,21 @@ export class MenuSignatureService {
   }
 
   static async reorder(
-    clientId: string,
+    configId: number,
     input: ReorderMenuSignaturesInput
   ): Promise<Result<void>> {
     return db.transaction(async (tx) => {
-      const hasConfig = await MenuConfigRepository.exists(clientId, tx);
-      if (!hasConfig) {
-        return Result.fail(
-          MenuSignatureErrors.MenuNotFound,
-          `menu config not found for clientId=${clientId}`
-        );
-      }
-
-      const rows = await MenuSignatureRepository.listByConfig(clientId, tx);
-      const existingProductIds = rows.map((row) => row.productId);
-      if (!isExactIdPermutation(input.productIds, existingProductIds)) {
+      const rows = await MenuSignatureRepository.list(configId, tx);
+      const existingIds = new Set(rows.map((row) => row.productId));
+      const uniqueSubmitted = new Set(input.productIds);
+      if (
+        input.productIds.length !== existingIds.size ||
+        uniqueSubmitted.size !== existingIds.size ||
+        !input.productIds.every((id) => existingIds.has(id))
+      ) {
         return Result.fail(
           MenuSignatureErrors.InvalidIds,
-          `invalid signature reorder productIds for clientId=${clientId}`
+          `invalid signature reorder productIds for configId=${configId}`
         );
       }
 
@@ -196,8 +162,8 @@ export class MenuSignatureService {
         return Result.ok();
       }
 
-      await MenuSignatureRepository.reorder(clientId, input.productIds, tx);
-      await MenuConfigRepository.touch(clientId, tx);
+      await MenuSignatureRepository.reorder(configId, input.productIds, tx);
+      await MenuConfigRepository.touch(configId, tx);
 
       return Result.ok();
     });
