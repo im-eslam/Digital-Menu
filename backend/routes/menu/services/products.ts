@@ -50,7 +50,6 @@ import { IMAGE_MIME_EXTENSIONS } from "../dtos/write/_lib.ts";
 import type {
   CreateManyMenuProductsInput,
   CreateMenuProductInput,
-  CreateMenuProductPriceInput,
   ListMenuProductsQuery,
   MenuProductAddonInput,
   ReorderMenuProductsInput,
@@ -64,21 +63,12 @@ import { MenuProductErrors } from "../errors/products.ts";
 class ProductAssembler {
   static groupByProduct<TRow extends { productId: number }>(
     rows: readonly TRow[]
-  ): Map<number, TRow[]>;
-  static groupByProduct<TRow extends { productId: number }, TDto>(
-    rows: readonly TRow[],
-    mapRow: (row: TRow) => TDto
-  ): Map<number, TDto[]>;
-  static groupByProduct<TRow extends { productId: number }, TDto = TRow>(
-    rows: readonly TRow[],
-    mapRow?: (row: TRow) => TDto
-  ): Map<number, (TRow | TDto)[]> {
-    const grouped = new Map<number, (TRow | TDto)[]>();
+  ): Map<number, TRow[]> {
+    const grouped = new Map<number, TRow[]>();
     for (const row of rows) {
-      const item = mapRow ? mapRow(row) : row;
       const list = grouped.get(row.productId);
-      if (list) list.push(item);
-      else grouped.set(row.productId, [item]);
+      if (list) list.push(row);
+      else grouped.set(row.productId, [row]);
     }
     return grouped;
   }
@@ -89,15 +79,15 @@ class ProductAssembler {
     addons: readonly MenuProductAddon[],
     related: readonly MenuProductRelated[]
   ): MenuProductDto[] {
-    const pricesByProduct = ProductAssembler.groupByProduct(
+    const pricesByProduct = ProductAssembler.groupDtosByProduct(
       prices,
       toMenuProductPrice
     );
-    const addonsByProduct = ProductAssembler.groupByProduct(
+    const addonsByProduct = ProductAssembler.groupDtosByProduct(
       addons,
       toMenuProductAddon
     );
-    const relatedByProduct = ProductAssembler.groupByProduct(
+    const relatedByProduct = ProductAssembler.groupDtosByProduct(
       related,
       toMenuProductRelated
     );
@@ -109,6 +99,20 @@ class ProductAssembler {
         related: relatedByProduct.get(row.id) ?? [],
       })
     );
+  }
+
+  private static groupDtosByProduct<TRow extends { productId: number }, TDto>(
+    rows: readonly TRow[],
+    mapRow: (row: TRow) => TDto
+  ): Map<number, TDto[]> {
+    const grouped = new Map<number, TDto[]>();
+    for (const row of rows) {
+      const dto = mapRow(row);
+      const list = grouped.get(row.productId);
+      if (list) list.push(dto);
+      else grouped.set(row.productId, [dto]);
+    }
+    return grouped;
   }
 }
 
@@ -143,92 +147,23 @@ class ProductPrices {
     return Result.ok();
   }
 
-  static async createMany(
-    configId: number,
-    entries: readonly {
-      productId: number;
-      prices: readonly CreateMenuProductPriceInput[];
-    }[],
-    tx: DbExecutor
-  ): Promise<MenuProductPrice[]> {
-    const values: InsertMenuProductPriceValues[] = [];
-    for (const { productId, prices } of entries) {
-      prices.forEach((price, sortOrder) => {
-        values.push({
-          configId,
-          productId,
-          nameEn: price.nameEn,
-          nameAr: price.nameAr,
-          price: price.price,
-          discount: price.discount,
-          sortOrder,
-        });
-      });
-    }
-    return MenuProductPriceRepository.insertMany(values, tx);
-  }
-
-  static async updateMany(
+  static async sync(
     configId: number,
     entries: readonly {
       productId: number;
       prices: readonly SyncMenuProductPriceInput[] | undefined;
     }[],
+    options: { isNew: boolean },
     tx: DbExecutor
   ): Promise<{ rows: MenuProductPrice[]; changed: boolean }> {
-    const current =
-      entries.length === 1
-        ? await MenuProductPriceRepository.listByProduct(
-            entries[0].productId,
-            tx
-          )
-        : await MenuProductPriceRepository.list(configId, tx);
+    const current = options.isNew
+      ? []
+      : await ProductPrices.loadCurrent(configId, entries, tx);
     const byProduct = ProductAssembler.groupByProduct(current);
 
-    const toDelete: { productId: number; ids: number[] }[] = [];
-    const toUpdate: {
-      productId: number;
-      patches: UpdateMenuProductPriceEntry[];
-    }[] = [];
-    const toInsert: InsertMenuProductPriceValues[] = [];
-
-    for (const { productId, prices } of entries) {
-      if (prices === undefined) continue;
-      const existing = byProduct.get(productId) ?? [];
-      const existingById = new Map(existing.map((row) => [row.id, row]));
-      const keptIds = new Set(
-        prices.map((p) => p.id).filter((id): id is number => id !== undefined)
-      );
-
-      const deleteIds = existing
-        .filter((row) => !keptIds.has(row.id))
-        .map((row) => row.id);
-      if (deleteIds.length > 0) toDelete.push({ productId, ids: deleteIds });
-
-      const patches: UpdateMenuProductPriceEntry[] = [];
-      prices.forEach((item, sortOrder) => {
-        if (item.id !== undefined) {
-          const patch = ProductPrices.buildPatch(
-            existingById.get(item.id)!,
-            item,
-            sortOrder
-          );
-          if (Object.keys(patch).length > 0)
-            patches.push({ id: item.id, patch });
-        } else {
-          toInsert.push({
-            configId,
-            productId,
-            nameEn: item.nameEn,
-            nameAr: item.nameAr,
-            price: item.price,
-            discount: item.discount,
-            sortOrder,
-          });
-        }
-      });
-      if (patches.length > 0) toUpdate.push({ productId, patches });
-    }
+    const toDelete = ProductPrices.collectDeletes(entries, byProduct);
+    const toUpdate = ProductPrices.collectUpdates(entries, byProduct);
+    const toInsert = ProductPrices.collectInserts(configId, entries);
 
     if (
       toDelete.length === 0 &&
@@ -238,24 +173,108 @@ class ProductPrices {
       return { rows: current, changed: false };
     }
 
-    for (const { productId, ids } of toDelete) {
-      await MenuProductPriceRepository.deleteMany(productId, ids, tx);
-    }
-    for (const { productId, patches } of toUpdate) {
-      await MenuProductPriceRepository.updateMany(productId, patches, tx);
-    }
-    if (toInsert.length > 0) {
-      await MenuProductPriceRepository.insertMany(toInsert, tx);
+    await ProductPrices.applyDeletes(toDelete, tx);
+    await ProductPrices.applyUpdates(toUpdate, tx);
+    const inserted = await MenuProductPriceRepository.insertMany(toInsert, tx);
+
+    if (options.isNew) {
+      return { rows: inserted, changed: inserted.length > 0 };
     }
 
-    const rows =
-      entries.length === 1
-        ? await MenuProductPriceRepository.listByProduct(
-            entries[0].productId,
-            tx
-          )
-        : await MenuProductPriceRepository.list(configId, tx);
+    const rows = await ProductPrices.loadCurrent(configId, entries, tx);
     return { rows, changed: true };
+  }
+
+  private static loadCurrent(
+    configId: number,
+    entries: readonly { productId: number }[],
+    tx: DbExecutor
+  ): Promise<MenuProductPrice[]> {
+    if (entries.length === 0) return Promise.resolve([]);
+    return entries.length === 1
+      ? MenuProductPriceRepository.listByProduct(entries[0].productId, tx)
+      : MenuProductPriceRepository.list(configId, tx);
+  }
+
+  private static collectDeletes(
+    entries: readonly {
+      productId: number;
+      prices: readonly SyncMenuProductPriceInput[] | undefined;
+    }[],
+    byProduct: Map<number, MenuProductPrice[]>
+  ): { productId: number; ids: number[] }[] {
+    const toDelete: { productId: number; ids: number[] }[] = [];
+    for (const { productId, prices } of entries) {
+      if (prices === undefined) continue;
+      const existing = byProduct.get(productId) ?? [];
+      const keptIds = new Set(
+        prices.map((p) => p.id).filter((id): id is number => id !== undefined)
+      );
+      const ids = existing
+        .filter((row) => !keptIds.has(row.id))
+        .map((row) => row.id);
+      if (ids.length > 0) toDelete.push({ productId, ids });
+    }
+    return toDelete;
+  }
+
+  private static collectUpdates(
+    entries: readonly {
+      productId: number;
+      prices: readonly SyncMenuProductPriceInput[] | undefined;
+    }[],
+    byProduct: Map<number, MenuProductPrice[]>
+  ): { productId: number; patches: UpdateMenuProductPriceEntry[] }[] {
+    const toUpdate: {
+      productId: number;
+      patches: UpdateMenuProductPriceEntry[];
+    }[] = [];
+    for (const { productId, prices } of entries) {
+      if (prices === undefined) continue;
+      const existingById = new Map(
+        (byProduct.get(productId) ?? []).map((row) => [row.id, row])
+      );
+      const patches: UpdateMenuProductPriceEntry[] = [];
+      prices.forEach((item, sortOrder) => {
+        if (item.id === undefined) return;
+        const patch = ProductPrices.buildPatch(
+          existingById.get(item.id)!,
+          item,
+          sortOrder
+        );
+        if (Object.keys(patch).length > 0) {
+          patches.push({ id: item.id, patch });
+        }
+      });
+      if (patches.length > 0) toUpdate.push({ productId, patches });
+    }
+    return toUpdate;
+  }
+
+  private static collectInserts(
+    configId: number,
+    entries: readonly {
+      productId: number;
+      prices: readonly SyncMenuProductPriceInput[] | undefined;
+    }[]
+  ): InsertMenuProductPriceValues[] {
+    const toInsert: InsertMenuProductPriceValues[] = [];
+    for (const { productId, prices } of entries) {
+      if (prices === undefined) continue;
+      prices.forEach((item, sortOrder) => {
+        if (item.id !== undefined) return;
+        toInsert.push({
+          configId,
+          productId,
+          nameEn: item.nameEn,
+          nameAr: item.nameAr,
+          price: item.price,
+          discount: item.discount,
+          sortOrder,
+        });
+      });
+    }
+    return toInsert;
   }
 
   private static buildPatch(
@@ -270,6 +289,27 @@ class ProductPrices {
     if (next.discount !== prev.discount) patch.discount = next.discount;
     if (sortOrder !== prev.sortOrder) patch.sortOrder = sortOrder;
     return patch;
+  }
+
+  private static async applyDeletes(
+    items: readonly { productId: number; ids: readonly number[] }[],
+    tx: DbExecutor
+  ): Promise<void> {
+    for (const { productId, ids } of items) {
+      await MenuProductPriceRepository.deleteMany(productId, ids, tx);
+    }
+  }
+
+  private static async applyUpdates(
+    items: readonly {
+      productId: number;
+      patches: readonly UpdateMenuProductPriceEntry[];
+    }[],
+    tx: DbExecutor
+  ): Promise<void> {
+    for (const { productId, patches } of items) {
+      await MenuProductPriceRepository.updateMany(productId, patches, tx);
+    }
   }
 }
 
@@ -306,92 +346,23 @@ class ProductAddons {
     return Result.ok();
   }
 
-  static async createMany(
-    configId: number,
-    entries: readonly {
-      productId: number;
-      addons: readonly MenuProductAddonInput[];
-    }[],
-    tx: DbExecutor
-  ): Promise<MenuProductAddon[]> {
-    const values: InsertMenuProductAddonValues[] = [];
-    for (const { productId, addons } of entries) {
-      addons.forEach((addon, sortOrder) => {
-        values.push({
-          configId,
-          productId,
-          addonId: addon.addonId,
-          isBaristaWay: addon.isBaristaWay,
-          sortOrder,
-        });
-      });
-    }
-    return MenuProductAddonRepository.insertMany(values, tx);
-  }
-
-  static async updateMany(
+  static async sync(
     configId: number,
     entries: readonly {
       productId: number;
       addons: readonly MenuProductAddonInput[] | undefined;
     }[],
+    options: { isNew: boolean },
     tx: DbExecutor
   ): Promise<{ rows: MenuProductAddon[]; changed: boolean }> {
-    const current =
-      entries.length === 1
-        ? await MenuProductAddonRepository.listByProduct(
-            entries[0].productId,
-            tx
-          )
-        : await MenuProductAddonRepository.list(configId, tx);
+    const current = options.isNew
+      ? []
+      : await ProductAddons.loadCurrent(configId, entries, tx);
     const byProduct = ProductAssembler.groupByProduct(current);
 
-    const toDelete: { productId: number; addonIds: number[] }[] = [];
-    const toUpdate: {
-      productId: number;
-      patches: UpdateMenuProductAddonEntry[];
-    }[] = [];
-    const toInsert: InsertMenuProductAddonValues[] = [];
-
-    for (const { productId, addons } of entries) {
-      if (addons === undefined) continue;
-      const existing = byProduct.get(productId) ?? [];
-      const existingByAddonId = new Map(
-        existing.map((row) => [row.addonId, row])
-      );
-      const nextIds = new Set(addons.map((item) => item.addonId));
-
-      const deleteAddonIds = existing
-        .filter((row) => !nextIds.has(row.addonId))
-        .map((row) => row.addonId);
-      if (deleteAddonIds.length > 0) {
-        toDelete.push({ productId, addonIds: deleteAddonIds });
-      }
-
-      const patches: UpdateMenuProductAddonEntry[] = [];
-      addons.forEach((item, sortOrder) => {
-        const prev = existingByAddonId.get(item.addonId);
-        if (prev) {
-          const patch: UpdateMenuProductAddonPatch = {};
-          if (item.isBaristaWay !== prev.isBaristaWay) {
-            patch.isBaristaWay = item.isBaristaWay;
-          }
-          if (sortOrder !== prev.sortOrder) patch.sortOrder = sortOrder;
-          if (Object.keys(patch).length > 0) {
-            patches.push({ addonId: item.addonId, patch });
-          }
-        } else {
-          toInsert.push({
-            configId,
-            productId,
-            addonId: item.addonId,
-            isBaristaWay: item.isBaristaWay,
-            sortOrder,
-          });
-        }
-      });
-      if (patches.length > 0) toUpdate.push({ productId, patches });
-    }
+    const toDelete = ProductAddons.collectDeletes(entries, byProduct);
+    const toUpdate = ProductAddons.collectUpdates(entries, byProduct);
+    const toInsert = ProductAddons.collectInserts(configId, entries, byProduct);
 
     if (
       toDelete.length === 0 &&
@@ -401,24 +372,139 @@ class ProductAddons {
       return { rows: current, changed: false };
     }
 
-    for (const { productId, addonIds } of toDelete) {
-      await MenuProductAddonRepository.deleteMany(productId, addonIds, tx);
-    }
-    for (const { productId, patches } of toUpdate) {
-      await MenuProductAddonRepository.updateMany(productId, patches, tx);
-    }
-    if (toInsert.length > 0) {
-      await MenuProductAddonRepository.insertMany(toInsert, tx);
+    await ProductAddons.applyDeletes(toDelete, tx);
+    await ProductAddons.applyUpdates(toUpdate, tx);
+    const inserted = await MenuProductAddonRepository.insertMany(toInsert, tx);
+
+    if (options.isNew) {
+      return { rows: inserted, changed: inserted.length > 0 };
     }
 
-    const rows =
-      entries.length === 1
-        ? await MenuProductAddonRepository.listByProduct(
-            entries[0].productId,
-            tx
-          )
-        : await MenuProductAddonRepository.list(configId, tx);
+    const rows = await ProductAddons.loadCurrent(configId, entries, tx);
     return { rows, changed: true };
+  }
+
+  private static loadCurrent(
+    configId: number,
+    entries: readonly { productId: number }[],
+    tx: DbExecutor
+  ): Promise<MenuProductAddon[]> {
+    if (entries.length === 0) return Promise.resolve([]);
+    return entries.length === 1
+      ? MenuProductAddonRepository.listByProduct(entries[0].productId, tx)
+      : MenuProductAddonRepository.list(configId, tx);
+  }
+
+  private static collectDeletes(
+    entries: readonly {
+      productId: number;
+      addons: readonly MenuProductAddonInput[] | undefined;
+    }[],
+    byProduct: Map<number, MenuProductAddon[]>
+  ): { productId: number; addonIds: number[] }[] {
+    const toDelete: { productId: number; addonIds: number[] }[] = [];
+    for (const { productId, addons } of entries) {
+      if (addons === undefined) continue;
+      const existing = byProduct.get(productId) ?? [];
+      const nextIds = new Set(addons.map((item) => item.addonId));
+      const addonIds = existing
+        .filter((row) => !nextIds.has(row.addonId))
+        .map((row) => row.addonId);
+      if (addonIds.length > 0) toDelete.push({ productId, addonIds });
+    }
+    return toDelete;
+  }
+
+  private static collectUpdates(
+    entries: readonly {
+      productId: number;
+      addons: readonly MenuProductAddonInput[] | undefined;
+    }[],
+    byProduct: Map<number, MenuProductAddon[]>
+  ): { productId: number; patches: UpdateMenuProductAddonEntry[] }[] {
+    const toUpdate: {
+      productId: number;
+      patches: UpdateMenuProductAddonEntry[];
+    }[] = [];
+    for (const { productId, addons } of entries) {
+      if (addons === undefined) continue;
+      const existingByAddonId = new Map(
+        (byProduct.get(productId) ?? []).map((row) => [row.addonId, row])
+      );
+      const patches: UpdateMenuProductAddonEntry[] = [];
+      addons.forEach((item, sortOrder) => {
+        const prev = existingByAddonId.get(item.addonId);
+        if (!prev) return;
+        const patch = ProductAddons.buildPatch(prev, item, sortOrder);
+        if (Object.keys(patch).length > 0) {
+          patches.push({ addonId: item.addonId, patch });
+        }
+      });
+      if (patches.length > 0) toUpdate.push({ productId, patches });
+    }
+    return toUpdate;
+  }
+
+  private static collectInserts(
+    configId: number,
+    entries: readonly {
+      productId: number;
+      addons: readonly MenuProductAddonInput[] | undefined;
+    }[],
+    byProduct: Map<number, MenuProductAddon[]>
+  ): InsertMenuProductAddonValues[] {
+    const toInsert: InsertMenuProductAddonValues[] = [];
+    for (const { productId, addons } of entries) {
+      if (addons === undefined) continue;
+      const existingIds = new Set(
+        (byProduct.get(productId) ?? []).map((row) => row.addonId)
+      );
+      addons.forEach((item, sortOrder) => {
+        if (existingIds.has(item.addonId)) return;
+        toInsert.push({
+          configId,
+          productId,
+          addonId: item.addonId,
+          isBaristaWay: item.isBaristaWay,
+          sortOrder,
+        });
+      });
+    }
+    return toInsert;
+  }
+
+  private static buildPatch(
+    prev: MenuProductAddon,
+    next: MenuProductAddonInput,
+    sortOrder: number
+  ): UpdateMenuProductAddonPatch {
+    const patch: UpdateMenuProductAddonPatch = {};
+    if (next.isBaristaWay !== prev.isBaristaWay) {
+      patch.isBaristaWay = next.isBaristaWay;
+    }
+    if (sortOrder !== prev.sortOrder) patch.sortOrder = sortOrder;
+    return patch;
+  }
+
+  private static async applyDeletes(
+    items: readonly { productId: number; addonIds: readonly number[] }[],
+    tx: DbExecutor
+  ): Promise<void> {
+    for (const { productId, addonIds } of items) {
+      await MenuProductAddonRepository.deleteMany(productId, addonIds, tx);
+    }
+  }
+
+  private static async applyUpdates(
+    items: readonly {
+      productId: number;
+      patches: readonly UpdateMenuProductAddonEntry[];
+    }[],
+    tx: DbExecutor
+  ): Promise<void> {
+    for (const { productId, patches } of items) {
+      await MenuProductAddonRepository.updateMany(productId, patches, tx);
+    }
   }
 }
 
@@ -459,94 +545,160 @@ class ProductRelated {
     return Result.ok();
   }
 
-  static async createMany(
-    configId: number,
-    entries: readonly {
-      productId: number;
-      relatedIds: readonly number[];
-    }[],
-    tx: DbExecutor
-  ): Promise<MenuProductRelated[]> {
-    const values: InsertMenuProductRelatedValues[] = [];
-    for (const { productId, relatedIds } of entries) {
-      relatedIds.forEach((relatedProductId, sortOrder) => {
-        values.push({ configId, productId, relatedProductId, sortOrder });
-      });
-    }
-    return MenuProductRelatedRepository.insertMany(values, tx);
-  }
-
-  static async updateMany(
+  static async sync(
     configId: number,
     entries: readonly {
       productId: number;
       relatedIds: readonly number[] | undefined;
     }[],
+    options: { isNew: boolean },
     tx: DbExecutor
   ): Promise<{ rows: MenuProductRelated[]; changed: boolean }> {
-    const current =
-      entries.length === 1
-        ? await MenuProductRelatedRepository.listByProduct(
-            entries[0].productId,
-            tx
-          )
-        : await MenuProductRelatedRepository.list(configId, tx);
+    const current = options.isNew
+      ? []
+      : await ProductRelated.loadCurrent(configId, entries, tx);
     const byProduct = ProductAssembler.groupByProduct(current);
 
+    const toDelete = ProductRelated.collectDeletes(entries, byProduct);
+    const toInsert = ProductRelated.collectInserts(
+      configId,
+      entries,
+      byProduct
+    );
+    const toReorder = ProductRelated.collectReorders(entries, byProduct);
+
+    if (
+      toDelete.length === 0 &&
+      toInsert.length === 0 &&
+      toReorder.length === 0
+    ) {
+      return { rows: current, changed: false };
+    }
+
+    await ProductRelated.applyDeletes(toDelete, tx);
+    const inserted = await MenuProductRelatedRepository.insertMany(
+      toInsert,
+      tx
+    );
+    await ProductRelated.applyReorders(toReorder, tx);
+
+    if (options.isNew) {
+      return { rows: inserted, changed: inserted.length > 0 };
+    }
+
+    const rows = await ProductRelated.loadCurrent(configId, entries, tx);
+    return { rows, changed: true };
+  }
+
+  private static loadCurrent(
+    configId: number,
+    entries: readonly { productId: number }[],
+    tx: DbExecutor
+  ): Promise<MenuProductRelated[]> {
+    if (entries.length === 0) return Promise.resolve([]);
+    return entries.length === 1
+      ? MenuProductRelatedRepository.listByProduct(entries[0].productId, tx)
+      : MenuProductRelatedRepository.list(configId, tx);
+  }
+
+  private static collectDeletes(
+    entries: readonly {
+      productId: number;
+      relatedIds: readonly number[] | undefined;
+    }[],
+    byProduct: Map<number, MenuProductRelated[]>
+  ): { productId: number; relatedIds: number[] }[] {
     const toDelete: { productId: number; relatedIds: number[] }[] = [];
+    for (const { productId, relatedIds } of entries) {
+      if (relatedIds === undefined) continue;
+      const existing = byProduct.get(productId) ?? [];
+      const nextSet = new Set(relatedIds);
+      const removed = existing
+        .filter((row) => !nextSet.has(row.relatedProductId))
+        .map((row) => row.relatedProductId);
+      if (removed.length > 0) toDelete.push({ productId, relatedIds: removed });
+    }
+    return toDelete;
+  }
+
+  private static collectInserts(
+    configId: number,
+    entries: readonly {
+      productId: number;
+      relatedIds: readonly number[] | undefined;
+    }[],
+    byProduct: Map<number, MenuProductRelated[]>
+  ): InsertMenuProductRelatedValues[] {
+    const toInsert: InsertMenuProductRelatedValues[] = [];
+    for (const { productId, relatedIds } of entries) {
+      if (relatedIds === undefined) continue;
+      const existingIds = new Set(
+        (byProduct.get(productId) ?? []).map((row) => row.relatedProductId)
+      );
+      relatedIds.forEach((relatedProductId, sortOrder) => {
+        if (existingIds.has(relatedProductId)) return;
+        toInsert.push({ configId, productId, relatedProductId, sortOrder });
+      });
+    }
+    return toInsert;
+  }
+
+  private static collectReorders(
+    entries: readonly {
+      productId: number;
+      relatedIds: readonly number[] | undefined;
+    }[],
+    byProduct: Map<number, MenuProductRelated[]>
+  ): {
+    productId: number;
+    orderedIds: readonly number[];
+    patches: UpdateMenuProductRelatedEntry[];
+  }[] {
     const toReorder: {
       productId: number;
       orderedIds: readonly number[];
       patches: UpdateMenuProductRelatedEntry[];
     }[] = [];
-    const toInsert: InsertMenuProductRelatedValues[] = [];
-
     for (const { productId, relatedIds } of entries) {
       if (relatedIds === undefined) continue;
-      const existing = byProduct.get(productId) ?? [];
       const existingByTarget = new Map(
-        existing.map((row) => [row.relatedProductId, row])
+        (byProduct.get(productId) ?? []).map((row) => [
+          row.relatedProductId,
+          row,
+        ])
       );
-      const nextSet = new Set(relatedIds);
-
-      const deleteRelatedIds = existing
-        .filter((row) => !nextSet.has(row.relatedProductId))
-        .map((row) => row.relatedProductId);
-      if (deleteRelatedIds.length > 0) {
-        toDelete.push({ productId, relatedIds: deleteRelatedIds });
-      }
-
       const patches: UpdateMenuProductRelatedEntry[] = [];
       relatedIds.forEach((relatedProductId, sortOrder) => {
         const prev = existingByTarget.get(relatedProductId);
-        if (prev) {
-          if (sortOrder !== prev.sortOrder) {
-            patches.push({ relatedProductId, patch: { sortOrder } });
-          }
-        } else {
-          toInsert.push({ configId, productId, relatedProductId, sortOrder });
+        if (prev && sortOrder !== prev.sortOrder) {
+          patches.push({ relatedProductId, patch: { sortOrder } });
         }
       });
       if (patches.length > 0) {
         toReorder.push({ productId, orderedIds: relatedIds, patches });
       }
     }
+    return toReorder;
+  }
 
-    if (
-      toDelete.length === 0 &&
-      toReorder.length === 0 &&
-      toInsert.length === 0
-    ) {
-      return { rows: current, changed: false };
-    }
-
-    for (const { productId, relatedIds } of toDelete) {
+  private static async applyDeletes(
+    items: readonly { productId: number; relatedIds: readonly number[] }[],
+    tx: DbExecutor
+  ): Promise<void> {
+    for (const { productId, relatedIds } of items) {
       await MenuProductRelatedRepository.deleteMany(productId, relatedIds, tx);
     }
-    if (toInsert.length > 0) {
-      await MenuProductRelatedRepository.insertMany(toInsert, tx);
-    }
-    for (const { productId, orderedIds, patches } of toReorder) {
+  }
+
+  private static async applyReorders(
+    items: readonly {
+      productId: number;
+      orderedIds: readonly number[];
+      patches: readonly UpdateMenuProductRelatedEntry[];
+    }[],
+    tx: DbExecutor
+  ): Promise<void> {
+    for (const { productId, orderedIds, patches } of items) {
       if (patches.length === 1) {
         await MenuProductRelatedRepository.update(
           productId,
@@ -558,15 +710,6 @@ class ProductRelated {
         await MenuProductRelatedRepository.reorder(productId, orderedIds, tx);
       }
     }
-
-    const rows =
-      entries.length === 1
-        ? await MenuProductRelatedRepository.listByProduct(
-            entries[0].productId,
-            tx
-          )
-        : await MenuProductRelatedRepository.list(configId, tx);
-    return { rows, changed: true };
   }
 }
 
@@ -736,35 +879,43 @@ export class MenuProductService {
         productValues,
         tx
       );
-      const prices = await ProductPrices.createMany(
+      const prices = await ProductPrices.sync(
         configId,
         createdProducts.map((row, i) => ({
           productId: row.id,
           prices: input.items[i].prices,
         })),
+        { isNew: true },
         tx
       );
-      const addons = await ProductAddons.createMany(
+      const addons = await ProductAddons.sync(
         configId,
         createdProducts.map((row, i) => ({
           productId: row.id,
           addons: input.items[i].addons,
         })),
+        { isNew: true },
         tx
       );
-      const related = await ProductRelated.createMany(
+      const related = await ProductRelated.sync(
         configId,
         createdProducts.map((row, i) => ({
           productId: row.id,
           relatedIds: input.items[i].related,
         })),
+        { isNew: true },
         tx
       );
 
       await MenuConfigRepository.touch(configId, tx);
 
       return Result.ok(
-        ProductAssembler.assemble(createdProducts, prices, addons, related)
+        ProductAssembler.assemble(
+          createdProducts,
+          prices.rows,
+          addons.rows,
+          related.rows
+        )
       );
     });
   }
@@ -906,28 +1057,31 @@ export class MenuProductService {
         (item) => updatedById.get(item.id) ?? existingById.get(item.id)!
       );
 
-      const prices = await ProductPrices.updateMany(
+      const prices = await ProductPrices.sync(
         configId,
         input.items.map((item) => ({
           productId: item.id,
           prices: item.prices,
         })),
+        { isNew: false },
         tx
       );
-      const addons = await ProductAddons.updateMany(
+      const addons = await ProductAddons.sync(
         configId,
         input.items.map((item) => ({
           productId: item.id,
           addons: item.addons,
         })),
+        { isNew: false },
         tx
       );
-      const related = await ProductRelated.updateMany(
+      const related = await ProductRelated.sync(
         configId,
         input.items.map((item) => ({
           productId: item.id,
           relatedIds: item.related,
         })),
+        { isNew: false },
         tx
       );
 
