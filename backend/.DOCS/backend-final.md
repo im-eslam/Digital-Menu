@@ -656,10 +656,11 @@ Unlike the smaller single-table features (`auth`, `users`, `reviews`), `menu` sp
   - `MenuConfigController.requireMenuConfig` (Hono middleware exporting `MenuConfigContextEnv` = `AuthContextEnv["Variables"] & { menuConfig: MenuConfig }`) runs after `AuthController.requireAuth` + `AuthController.requirePermission(USER_PERMISSIONS.menu)` on admin menu routes, injecting `menuConfig` onto the context and owning `404 MENU_NOT_FOUND` in one place so sibling menu services take integer `configId` directly.
   - **`GET /api/:clientPath/admin/menu/config`** runs `requireMenuConfig` and maps `c.get("menuConfig")` via `toMenuConfig` → `200 MenuConfigDto` (`{ id, currency, updatedAt }`, never exposing `clientId`).
 - **Write-side Operational CLI (`scripts/menu.ts` — `npm run script:menu -- <command>`):**
-  - Follows the D.1 standard (`FailureReason`, direct `Outcome` passthroughs, exhaustive `switch`, concise `stderr`, `--yes` guard in `main()`, `.finally(() => db.$client.end())`), structured as the home for menu-level dev-admin command groups (starting with menu config management):
-  - **Commands:** `help`, `list`, `create <client-id> <currency>`, `edit <client-id> --currency <currency>`, `delete <client-id> --yes` (cascades all 10 child menu tables while preserving the `clients` row, then performs best-effort `deletePrefix("${clientId}/")` to remove R2 menu images).
+  - Follows the D.1 standard (`FailureReason`, direct `Outcome` passthroughs, exhaustive `switch`, concise `stderr`, `--yes` guard, `.finally(() => db.$client.end())`), split into two command groups:
+    1. **Menu config commands:** `help`, `list`, `create <client-id> <currency>`, `edit <client-id> --currency <currency>`, `delete <client-id> --yes` (cascades all 10 child menu tables while preserving the `clients` row, then performs best-effort `deletePrefix("${clientId}/")` to remove R2 menu images).
+    2. **Spreadsheet commands (`.xlsx` — Google Sheets compatible, backed by `scripts/lib/menu-sheet.ts` + `scripts/lib/menu-sync.ts`):** `template <file.xlsx>`, `export <client-id> <file.xlsx>`, `import <client-id> <file.xlsx> [--dry-run] [--yes]`.
   - **Validation:** `Validate.currency` trims, uppercases, and enforces `MENU_CONFIG_LIMITS.currency` (`3`-letter uppercase ISO 4217 `/^[A-Z]+$/`).
-  - **Exit codes:** `0` (ok), `101–104` (CLI parse errors), `201` (`edit_without_options`), `202` (`delete_without_confirmation`), `203` (`invalid_currency`), `204` (`client_not_found`), `205` (`menu_not_found`), `206` (`menu_already_exists`), `255` (unexpected error).
+  - **Exit codes:** `0` (ok), `101–104` (CLI parse errors), `201` (`edit_without_options`), `202` (`delete_without_confirmation`), `203` (`invalid_currency`), `204` (`client_not_found`), `205` (`menu_not_found`), `206` (`menu_already_exists`), `207` (`import_deletions_without_confirmation`), `208` (`invalid_sheet`), `209` (`file_error`), `255` (unexpected error).
 
 ### D.7.3 — Menu Categories (`dtos/write/categories.ts`, `errors/categories.ts`, `services/categories.ts`, `controllers/categories.ts`)
 
@@ -820,3 +821,22 @@ Manages multi-product bundles/combos across two tables (`menu_pairings` + `menu_
     - `POST /api/:clientPath/admin/menu/pairings/reorder` → `204`
     - `PATCH /api/:clientPath/admin/menu/pairings/:id` → `200 MenuPairingDto`
     - `DELETE /api/:clientPath/admin/menu/pairings/:id` → `204`.
+
+### D.7.9 — Menu Spreadsheet Export & Bulk Sync (`scripts/menu.ts`, `scripts/lib/menu-sheet.ts`, `scripts/lib/menu-sync.ts`)
+
+Provides fast operator onboarding and bulk editing via `.xlsx` workbooks (1-click Google Sheets `Import` / `Download as .xlsx`, powered by `read-excel-file` + `write-excel-file` with full UTF-8 Arabic support).
+
+- **Architectural decision (Service + Write DTO layer, NOT raw repos or HTTP `fetch`):**
+  - `scripts/lib/menu-sync.ts` calls the existing `Menu*Service` methods (`MenuCategoryService`, `MenuAddonService`, `MenuProductService`, `MenuSignatureService`, `MenuPopupService`, `MenuPairingService`) directly in-process and validates every row upfront against the real Zod write DTO schemas (`createMenuCategoryInputSchema`, `createMenuAddonInputSchema`, `createMenuProductInputSchema`, `createMenuPairingInputSchema`, `updateMenuPopupInputSchema`, `imageUploadInputSchema`).
+  - This guarantees 100% parity with the HTTP API (zero duplicated validation or business logic, automatic R2 image upload/replace/delete, automatic `menu_config.updated_at` bumps) while working offline without a running HTTP server, without JWT login, and on **inactive** clients during onboarding.
+- **Workbook shape (6 flat tabs — row order = `sortOrder`, `MenuSheet` in `scripts/lib/menu-sheet.ts`):**
+  - `Categories`: `id`, `nameEn`, `nameAr`
+  - `Addons`: `id`, `nameEn`, `nameAr`, `price`, `isAvailable`
+  - `Products`: `id`, `category`, `nameEn`, `nameAr`, `descriptionEn`, `descriptionAr`, `isAvailable`, `badge`, `prices` (inline: `price`, `price | discount`, or multiline `nameEn | nameAr | price [| discount]`), `addons`, `baristaWay`, `related`, `image` (existing R2 URL, local file path relative to the `.xlsx`, or blank)
+  - `Signatures`: `product`
+  - `Pairings`: `id`, `nameEn`, `nameAr`, `price`, `discount`, `isAvailable`, `items` (`Product` or `Product xQty`, comma-separated)
+  - `Popup`: `enabled`, `targetUrl`, `delaySeconds`, `image` (0 or 1 row).
+  - Cross-tab references resolve by `nameEn` (or `Category / Product` or `#id` for disambiguation); `export` auto-disambiguates duplicate product names for lossless round-trip editing.
+- **Sync lifecycle (`MenuSync` in `scripts/lib/menu-sync.ts`):**
+  - **Fail-fast planning (`buildPlan`):** Validates all tabs, IDs, references, Zod schemas, `baristaWay ⊆ addons`, popup `enabled ⇒ image`, and local image files (exists, allowed MIME, `<= 5 MB`) before a single DB write; computes exact diff summary for `--dry-run` and gates any row deletion or image clear behind `--yes` (`exit 207`).
+  - **Collision-free ordered execution (`executePlan`):** Deletes removed rows leaf-to-parent (`Pairings` → `Products` → `Addons` → `Categories`), syncs `Categories` & `Addons` (reusing `stageConflictingNames` on swaps), runs 2-pass `Products` sync (Pass 1 scalars/prices/addons → Pass 2 `related`, per-category `reorder`, local R2 image uploads/deletes), syncs `Signatures` & `Pairings`, and syncs `Popup` (uploading local image before `update` so `enabled: true` satisfies `ck_menu_popups_enabled_requires_image`). All bulk service calls are automatically chunked by `MAX_BULK_ITEMS` (`100`).
