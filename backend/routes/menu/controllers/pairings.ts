@@ -103,7 +103,7 @@ export class MenuPairingController {
 
     /**
      * @name POST /api/:clientPath/admin/menu/pairings/delete
-     * @returns {Response} 200 - DeletedCountDto
+     * @returns {Response} 200 - { deleted: number }
      * @returns {Response} 400 - { errorCode: "NO_IDS_PROVIDED" | "TOO_MANY_IDS" | "INVALID_IDS" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
@@ -326,7 +326,7 @@ export class MenuPairingController {
 
     const result = await MenuPairingService.deleteMany(
       c.get("clientId"),
-      parsed.value
+      parsed.value.ids
     );
     return handleResult(c, result);
   }

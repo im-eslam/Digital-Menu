@@ -3,7 +3,6 @@ import { db } from "../../../lib/db.ts";
 import { MenuConfigRepository } from "../../../repositories/menu-config.ts";
 import { MenuProductRepository } from "../../../repositories/menu-products.ts";
 import { MenuSignatureRepository } from "../../../repositories/menu-signatures.ts";
-import type { DeletedCountDto } from "../dtos/read/_helpers.ts";
 import {
   toMenuSignature,
   type MenuSignatureDto,
@@ -11,7 +10,6 @@ import {
 import type {
   AddManyMenuSignaturesInput,
   AddMenuSignatureInput,
-  DeleteMenuSignaturesInput,
   ReorderMenuSignaturesInput,
 } from "../dtos/write/signatures.ts";
 import { MenuSignatureErrors } from "../errors/signatures.ts";
@@ -144,8 +142,8 @@ export class MenuSignatureService {
 
   static async deleteMany(
     clientId: string,
-    input: DeleteMenuSignaturesInput
-  ): Promise<Result<DeletedCountDto>> {
+    productIds: readonly number[]
+  ): Promise<Result<{ deleted: number }>> {
     return db.transaction(async (tx) => {
       const hasConfig = await MenuConfigRepository.exists(clientId, tx);
       if (!hasConfig) {
@@ -157,7 +155,7 @@ export class MenuSignatureService {
 
       const deleted = await MenuSignatureRepository.deleteMany(
         clientId,
-        input.productIds,
+        productIds,
         tx
       );
       if (deleted > 0) {

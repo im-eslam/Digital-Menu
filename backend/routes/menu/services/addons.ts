@@ -15,7 +15,6 @@ import type {
   UpdateManyMenuAddonsInput,
   UpdateMenuAddonInput,
 } from "../dtos/write/addons.ts";
-import type { DeleteIdsInput } from "../dtos/write/_lib.ts";
 import { MenuAddonErrors } from "../errors/addons.ts";
 
 function normalizeName(value: string): string {
@@ -306,14 +305,10 @@ export class MenuAddonService {
 
   static async deleteMany(
     configId: number,
-    input: DeleteIdsInput
+    ids: readonly number[]
   ): Promise<Result<{ deleted: number }>> {
     return db.transaction(async (tx) => {
-      const deleted = await MenuAddonRepository.deleteMany(
-        configId,
-        input.ids,
-        tx
-      );
+      const deleted = await MenuAddonRepository.deleteMany(configId, ids, tx);
       if (deleted > 0) {
         await MenuConfigRepository.touch(configId, tx);
       }

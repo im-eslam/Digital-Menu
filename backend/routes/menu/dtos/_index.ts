@@ -1,4 +1,3 @@
-export type { DeletedCountDto } from "./read/_helpers.ts";
 export * from "./read/menu.ts";
 
 export * from "./read/config.ts";
@@ -19,7 +18,6 @@ export {
   deleteIdsInputSchema,
   idParamSchema,
   imageUploadInputSchema,
-  type DeleteIdsInput,
   type IdParam,
   type ImageUploadInput,
 } from "./write/_lib.ts";

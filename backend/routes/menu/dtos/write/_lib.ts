@@ -117,5 +117,4 @@ export const imageUploadInputSchema = z.object({
 });
 
 export type IdParam = z.infer<typeof idParamSchema>;
-export type DeleteIdsInput = z.infer<typeof deleteIdsInputSchema>;
 export type ImageUploadInput = z.infer<typeof imageUploadInputSchema>;

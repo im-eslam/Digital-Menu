@@ -20,7 +20,6 @@ import type {
   UpdateManyMenuCategoriesInput,
   UpdateMenuCategoryInput,
 } from "../dtos/write/categories.ts";
-import type { DeleteIdsInput } from "../dtos/write/_lib.ts";
 import { MenuCategoryErrors } from "../errors/categories.ts";
 
 function normalizeName(value: string): string {
@@ -311,13 +310,13 @@ export class MenuCategoryService {
 
   static async deleteMany(
     configId: number,
-    input: DeleteIdsInput
+    ids: readonly number[]
   ): Promise<Result<{ deleted: number }>> {
     return db.transaction(async (tx) => {
-      await MenuProductRepository.setUncategorized(configId, input.ids, tx);
+      await MenuProductRepository.setUncategorized(configId, ids, tx);
       const deleted = await MenuCategoryRepository.deleteMany(
         configId,
-        input.ids,
+        ids,
         tx
       );
       if (deleted > 0) {

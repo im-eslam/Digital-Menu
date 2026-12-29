@@ -37,7 +37,6 @@ import {
   type InsertMenuProductValues,
   type UpdateMenuProductPatch,
 } from "../../../repositories/menu-products.ts";
-import type { DeletedCountDto } from "../dtos/read/_helpers.ts";
 import {
   toMenuProduct,
   toMenuProductAddon,
@@ -48,10 +47,7 @@ import {
   type MenuProductPriceDto,
   type MenuProductRelatedDto,
 } from "../dtos/read/products.ts";
-import {
-  IMAGE_MIME_EXTENSIONS,
-  type DeleteIdsInput,
-} from "../dtos/write/_lib.ts";
+import { IMAGE_MIME_EXTENSIONS } from "../dtos/write/_lib.ts";
 import type {
   CreateManyMenuProductsInput,
   CreateMenuProductInput,
@@ -407,8 +403,8 @@ export class MenuProductService {
 
   static async deleteMany(
     clientId: string,
-    input: DeleteIdsInput
-  ): Promise<Result<DeletedCountDto>> {
+    ids: readonly number[]
+  ): Promise<Result<{ deleted: number }>> {
     const deleted = await db.transaction(
       async (tx): Promise<Result<{ deleted: number; images: string[] }>> => {
         const validator = new ProductValidator(clientId, tx);
@@ -416,16 +412,12 @@ export class MenuProductService {
         if (!menuCheck.isSuccess) return menuCheck;
 
         const existing = await MenuProductRepository.listByConfig(clientId, tx);
-        const targetIds = new Set(input.ids);
+        const targetIds = new Set(ids);
         const images = existing
           .filter((row) => targetIds.has(row.id) && row.image !== "")
           .map((row) => row.image);
 
-        const count = await MenuProductRepository.deleteMany(
-          clientId,
-          input.ids,
-          tx
-        );
+        const count = await MenuProductRepository.deleteMany(clientId, ids, tx);
         if (count > 0) {
           await MenuConfigRepository.touch(clientId, tx);
         }

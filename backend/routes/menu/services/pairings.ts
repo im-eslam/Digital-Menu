@@ -14,14 +14,12 @@ import {
   type UpdateMenuPairingPatch,
 } from "../../../repositories/menu-pairings.ts";
 import { MenuProductRepository } from "../../../repositories/menu-products.ts";
-import type { DeletedCountDto } from "../dtos/read/_helpers.ts";
 import {
   toMenuPairing,
   toMenuPairingItem,
   type MenuPairingDto,
   type MenuPairingItemDto,
 } from "../dtos/read/pairings.ts";
-import type { DeleteIdsInput } from "../dtos/write/_lib.ts";
 import type {
   CreateManyMenuPairingsInput,
   CreateMenuPairingInput,
@@ -235,18 +233,14 @@ export class MenuPairingService {
 
   static async deleteMany(
     clientId: string,
-    input: DeleteIdsInput
-  ): Promise<Result<DeletedCountDto>> {
+    ids: readonly number[]
+  ): Promise<Result<{ deleted: number }>> {
     return db.transaction(async (tx) => {
       const validator = new PairingValidator(clientId, tx);
       const menuCheck = await validator.validateMenuExists();
       if (!menuCheck.isSuccess) return menuCheck;
 
-      const deleted = await MenuPairingRepository.deleteMany(
-        clientId,
-        input.ids,
-        tx
-      );
+      const deleted = await MenuPairingRepository.deleteMany(clientId, ids, tx);
       if (deleted > 0) {
         await MenuConfigRepository.touch(clientId, tx);
       }

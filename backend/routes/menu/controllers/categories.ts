@@ -340,7 +340,7 @@ export class MenuCategoryController {
 
     const result = await MenuCategoryService.deleteMany(
       c.get("menuConfig").id,
-      parsed.value
+      parsed.value.ids
     );
     return handleResult(c, result);
   }

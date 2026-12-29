@@ -323,7 +323,7 @@ export class MenuAddonController {
 
     const result = await MenuAddonService.deleteMany(
       c.get("menuConfig").id,
-      parsed.value
+      parsed.value.ids
     );
     return handleResult(c, result);
   }

@@ -48,9 +48,6 @@ export type AddMenuSignatureInput = z.infer<typeof addMenuSignatureInputSchema>;
 export type AddManyMenuSignaturesInput = z.infer<
   typeof addManyMenuSignaturesInputSchema
 >;
-export type DeleteMenuSignaturesInput = z.infer<
-  typeof deleteMenuSignaturesInputSchema
->;
 export type ReorderMenuSignaturesInput = z.infer<
   typeof reorderMenuSignaturesInputSchema
 >;

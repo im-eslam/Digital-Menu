@@ -83,4 +83,3 @@ export type CreateReviewInput = Omit<
 >;
 export type ReviewIdParam = z.infer<typeof reviewIdParamSchema>;
 export type ListReviewsQuery = z.infer<typeof listReviewsQuerySchema>;
-export type DeleteReviewsInput = z.infer<typeof deleteReviewsInputSchema>;
