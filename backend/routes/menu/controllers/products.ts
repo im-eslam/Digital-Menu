@@ -223,25 +223,6 @@ export class MenuProductController {
     return router;
   }
 
-  private static async readImageField(c: Context): Promise<Result<unknown>> {
-    try {
-      const form = await c.req.parseBody();
-      const keys = Object.keys(form);
-      if (
-        keys.some((key) => key !== "file" && key !== "image") ||
-        (keys.includes("file") && keys.includes("image"))
-      ) {
-        return Result.fail(
-          MenuProductFieldErrors.InvalidInput,
-          "unexpected multipart fields"
-        );
-      }
-      return Result.ok(form["file"] ?? form["image"]);
-    } catch (error) {
-      return Result.fail(MenuProductFieldErrors.InvalidInput, error);
-    }
-  }
-
   static async list(c: AdminMenuProductContext): Promise<Response> {
     const parsedQuery = parseInput(
       listMenuProductsQuerySchema,
@@ -496,5 +477,24 @@ export class MenuProductController {
       parsedId.value.id
     );
     return handleResult(c, result);
+  }
+
+  private static async readImageField(c: Context): Promise<Result<unknown>> {
+    try {
+      const form = await c.req.parseBody();
+      const keys = Object.keys(form);
+      if (
+        keys.some((key) => key !== "file" && key !== "image") ||
+        (keys.includes("file") && keys.includes("image"))
+      ) {
+        return Result.fail(
+          MenuProductFieldErrors.InvalidInput,
+          "unexpected multipart fields"
+        );
+      }
+      return Result.ok(form["file"] ?? form["image"]);
+    } catch (error) {
+      return Result.fail(MenuProductFieldErrors.InvalidInput, error);
+    }
   }
 }
