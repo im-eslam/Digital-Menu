@@ -70,6 +70,21 @@ export class ReviewsController {
     );
 
     /**
+     * @name DELETE /api/:clientPath/admin/reviews/:id
+     * @returns {Response} 204 - No Content
+     * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "REVIEW_NOT_FOUND" }
+     */
+    router.delete(
+      "/:clientPath/admin/reviews/:id",
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.reviews),
+      ReviewsController.delete
+    );
+
+    /**
      * @name POST /api/:clientPath/admin/reviews/delete
      * @returns {Response} 200 - { deleted: number }
      * @returns {Response} 400 - { errorCode: "NO_IDS_PROVIDED" | "TOO_MANY_IDS" | "INVALID_INPUT" }
@@ -156,6 +171,24 @@ export class ReviewsController {
     }
 
     const result = await ReviewsService.getById(
+      c.get("clientId"),
+      parsed.value.id
+    );
+    return handleResult(c, result);
+  }
+
+  static async delete(c: AdminReviewItemContext): Promise<Response> {
+    const parsed = parseInput(
+      reviewIdParamSchema,
+      { id: c.req.param("id") },
+      REVIEW_FIELD_ERROR_MAP,
+      ReviewFieldErrors.InvalidInput
+    );
+    if (!parsed.isSuccess) {
+      return handleResult(c, parsed);
+    }
+
+    const result = await ReviewsService.delete(
       c.get("clientId"),
       parsed.value.id
     );

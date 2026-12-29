@@ -471,5 +471,6 @@ Handles public customer feedback submission (with rate limiting and spam honeypo
 - **Admin routes** (protected by `AuthController.requireAuth` + `AuthController.requirePermission(USER_PERMISSIONS.reviews)`; all service methods are scope-first `(clientId, ...)`):
   - **`GET /api/:clientPath/admin/reviews`** (compressed in `app.ts`) → `ReviewsService.list(clientId, query)` → `ReviewRepository.listPage` (escaped `ILIKE` search across `name`, `contact`, `message`, `to_char(created_at, 'YYYY-MM-DD')` plus indexed `from`/`to` range bounds) → `200 ReviewPageDto`.
   - **`GET /api/:clientPath/admin/reviews/:id`** → `ReviewsService.getById(clientId, id)` → `200 ReviewDto` or `404 REVIEW_NOT_FOUND`.
-  - **`POST /api/:clientPath/admin/reviews/delete`** → `ReviewsService.deleteByIds(clientId, ids)` → `200 { deleted: number }` (handles both single and bulk deletes tenant-safely).
+  - **`DELETE /api/:clientPath/admin/reviews/:id`** → `ReviewsService.delete(clientId, id)` → `204` or `404 REVIEW_NOT_FOUND`.
+  - **`POST /api/:clientPath/admin/reviews/delete`** → `ReviewsService.deleteByIds(clientId, ids)` → `200 { deleted: number }` (bulk delete, `1–100` IDs, tenant-safe).
   - **`POST /api/:clientPath/admin/reviews/delete-all`** → `ReviewsService.deleteAll(clientId)` → `200 { deleted: number }`.

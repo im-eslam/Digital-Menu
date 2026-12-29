@@ -70,6 +70,17 @@ export class ReviewsService {
     return Result.ok(toReview(row));
   }
 
+  static async delete(clientId: string, id: number): Promise<Result<void>> {
+    const deleted = await ReviewRepository.delete(clientId, id);
+    if (!deleted) {
+      return Result.fail(
+        ReviewErrors.ReviewNotFound,
+        `review ${id} not found for clientId=${clientId}`
+      );
+    }
+    return Result.ok();
+  }
+
   static async deleteByIds(
     clientId: string,
     ids: readonly number[]
