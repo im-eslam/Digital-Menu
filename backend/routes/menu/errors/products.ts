@@ -3,7 +3,6 @@ import { GLOBAL_ERRORS } from "../../../common/types/global-errors.ts";
 import type { FieldErrorMap } from "../../../common/validation.ts";
 
 export const MenuProductErrors = {
-  MenuNotFound: { type: "NotFound", code: "MENU_NOT_FOUND" },
   ProductNotFound: { type: "NotFound", code: "PRODUCT_NOT_FOUND" },
   CategoryNotFound: { type: "NotFound", code: "CATEGORY_NOT_FOUND" },
   PriceNotFound: { type: "NotFound", code: "PRICE_NOT_FOUND" },

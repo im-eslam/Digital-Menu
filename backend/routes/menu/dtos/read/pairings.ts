@@ -1,6 +1,6 @@
 import type { MenuPairingItem } from "../../../../models/menu-pairing-items.ts";
 import type { MenuPairing } from "../../../../models/menu-pairings.ts";
-import type { LocalizedText } from "./_helpers.ts";
+import type { LocalizedText } from "./_lib.ts";
 
 export interface MenuPairingItemDto {
   readonly id: number;

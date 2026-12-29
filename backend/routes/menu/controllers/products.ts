@@ -4,7 +4,7 @@ import { Result } from "../../../common/returns.ts";
 import { parseInput } from "../../../common/validation.ts";
 import { limitBody } from "../../../middleware/body-limit.ts";
 import { USER_PERMISSIONS } from "../../../models/users.ts";
-import { AuthController, type AuthContextEnv } from "../../auth/controller.ts";
+import { AuthController } from "../../auth/controller.ts";
 import {
   MAX_IMAGE_UPLOAD_BYTES,
   deleteIdsInputSchema,
@@ -24,27 +24,28 @@ import {
   MenuProductFieldErrors,
 } from "../errors/products.ts";
 import { MenuProductService } from "../services/products.ts";
+import { MenuConfigController, type MenuConfigContextEnv } from "./config.ts";
 
-type AdminMenuProductContext = Context<AuthContextEnv, "/:clientPath/*">;
+type AdminMenuProductContext = Context<MenuConfigContextEnv>;
 type AdminMenuProductItemContext = Context<
-  AuthContextEnv,
+  MenuConfigContextEnv,
   "/:clientPath/admin/menu/products/:id"
 >;
 type AdminMenuProductImageContext = Context<
-  AuthContextEnv,
+  MenuConfigContextEnv,
   "/:clientPath/admin/menu/products/:id/image"
 >;
 
 const IMAGE_UPLOAD_BODY_LIMIT = MAX_IMAGE_UPLOAD_BYTES + 64 * 1024;
 
 export class MenuProductController {
-  static routes(): Hono<AuthContextEnv> {
-    const router = new Hono<AuthContextEnv>();
+  static routes(): Hono<MenuConfigContextEnv> {
+    const router = new Hono<MenuConfigContextEnv>();
 
     /**
      * @name GET /api/:clientPath/admin/menu/products
      * @returns {Response} 200 - MenuProductDto[]
-     * @returns {Response} 400 - { errorCode: "CATEGORY_ID_INVALID" }
+     * @returns {Response} 400 - { errorCode: "CATEGORY_ID_INVALID" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
      * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" }
@@ -53,6 +54,7 @@ export class MenuProductController {
       "/:clientPath/admin/menu/products",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuProductController.list
     );
 
@@ -62,12 +64,13 @@ export class MenuProductController {
      * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "PRODUCT_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "PRODUCT_NOT_FOUND" }
      */
     router.get(
       "/:clientPath/admin/menu/products/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuProductController.getById
     );
 
@@ -83,6 +86,7 @@ export class MenuProductController {
       "/:clientPath/admin/menu/products",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuProductController.create
     );
 
@@ -98,6 +102,7 @@ export class MenuProductController {
       "/:clientPath/admin/menu/products/bulk",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuProductController.createMany
     );
 
@@ -107,12 +112,13 @@ export class MenuProductController {
      * @returns {Response} 400 - { errorCode: "CANNOT_RELATE_SELF" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "PRODUCT_NOT_FOUND" | "CATEGORY_NOT_FOUND" | "PRICE_NOT_FOUND" | "ADDON_NOT_FOUND" | "RELATED_PRODUCT_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "PRODUCT_NOT_FOUND" | "CATEGORY_NOT_FOUND" | "PRICE_NOT_FOUND" | "ADDON_NOT_FOUND" | "RELATED_PRODUCT_NOT_FOUND" }
      */
     router.patch(
       "/:clientPath/admin/menu/products/bulk",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuProductController.updateMany
     );
 
@@ -128,6 +134,7 @@ export class MenuProductController {
       "/:clientPath/admin/menu/products/delete",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuProductController.deleteMany
     );
 
@@ -143,6 +150,7 @@ export class MenuProductController {
       "/:clientPath/admin/menu/products/reorder",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuProductController.reorder
     );
 
@@ -152,7 +160,7 @@ export class MenuProductController {
      * @returns {Response} 400 - { errorCode: "IMAGE_REQUIRED" | "IMAGE_INVALID_TYPE" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "PRODUCT_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "PRODUCT_NOT_FOUND" }
      * @returns {Response} 413 - { errorCode: "GLOBAL_PAYLOAD_TOO_LARGE" }
      */
     router.post(
@@ -160,6 +168,7 @@ export class MenuProductController {
       limitBody(IMAGE_UPLOAD_BODY_LIMIT),
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuProductController.uploadImage
     );
 
@@ -169,12 +178,13 @@ export class MenuProductController {
      * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "PRODUCT_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "PRODUCT_NOT_FOUND" }
      */
     router.delete(
       "/:clientPath/admin/menu/products/:id/image",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuProductController.deleteImage
     );
 
@@ -184,12 +194,13 @@ export class MenuProductController {
      * @returns {Response} 400 - { errorCode: "CATEGORY_ID_INVALID" | "NAME_EN_REQUIRED" | "NAME_EN_TOO_SHORT" | "NAME_EN_TOO_LONG" | "NAME_AR_REQUIRED" | "NAME_AR_TOO_SHORT" | "NAME_AR_TOO_LONG" | "DESCRIPTION_EN_INVALID" | "DESCRIPTION_EN_TOO_LONG" | "DESCRIPTION_AR_INVALID" | "DESCRIPTION_AR_TOO_LONG" | "IS_AVAILABLE_INVALID" | "BADGE_INVALID" | "PRICES_INVALID" | "ADDONS_INVALID" | "RELATED_INVALID" | "CANNOT_RELATE_SELF" | "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "PRODUCT_NOT_FOUND" | "CATEGORY_NOT_FOUND" | "PRICE_NOT_FOUND" | "ADDON_NOT_FOUND" | "RELATED_PRODUCT_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "PRODUCT_NOT_FOUND" | "CATEGORY_NOT_FOUND" | "PRICE_NOT_FOUND" | "ADDON_NOT_FOUND" | "RELATED_PRODUCT_NOT_FOUND" }
      */
     router.patch(
       "/:clientPath/admin/menu/products/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuProductController.update
     );
 
@@ -199,12 +210,13 @@ export class MenuProductController {
      * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
      * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
      * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
-     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "PRODUCT_NOT_FOUND" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "MENU_NOT_FOUND" | "PRODUCT_NOT_FOUND" }
      */
     router.delete(
       "/:clientPath/admin/menu/products/:id",
       AuthController.requireAuth,
       AuthController.requirePermission(USER_PERMISSIONS.menu),
+      MenuConfigController.requireMenuConfig,
       MenuProductController.delete
     );
 
@@ -242,7 +254,7 @@ export class MenuProductController {
     }
 
     const result = await MenuProductService.list(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedQuery.value
     );
     return handleResult(c, result);
@@ -260,7 +272,7 @@ export class MenuProductController {
     }
 
     const result = await MenuProductService.getById(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedId.value.id
     );
     return handleResult(c, result);
@@ -283,7 +295,7 @@ export class MenuProductController {
     }
 
     const result = await MenuProductService.create(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -306,7 +318,7 @@ export class MenuProductController {
     }
 
     const result = await MenuProductService.createMany(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -339,7 +351,7 @@ export class MenuProductController {
     }
 
     const result = await MenuProductService.update(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedId.value.id,
       parsedBody.value
     );
@@ -363,7 +375,7 @@ export class MenuProductController {
     }
 
     const result = await MenuProductService.updateMany(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -381,7 +393,7 @@ export class MenuProductController {
     }
 
     const result = await MenuProductService.delete(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedId.value.id
     );
     return handleResult(c, result);
@@ -404,7 +416,7 @@ export class MenuProductController {
     }
 
     const result = await MenuProductService.deleteMany(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value.ids
     );
     return handleResult(c, result);
@@ -427,7 +439,7 @@ export class MenuProductController {
     }
 
     const result = await MenuProductService.reorder(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsed.value
     );
     return handleResult(c, result);
@@ -460,6 +472,7 @@ export class MenuProductController {
     }
 
     const result = await MenuProductService.uploadImage(
+      c.get("menuConfig").id,
       c.get("clientId"),
       parsedId.value.id,
       parsedFile.value.file
@@ -479,7 +492,7 @@ export class MenuProductController {
     }
 
     const result = await MenuProductService.deleteImage(
-      c.get("clientId"),
+      c.get("menuConfig").id,
       parsedId.value.id
     );
     return handleResult(c, result);

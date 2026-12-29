@@ -1,5 +1,5 @@
 import type { MenuCategory } from "../../../../models/menu-categories.ts";
-import type { LocalizedText } from "./_helpers.ts";
+import type { LocalizedText } from "./_lib.ts";
 
 export interface MenuCategoryDto {
   readonly id: number;

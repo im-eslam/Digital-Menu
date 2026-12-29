@@ -711,3 +711,36 @@ Manages menu-level bilingual add-ons (`nameEn`, `nameAr`, `price`, `isAvailable`
     - `PATCH /api/:clientPath/admin/menu/addons/bulk` → `200 MenuAddonDto[]`
     - `DELETE /api/:clientPath/admin/menu/addons/:id` → `204`
     - `POST /api/:clientPath/admin/menu/addons/delete` → `200 { deleted: number }`.
+
+### D.7.5 — Menu Products (`dtos/write/products.ts`, `errors/products.ts`, `services/products.ts`, `services/products/_*.ts`, `controllers/products.ts`)
+
+Coordinates one business resource spanning **4 relational tables** (`menu_products` anchor + `menu_product_prices`, `menu_product_addons`, `menu_product_related`) and **Cloudflare R2 product images**. To prevent a monolithic service file, `services/products.ts` orchestrates the `menu_products` table while delegating each concern to an isolated internal module under `services/products/`:
+
+- **DTOs & Errors (`dtos/read/products.ts`, `dtos/write/products.ts`, `errors/products.ts`):**
+  - Read: `MenuProductDto` (`id`, nullable `categoryId`, `name`, `description`, nullable `image: string | null`, `isAvailable`, nullable `badge: "new" | "top" | null`, `sortOrder`, and ordered `prices`, `addons`, `related` sub-arrays).
+  - Write (`dtos/write/products.ts` — all `.strict()`, internal field/relation schemas unexported):
+    - `listMenuProductsQuerySchema`: optional `categoryId` (`"null"` → `null` for uncategorized `"No category"`, or positive PG `int32`).
+    - `createMenuProductInputSchema` / `createManyMenuProductsInputSchema` (`1..100` items): validates `nameEn`/`nameAr` (`1..120`), `descriptionEn`/`descriptionAr` (`0..2000`), `categoryId` (nullable), `isAvailable` (default `true`), `badge` (`"new" | "top" | null`), `prices` (`1..100` items; enforces `discount <= price`, paired `(nameEn === null) === (nameAr === null)` with blank strings normalized to `null`, and `hasValidPriceLabeling` — either **1 single unlabeled price** or **1+ uniquely named sizes**), `addons` (`0..100` unique `addonId`s with `isBaristaWay` boolean), and `related` (`0..100` unique target product IDs).
+    - `updateMenuProductInputSchema` / `updateManyMenuProductsInputSchema` (`1..100` items): partial patch requiring at least one scalar or relation field; `prices` accepts optional existing `id`s (unique within the list) for in-place updates alongside new size rows.
+    - `reorderMenuProductsInputSchema`: `{ categoryId: number | null, ids: uniquePositiveIds() }`.
+  - `MenuProductErrors`: `PRODUCT_NOT_FOUND` (404), `CATEGORY_NOT_FOUND` (404), `PRICE_NOT_FOUND` (404), `ADDON_NOT_FOUND` (404), `RELATED_PRODUCT_NOT_FOUND` (404), `CANNOT_RELATE_SELF` (400), `INVALID_IDS` (400). (`MENU_NOT_FOUND` is owned by `MenuConfigController.requireMenuConfig`.)
+  - `MenuProductFieldErrors` + `MENU_PRODUCT_FIELD_ERROR_MAP`: maps all scalar fields, nested `prices`/`addons`/`related` issues (`PRICES_INVALID`, `ADDONS_INVALID`, `RELATED_INVALID`), multipart `file` issues (`IMAGE_REQUIRED`, `IMAGE_INVALID_TYPE`, `413 GLOBAL_PAYLOAD_TOO_LARGE`), and bulk `ids` issues.
+- **Modular Service Architecture (`services/products.ts` + `services/products/`):**
+  - **`services/products.ts` (`MenuProductService`):** owns main `menu_products` queries (`list` in 4 parallel queries without N+1, `getById`, `create`/`createMany` initializing `image: null` and per-category `sortOrder`, `update`/`updateMany` moving `sortOrder` to the end of the target category on category change and skipping `MenuConfigRepository.touch` when neither scalars nor relations changed, `delete`/`deleteMany` returning `{ deleted: number }`, per-category `reorder` supporting `categoryId: null`, `uploadImage`, `deleteImage`).
+  - **`services/products/_prices.ts` (`ProductPrices`):** verifies every submitted `price.id` belongs to the target `productId` (`404 PRICE_NOT_FOUND`, blocking cross-product ID reuse), batch-inserts with `configId`, and diff-syncs in **`deleteMany` → `updateMany` → `insertMany`** order so switching between **Single price** (`nameEn IS NULL`) and **Multiple sizes** never collides on `ix_menu_product_prices_single_unlabeled`.
+  - **`services/products/_addons.ts` (`ProductAddons`):** verifies `addonId` ownership in `configId` (`404 ADDON_NOT_FOUND`), batch-inserts, and diff-syncs `(isBaristaWay, sortOrder)` without rewriting unchanged join rows.
+  - **`services/products/_related.ts` (`ProductRelated`):** enforces `validateNoSelf` (`400 CANNOT_RELATE_SELF`), batch-verifies target products via `MenuProductRepository.exists(configId, ids, tx)` (`404 RELATED_PRODUCT_NOT_FOUND`), and diff-syncs `sortOrder`.
+  - **`services/products/_images.ts` (`ProductImages`):** uploads immutable R2 keys `${clientId}/products/${productId}-${shortUuid}.${ext}` (normalizing `image/jpg` → `image/jpeg`), rolls back the uploaded R2 object if the DB transaction fails or throws, best-effort deletes replaced/removed R2 objects after commit, and safely filters `image: null` rows on `delete` / `deleteMany`.
+- **Controller (`controllers/products.ts` — `MenuProductController`):**
+  - All 11 endpoints run `AuthController.requireAuth`, `AuthController.requirePermission(USER_PERMISSIONS.menu)`, and `MenuConfigController.requireMenuConfig` (compressed on `GET /products` in `app.ts`; `POST /:id/image` exempted from the 1 MB global body limit and guarded by `limitBody(5 MB + 64 KB)` accepting a single `file` or `image` multipart field):
+    - `GET /api/:clientPath/admin/menu/products[?categoryId=<id|null>]` → `200 MenuProductDto[]`
+    - `GET /api/:clientPath/admin/menu/products/:id` → `200 MenuProductDto`
+    - `POST /api/:clientPath/admin/menu/products` → `200 MenuProductDto`
+    - `POST /api/:clientPath/admin/menu/products/bulk` → `200 MenuProductDto[]`
+    - `PATCH /api/:clientPath/admin/menu/products/:id` → `200 MenuProductDto`
+    - `PATCH /api/:clientPath/admin/menu/products/bulk` → `200 MenuProductDto[]`
+    - `DELETE /api/:clientPath/admin/menu/products/:id` → `204`
+    - `POST /api/:clientPath/admin/menu/products/delete` → `200 { deleted: number }`
+    - `POST /api/:clientPath/admin/menu/products/reorder` → `204`
+    - `POST /api/:clientPath/admin/menu/products/:id/image` → `200 MenuProductDto`
+    - `DELETE /api/:clientPath/admin/menu/products/:id/image` → `204`.

@@ -1,5 +1,5 @@
 import type { MenuAddon } from "../../../../models/menu-addons.ts";
-import type { LocalizedText } from "./_helpers.ts";
+import type { LocalizedText } from "./_lib.ts";
 
 export interface MenuAddonDto {
   readonly id: number;

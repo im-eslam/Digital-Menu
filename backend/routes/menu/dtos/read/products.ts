@@ -2,7 +2,7 @@ import type { MenuProductAddon } from "../../../../models/menu-product-addons.ts
 import type { MenuProductPrice } from "../../../../models/menu-product-prices.ts";
 import type { MenuProductRelated } from "../../../../models/menu-product-related.ts";
 import type { Badge, MenuProduct } from "../../../../models/menu-products.ts";
-import type { LocalizedText } from "./_helpers.ts";
+import type { LocalizedText } from "./_lib.ts";
 
 export interface MenuProductPriceDto {
   readonly id: number;

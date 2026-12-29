@@ -15,14 +15,16 @@ import {
   uniquePositiveIds,
 } from "./_lib.ts";
 
-export const menuProductNameSchema = safeString(MENU_PRODUCT_LIMITS.name);
-export const menuProductDescriptionSchema = safeString(
+const menuProductNameSchema = safeString(MENU_PRODUCT_LIMITS.name);
+const menuProductDescriptionSchema = safeString(
   MENU_PRODUCT_LIMITS.description
 );
-export const menuProductBadgeSchema = z.enum(BADGES).nullable();
-export const menuProductPriceNameSchema = nullableSafeString(
+const menuProductBadgeSchema = z.enum(BADGES).nullable();
+const menuProductPriceNameSchema = nullableSafeString(
   MENU_PRODUCT_PRICE_LIMITS.name.max
 );
+
+// ─── Prices ──────────────────────────────────────────────────────────────────
 
 function hasValidPriceLabeling(
   prices: readonly { nameEn: string | null; nameAr: string | null }[]
@@ -63,7 +65,7 @@ const baseProductPriceShape = {
   discount: nonNegativeInt().optional().default(0),
 };
 
-export const createMenuProductPriceInputSchema = z
+const createMenuProductPriceInputSchema = z
   .object(baseProductPriceShape)
   .strict()
   .refine((input) => (input.nameEn === null) === (input.nameAr === null), {
@@ -73,7 +75,7 @@ export const createMenuProductPriceInputSchema = z
     path: ["discount"],
   });
 
-export const syncMenuProductPriceInputSchema = z
+const syncMenuProductPriceInputSchema = z
   .object({
     id: positiveInt().optional(),
     ...baseProductPriceShape,
@@ -105,7 +107,9 @@ const syncPricesListSchema = z
     )
   );
 
-export const menuProductAddonInputSchema = z
+// ─── Add-ons & Related ───────────────────────────────────────────────────────
+
+const menuProductAddonInputSchema = z
   .object({
     addonId: positiveInt(),
     isBaristaWay: z.boolean().optional().default(false),
@@ -122,14 +126,18 @@ const productRelatedListSchema = z
   .max(MAX_BULK_ITEMS)
   .refine(hasUniqueIds);
 
+// ─── Product Endpoints ───────────────────────────────────────────────────────
+
 const categoryIdQuerySchema = z.union([
   z.literal("null").transform(() => null),
   numericParam(),
 ]);
 
-export const listMenuProductsQuerySchema = z.object({
-  categoryId: categoryIdQuerySchema.optional(),
-});
+export const listMenuProductsQuerySchema = z
+  .object({
+    categoryId: categoryIdQuerySchema.optional(),
+  })
+  .strict();
 
 export const createMenuProductInputSchema = z
   .object({
