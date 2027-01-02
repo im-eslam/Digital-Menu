@@ -1,0 +1,257 @@
+import { Hono, type Context } from "hono";
+import { handleResult, readJsonBody } from "../../common/http.ts";
+import { Result } from "../../common/returns.ts";
+import { parseInput } from "../../common/validation.ts";
+import { USER_PERMISSIONS } from "../../models/users.ts";
+import {
+  AuthController,
+  type AuthContextEnv,
+  type AuthUserContextEnv,
+} from "../auth/controller.ts";
+import { toUser } from "./dtos/user-read-dto.ts";
+import {
+  createUserInputSchema,
+  updateProfileInputSchema,
+  updateUserInputSchema,
+  userIdParamSchema,
+} from "./dtos/user-write-dto.ts";
+import { USER_FIELD_ERROR_MAP, UserFieldErrors } from "./errors.ts";
+import { UsersService } from "./service.ts";
+
+type ProfileContext = Context<AuthUserContextEnv>;
+type UserContext = Context<AuthContextEnv>;
+type UserItemContext = Context<AuthContextEnv, "/:clientPath/admin/users/:id">;
+
+export class UsersController {
+  static routes(): Hono<AuthContextEnv> {
+    const router = new Hono<AuthContextEnv>();
+
+    /**
+     * @name GET /api/:clientPath/admin/users
+     * @returns {Response} 200 - UserProfile[]
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
+     */
+    router.get(
+      "/:clientPath/admin/users",
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
+      UsersController.list
+    );
+
+    /**
+     * @name GET /api/:clientPath/admin/me
+     * @returns {Response} 200 - UserProfile
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+     */
+    router.get(
+      "/:clientPath/admin/me",
+      AuthController.requireUser,
+      UsersController.getProfile
+    );
+
+    /**
+     * @name GET /api/:clientPath/admin/users/:id
+     * @returns {Response} 200 - UserProfile
+     * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "USER_NOT_FOUND" }
+     */
+    router.get(
+      "/:clientPath/admin/users/:id",
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
+      UsersController.getById
+    );
+
+    /**
+     * @name POST /api/:clientPath/admin/users
+     * @returns {Response} 200 - UserProfile
+     * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "PERMISSIONS_INVALID" | "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" }
+     * @returns {Response} 409 - { errorCode: "USERNAME_TAKEN" }
+     */
+    router.post(
+      "/:clientPath/admin/users",
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
+      UsersController.create
+    );
+
+    /**
+     * @name PATCH /api/:clientPath/admin/me
+     * @returns {Response} 200 - UserProfile
+     * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "CURRENT_PASSWORD_REQUIRED" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" | "INVALID_CURRENT_PASSWORD" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" }
+     * @returns {Response} 409 - { errorCode: "USERNAME_TAKEN" }
+     */
+    router.patch(
+      "/:clientPath/admin/me",
+      AuthController.requireUser,
+      UsersController.updateProfile
+    );
+
+    /**
+     * @name PATCH /api/:clientPath/admin/users/:id
+     * @returns {Response} 200 - UserProfile
+     * @returns {Response} 400 - { errorCode: "USERNAME_REQUIRED" | "USERNAME_TOO_SHORT" | "USERNAME_TOO_LONG" | "USERNAME_INVALID_FORMAT" | "PASSWORD_REQUIRED" | "PASSWORD_TOO_SHORT" | "PASSWORD_TOO_LONG" | "LANGUAGE_INVALID" | "PERMISSIONS_INVALID" | "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" | "CANNOT_UPDATE_SELF" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "USER_NOT_FOUND" }
+     * @returns {Response} 409 - { errorCode: "USERNAME_TAKEN" }
+     */
+    router.patch(
+      "/:clientPath/admin/users/:id",
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
+      UsersController.update
+    );
+
+    /**
+     * @name DELETE /api/:clientPath/admin/users/:id
+     * @returns {Response} 204 - No Content
+     * @returns {Response} 400 - { errorCode: "INVALID_INPUT" }
+     * @returns {Response} 401 - { errorCode: "UNAUTHORIZED" | "TOKEN_EXPIRED" }
+     * @returns {Response} 403 - { errorCode: "CLIENT_INACTIVE" | "INSUFFICIENT_PERMISSIONS" | "CANNOT_DELETE_SELF" }
+     * @returns {Response} 404 - { errorCode: "CLIENT_NOT_FOUND" | "USER_NOT_FOUND" }
+     */
+    router.delete(
+      "/:clientPath/admin/users/:id",
+      AuthController.requireAuth,
+      AuthController.requirePermission(USER_PERMISSIONS.manageUsers),
+      UsersController.delete
+    );
+
+    return router;
+  }
+
+  static async list(c: UserContext): Promise<Response> {
+    const result = await UsersService.list(c.get("clientId"));
+    return handleResult(c, result);
+  }
+
+  static getProfile(c: ProfileContext): Response {
+    return handleResult(c, Result.ok(toUser(c.get("user"))));
+  }
+
+  static async getById(c: UserItemContext): Promise<Response> {
+    const parsed = parseInput(
+      userIdParamSchema,
+      { id: c.req.param("id") },
+      USER_FIELD_ERROR_MAP,
+      UserFieldErrors.InvalidInput
+    );
+    if (!parsed.isSuccess) {
+      return handleResult(c, parsed);
+    }
+
+    const result = await UsersService.getById(
+      c.get("clientId"),
+      parsed.value.id
+    );
+    return handleResult(c, result);
+  }
+
+  static async create(c: UserContext): Promise<Response> {
+    const body = await readJsonBody(c, UserFieldErrors.InvalidInput);
+    if (!body.isSuccess) {
+      return handleResult(c, body);
+    }
+
+    const parsed = parseInput(
+      createUserInputSchema,
+      body.value,
+      USER_FIELD_ERROR_MAP,
+      UserFieldErrors.InvalidInput
+    );
+    if (!parsed.isSuccess) {
+      return handleResult(c, parsed);
+    }
+
+    const result = await UsersService.create(c.get("clientId"), parsed.value);
+    return handleResult(c, result);
+  }
+
+  static async updateProfile(c: ProfileContext): Promise<Response> {
+    const body = await readJsonBody(c, UserFieldErrors.InvalidInput);
+    if (!body.isSuccess) {
+      return handleResult(c, body);
+    }
+
+    const parsed = parseInput(
+      updateProfileInputSchema,
+      body.value,
+      USER_FIELD_ERROR_MAP,
+      UserFieldErrors.InvalidInput
+    );
+    if (!parsed.isSuccess) {
+      return handleResult(c, parsed);
+    }
+
+    const result = await UsersService.updateProfile(
+      c.get("user"),
+      parsed.value
+    );
+    return handleResult(c, result);
+  }
+
+  static async update(c: UserItemContext): Promise<Response> {
+    const parsedId = parseInput(
+      userIdParamSchema,
+      { id: c.req.param("id") },
+      USER_FIELD_ERROR_MAP,
+      UserFieldErrors.InvalidInput
+    );
+    if (!parsedId.isSuccess) {
+      return handleResult(c, parsedId);
+    }
+
+    const body = await readJsonBody(c, UserFieldErrors.InvalidInput);
+    if (!body.isSuccess) {
+      return handleResult(c, body);
+    }
+
+    const parsedBody = parseInput(
+      updateUserInputSchema,
+      body.value,
+      USER_FIELD_ERROR_MAP,
+      UserFieldErrors.InvalidInput
+    );
+    if (!parsedBody.isSuccess) {
+      return handleResult(c, parsedBody);
+    }
+
+    const result = await UsersService.update(
+      c.get("clientId"),
+      parsedId.value.id,
+      parsedBody.value,
+      c.get("user").id
+    );
+    return handleResult(c, result);
+  }
+
+  static async delete(c: UserItemContext): Promise<Response> {
+    const parsed = parseInput(
+      userIdParamSchema,
+      { id: c.req.param("id") },
+      USER_FIELD_ERROR_MAP,
+      UserFieldErrors.InvalidInput
+    );
+    if (!parsed.isSuccess) {
+      return handleResult(c, parsed);
+    }
+
+    const result = await UsersService.delete(
+      c.get("clientId"),
+      parsed.value.id,
+      c.get("user").id
+    );
+    return handleResult(c, result);
+  }
+}

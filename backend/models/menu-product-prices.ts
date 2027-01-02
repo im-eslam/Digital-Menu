@@ -1,0 +1,76 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  pgTable,
+  uniqueIndex,
+  varchar,
+} from "drizzle-orm/pg-core";
+import { menuConfig } from "./menu-config.ts";
+import { menuProducts } from "./menu-products.ts";
+
+export const MENU_PRODUCT_PRICE_LIMITS = {
+  name: { max: 60 },
+} as const;
+
+export const menuProductPrices = pgTable(
+  "menu_product_prices",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+
+    configId: integer("config_id")
+      .notNull()
+      .references(() => menuConfig.id, {
+        onDelete: "cascade",
+        onUpdate: "cascade",
+      }),
+
+    productId: integer("product_id").notNull(),
+
+    nameEn: varchar("name_en", { length: MENU_PRODUCT_PRICE_LIMITS.name.max }),
+    nameAr: varchar("name_ar", { length: MENU_PRODUCT_PRICE_LIMITS.name.max }),
+
+    price: integer("price").notNull(),
+    discount: integer("discount").notNull().default(0),
+    final: integer("final")
+      .notNull()
+      .generatedAlwaysAs(sql`price - discount`),
+
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.configId, t.productId],
+      foreignColumns: [menuProducts.configId, menuProducts.id],
+      name: "fk_menu_product_prices_product",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+
+    check(
+      "ck_menu_product_prices_name",
+      sql`(${t.nameEn} IS NULL AND ${t.nameAr} IS NULL) OR (${t.nameEn} IS NOT NULL AND ${t.nameAr} IS NOT NULL AND length(trim(${t.nameEn})) > 0 AND length(trim(${t.nameAr})) > 0)`
+    ),
+
+    check("ck_menu_product_prices_price", sql`${t.price} >= 0`),
+
+    check(
+      "ck_menu_product_prices_discount",
+      sql`${t.discount} >= 0 AND ${t.discount} <= ${t.price}`
+    ),
+
+    check("ck_menu_product_prices_sort_order", sql`${t.sortOrder} >= 0`),
+
+    uniqueIndex("ix_menu_product_prices_single_unlabeled")
+      .on(t.productId)
+      .where(sql`${t.nameEn} IS NULL`),
+
+    index("ix_menu_product_prices_config").on(t.configId),
+
+    index("ix_menu_product_prices_product").on(t.productId, t.sortOrder, t.id),
+  ]
+);
+
+export type MenuProductPrice = typeof menuProductPrices.$inferSelect;

@@ -1,0 +1,46 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  pgTable,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+import { menuConfig } from "./menu-config.ts";
+import { menuProducts } from "./menu-products.ts";
+
+export const menuSignatures = pgTable(
+  "menu_signatures",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+
+    configId: integer("config_id")
+      .notNull()
+      .references(() => menuConfig.id, {
+        onDelete: "cascade",
+        onUpdate: "cascade",
+      }),
+
+    productId: integer("product_id").notNull(),
+
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.configId, t.productId],
+      foreignColumns: [menuProducts.configId, menuProducts.id],
+      name: "fk_menu_signatures_product",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+
+    check("ck_menu_signatures_sort_order", sql`${t.sortOrder} >= 0`),
+
+    uniqueIndex("ix_menu_signatures_product").on(t.productId),
+
+    index("ix_menu_signatures_config").on(t.configId, t.sortOrder, t.id),
+  ]
+);
+
+export type MenuSignature = typeof menuSignatures.$inferSelect;

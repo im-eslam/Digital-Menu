@@ -22,7 +22,11 @@ const envSchema = z.object({
   R2_ACCESS_KEY_ID: z.string().trim().min(1, "is required"),
   R2_SECRET_ACCESS_KEY: z.string().trim().min(1, "is required"),
   R2_BUCKET_NAME: z.string().trim().min(1, "is required"),
-  R2_PUBLIC_URL: z.string().trim().min(1, "is required"),
+  R2_PUBLIC_URL: z
+    .string()
+    .trim()
+    .min(1, "is required")
+    .transform((value) => value.replace(/\/+$/, "")),
 });
 
 const result = envSchema.safeParse(process.env);

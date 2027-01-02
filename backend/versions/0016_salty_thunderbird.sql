@@ -1,0 +1,2 @@
+ALTER TABLE "users" DROP CONSTRAINT "ck_users_permissions_shape";--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "ck_users_permissions_shape" CHECK ("users"."is_master" OR "users"."permissions" BETWEEN 0 AND 7);

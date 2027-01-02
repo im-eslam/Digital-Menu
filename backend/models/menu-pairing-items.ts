@@ -1,0 +1,65 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  pgTable,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+import { menuConfig } from "./menu-config.ts";
+import { menuPairings } from "./menu-pairings.ts";
+import { menuProducts } from "./menu-products.ts";
+
+export const menuPairingItems = pgTable(
+  "menu_pairing_items",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+
+    configId: integer("config_id")
+      .notNull()
+      .references(() => menuConfig.id, {
+        onDelete: "cascade",
+        onUpdate: "cascade",
+      }),
+
+    pairingId: integer("pairing_id").notNull(),
+
+    productId: integer("product_id").notNull(),
+
+    quantity: integer("quantity").notNull().default(1),
+
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.configId, t.pairingId],
+      foreignColumns: [menuPairings.configId, menuPairings.id],
+      name: "fk_menu_pairing_items_pairing",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+
+    foreignKey({
+      columns: [t.configId, t.productId],
+      foreignColumns: [menuProducts.configId, menuProducts.id],
+      name: "fk_menu_pairing_items_product",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+
+    check("ck_menu_pairing_items_quantity", sql`${t.quantity} >= 1`),
+
+    check("ck_menu_pairing_items_sort_order", sql`${t.sortOrder} >= 0`),
+
+    uniqueIndex("ix_menu_pairing_items_pair").on(t.pairingId, t.productId),
+
+    index("ix_menu_pairing_items_config").on(t.configId),
+
+    index("ix_menu_pairing_items_pairing").on(t.pairingId, t.sortOrder, t.id),
+
+    index("ix_menu_pairing_items_product").on(t.productId),
+  ]
+);
+
+export type MenuPairingItem = typeof menuPairingItems.$inferSelect;

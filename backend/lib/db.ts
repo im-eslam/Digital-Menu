@@ -18,3 +18,6 @@ pool.on("error", (error) => {
 });
 
 export const db = drizzle({ client: pool });
+
+export type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type DbExecutor = typeof db | DbTransaction;
